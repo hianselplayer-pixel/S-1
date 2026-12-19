@@ -476,6 +476,12 @@ export class GameEngine {
       this.dodgeInvulnTimer = this.dashDuration + 0.08;
       this.dashCooldown = this.maxDashCooldown;
       this.isBlocking = false;
+      // Dodge heals a little HP (+12)
+      const healAmt = 12;
+      if (this.snakeHp < this.snakeMaxHp) {
+        this.snakeHp = Math.min(this.snakeMaxHp, this.snakeHp + healAmt);
+        this.addDamageNumber(this.snakeX, this.snakeY - 26, `+${healAmt} HP`, '#10b981');
+      }
       sound.playDash();
 
       this.screenShake = 8;
@@ -2539,8 +2545,11 @@ export class GameEngine {
         this.slowMoTimer = 0.45;
         this.musouGauge = Math.min(100, this.musouGauge + 20);
         this.addMusouCombo(10);
-        this.actionBanner = { text: '極限閃避！PERFECT EVADE!', color: '#38bdf8', timer: 1.1, maxTimer: 1.1 };
-        this.addDamageNumber(this.snakeX, this.snakeY - 36, 'EVADE!', '#38bdf8');
+        // Perfect Dodge bonus heal (+25 HP)
+        const perfectHeal = 25;
+        this.snakeHp = Math.min(this.snakeMaxHp, this.snakeHp + perfectHeal);
+        this.actionBanner = { text: '極限閃避！EVADE +25 HP!', color: '#38bdf8', timer: 1.1, maxTimer: 1.1 };
+        this.addDamageNumber(this.snakeX, this.snakeY - 36, `EVADE +${perfectHeal}`, '#10b981');
         this.environment.impartImpulse(this.snakeX, this.snakeY, 240, 70);
       }
       return;
