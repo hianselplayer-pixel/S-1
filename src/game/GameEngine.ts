@@ -103,7 +103,7 @@ export class GameEngine {
   public dashDuration: number = 0.35;
 
   // 2.5D Perspective & Musou Combat System (格擋 / 完美格擋 / 極限閃避 / 無雙亂舞)
-  public readonly PERSPECTIVE_Y: number = 0.72;
+  public readonly PERSPECTIVE_Y: number = 0.62;
   public isBlocking: boolean = false;
   public blockHoldTime: number = 0;
   public readonly PARRY_WINDOW: number = 0.28;
@@ -2812,7 +2812,9 @@ export class GameEngine {
     const shakeX = (Math.random() - 0.5) * this.screenShake;
     const shakeY = (Math.random() - 0.5) * this.screenShake;
 
-    // Apply 2.5D Tilted Musou Perspective Camera Transform
+    // =========================================================================
+    // PASS 1: 2.5D TILTED GROUND PLANE (地板透視層)
+    // =========================================================================
     ctx.save();
     ctx.translate(width / 2 + shakeX, height / 2 + shakeY);
     ctx.scale(this.cameraZoom, this.cameraZoom * this.PERSPECTIVE_Y);
@@ -2825,10 +2827,10 @@ export class GameEngine {
     // 1. Dynamic Subsurface Terrain Sectors & Semi-transparent Glass Plates
     this.environment.drawTerrainUnderlay(ctx, bounds.minX, bounds.minY, visW, visH, isBossWave);
 
-    // 2. Circular Cybernetic Perimeter Defense Bounds (邊界為圓形)
+    // 2. Circular Cybernetic Perimeter Defense Bounds
     this.drawArena(ctx, isBossWave);
 
-    // 4. Radiant Glass Floor Reflection & Under-Glow Beneath Serpent Body
+    // 3. Radiant Glass Floor Reflection & Under-Glow Beneath Serpent Body
     const anchor = this.getCoreAnchorPoint();
     const snakePoints = [
       { x: this.snakeX, y: this.snakeY },
@@ -2837,33 +2839,438 @@ export class GameEngine {
     ];
     this.environment.drawSnakeGroundReflection(ctx, snakePoints, this.snakeAngle);
 
-    // 5. Radar Holographic Sweep, Sonar Waves & Laser Scanline
+    // 4. Radar Holographic Sweep, Sonar Waves & Laser Scanline
     this.environment.drawRadarAndScanlines(ctx, this.reactorX, this.reactorY, bounds.minX, bounds.minY, visW, visH, isBossWave);
 
-    // 6. Floating Atmospheric Dust Motes & Cosmic Shimmer
+    // 5. Floating Atmospheric Dust Motes
     this.environment.drawAtmosphericDust(ctx, bounds.minX, bounds.minY, visW, visH);
 
-    // 7. Active High-Contrast Entities (2.5D Ground Shadows + Elevated Entities + Musou FX)
+    // 6. Ground Hazards, Ground Shadows & Ground-Plane Musou Slash Shockwaves
     this.drawFloorHazards(ctx);
     this.draw25DShadows(ctx);
-    this.drawReactor(ctx);
-    this.drawItems(ctx);
-    this.drawSnake(ctx);
     this.drawMusouCombatFX(ctx);
-    this.drawDrones(ctx);
-    this.drawGeometricEnemies(ctx);
-    this.drawProjectiles(ctx);
-    this.drawMuzzleFlashes(ctx);
-    this.drawParticles(ctx);
-    this.drawDamageNumbers(ctx);
 
-    ctx.restore(); // Restore camera transform
+    ctx.restore(); // End Ground Plane Pass
+
+    // =========================================================================
+    // PASS 2: TRUE 2.5D UPRIGHT Y-SORTED 3D ENTITIES (1:1 不變扁・立體擠出 + 深度排序)
+    // =========================================================================
+    ctx.save();
+    ctx.translate(width / 2 + shakeX, height / 2 + shakeY);
+    ctx.scale(this.cameraZoom, this.cameraZoom);
+    ctx.translate(-this.cameraX, -this.cameraY * this.PERSPECTIVE_Y);
+
+    this.drawTrue25DWorld(ctx);
+
+    ctx.restore(); // End Upright 2.5D Pass
 
     // 8. Screen Space Top HUD: 10-Layer Boss Health Bar & Musou Combo/Action Overlay
     this.drawBossScreenHealthBar(ctx, width, height);
     this.drawMusouOverlay(ctx, width, height);
 
     ctx.restore(); // Restore root canvas state
+  }
+
+  private drawTrue25DWorld(ctx: CanvasRenderingContext2D) {
+    const py = this.PERSPECTIVE_Y;
+    const now = performance.now() * 0.001;
+
+    // Collect Y-sorted renderables (Painter's Algorithm: north -> south)
+    type RenderItem = { sortY: number; draw: () => void };
+    const queue: RenderItem[] = [];
+
+    // 1. 3D Reactor Tower Spire
+    queue.push({
+      sortY: this.reactorY,
+      draw: () => this.draw3DReactor(ctx, this.reactorX, this.reactorY * py, now),
+    });
+
+    // 2. Energy Items (floating 3D octahedrons)
+    for (const item of this.items) {
+      queue.push({
+        sortY: item.y,
+        draw: () => {
+          const sx = item.x;
+          const sy = item.y * py - 10 - Math.sin(now * 5 + item.x) * 4;
+          ctx.save();
+          ctx.translate(sx, sy);
+          const col = item.type === 'heal' ? '#10b981' : item.type === 'scrap' ? '#f59e0b' : '#38bdf8';
+          ctx.fillStyle = col;
+          ctx.shadowColor = col;
+          ctx.shadowBlur = 10;
+          ctx.beginPath();
+          ctx.moveTo(0, -10);
+          ctx.lineTo(7, 0);
+          ctx.lineTo(0, 10);
+          ctx.lineTo(-7, 0);
+          ctx.closePath();
+          ctx.fill();
+          ctx.fillStyle = 'rgba(255,255,255,0.65)';
+          ctx.beginPath();
+          ctx.moveTo(0, -10);
+          ctx.lineTo(7, 0);
+          ctx.lineTo(0, 0);
+          ctx.closePath();
+          ctx.fill();
+          ctx.restore();
+        },
+      });
+    }
+
+    // 3. Snake Body Segments (3D extruded mecha hulls)
+    for (let i = 0; i < this.segments.length; i++) {
+      const seg = this.segments[i];
+      queue.push({
+        sortY: seg.y,
+        draw: () => this.draw3DSnakeSegment(ctx, seg, seg.x, seg.y * py, now, i),
+      });
+    }
+
+    // 4. Snake Head (3D armored flagship + upright 3D Parry Aegis Shield)
+    queue.push({
+      sortY: this.snakeY,
+      draw: () => this.draw3DSnakeHead(ctx, this.snakeX, this.snakeY * py, now),
+    });
+
+    // 5. Guardian Drones (high-altitude 3D hovering pods)
+    for (const d of this.drones) {
+      queue.push({
+        sortY: d.y,
+        draw: () => {
+          const sx = d.x;
+          const sy = d.y * py - 34 - Math.sin(now * 6 + d.orbitAngle) * 5;
+          ctx.save();
+          ctx.translate(sx, sy);
+          ctx.fillStyle = '#0ea5e9';
+          ctx.strokeStyle = '#e0f2fe';
+          ctx.lineWidth = 1.5;
+          ctx.beginPath();
+          ctx.arc(0, 0, 9, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.stroke();
+          ctx.restore();
+        },
+      });
+    }
+
+    // 6. 3D Extruded Geometric Enemies & Bosses
+    for (const enemy of this.enemies) {
+      queue.push({
+        sortY: enemy.y,
+        draw: () => this.draw3DEnemy(ctx, enemy, enemy.x, enemy.y * py, now),
+      });
+    }
+
+    // Sort back-to-front by world Y
+    queue.sort((a, b) => a.sortY - b.sortY);
+    for (const item of queue) {
+      item.draw();
+    }
+
+    // 7. Upright 3D Projectiles (flying at altitude z = 18)
+    for (const p of this.projectiles) {
+      const sx = p.x;
+      const sy = p.y * py - 18;
+      ctx.save();
+      if (p.isLaser && p.laserEndX !== undefined && p.laserEndY !== undefined) {
+        ctx.strokeStyle = p.color;
+        ctx.lineWidth = p.radius * 2;
+        ctx.shadowColor = p.color;
+        ctx.shadowBlur = 14;
+        ctx.beginPath();
+        ctx.moveTo(sx, sy);
+        ctx.lineTo(p.laserEndX, p.laserEndY * py - 18);
+        ctx.stroke();
+      } else {
+        ctx.translate(sx, sy);
+        ctx.fillStyle = p.color;
+        ctx.shadowColor = p.color;
+        ctx.shadowBlur = 10;
+        ctx.beginPath();
+        ctx.arc(0, 0, Math.max(3.5, p.radius), 0, Math.PI * 2);
+        ctx.fill();
+        ctx.fillStyle = '#ffffff';
+        ctx.beginPath();
+        ctx.arc(0, -1, Math.max(1.5, p.radius * 0.45), 0, Math.PI * 2);
+        ctx.fill();
+      }
+      ctx.restore();
+    }
+
+    // 8. Upright Particles & Sparks
+    for (const pt of this.particles) {
+      const alpha = Math.max(0, pt.life / pt.maxLife);
+      ctx.save();
+      ctx.globalAlpha = alpha;
+      ctx.fillStyle = pt.color;
+      ctx.beginPath();
+      ctx.arc(pt.x, pt.y * py - 16, Math.max(1.5, pt.size * 0.65), 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+    }
+
+    // 9. Upright Crisp Damage Numbers (not squashed!)
+    ctx.save();
+    ctx.textAlign = 'center';
+    for (const dn of this.damageNumbers) {
+      const alpha = Math.max(0, Math.min(1, dn.life / dn.maxLife));
+      ctx.globalAlpha = alpha;
+      ctx.font = `900 ${dn.isCrit ? 22 : 16}px "Segoe UI", "Microsoft JhengHei", sans-serif`;
+      ctx.fillStyle = '#000000';
+      ctx.fillText(dn.text, dn.x + 1.5, dn.y * py - 34 + 1.5);
+      ctx.fillStyle = dn.color;
+      ctx.fillText(dn.text, dn.x, dn.y * py - 34);
+    }
+    ctx.restore();
+  }
+
+  private draw3DReactor(ctx: CanvasRenderingContext2D, sx: number, sy: number, now: number) {
+    const r = REACTOR_RADIUS;
+    const towerH = 74;
+    const hpRatio = Math.max(0, this.reactorHp / this.reactorMaxHp);
+    const coreColor = hpRatio > 0.5 ? '#22d3ee' : hpRatio > 0.25 ? '#f59e0b' : '#ef4444';
+
+    ctx.save();
+    ctx.translate(sx, sy);
+
+    // 3D Cylindrical Base Side Wall
+    const wallGrad = ctx.createLinearGradient(-r, 0, r, 0);
+    wallGrad.addColorStop(0, '#0f172a');
+    wallGrad.addColorStop(0.5, '#1e293b');
+    wallGrad.addColorStop(1, '#090d16');
+    ctx.fillStyle = wallGrad;
+    ctx.beginPath();
+    ctx.ellipse(0, 0, r, r * 0.6, 0, 0, Math.PI);
+    ctx.lineTo(-r, -towerH);
+    ctx.ellipse(0, -towerH, r, r * 0.6, 0, Math.PI, 0, true);
+    ctx.closePath();
+    ctx.fill();
+    ctx.strokeStyle = '#334155';
+    ctx.lineWidth = 2;
+    ctx.stroke();
+
+    // Glowing Energy Ribs on the 3D Tower
+    for (let h = 18; h <= 56; h += 19) {
+      ctx.strokeStyle = coreColor;
+      ctx.lineWidth = 2.5;
+      ctx.globalAlpha = 0.75;
+      ctx.beginPath();
+      ctx.ellipse(0, -h, r * 0.96, r * 0.56, 0, 0, Math.PI);
+      ctx.stroke();
+    }
+    ctx.globalAlpha = 1;
+
+    // Top Deck Plate
+    ctx.fillStyle = '#1e293b';
+    ctx.beginPath();
+    ctx.ellipse(0, -towerH, r, r * 0.6, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.strokeStyle = coreColor;
+    ctx.lineWidth = 2.5;
+    ctx.stroke();
+
+    // Floating 3D Energy Crystal above the tower
+    const floatY = -towerH - 22 + Math.sin(now * 3) * 6;
+    ctx.shadowColor = coreColor;
+    ctx.shadowBlur = 22;
+    ctx.fillStyle = coreColor;
+    ctx.beginPath();
+    ctx.moveTo(0, floatY - 22);
+    ctx.lineTo(16, floatY);
+    ctx.lineTo(0, floatY + 18);
+    ctx.lineTo(-16, floatY);
+    ctx.closePath();
+    ctx.fill();
+    ctx.fillStyle = 'rgba(255,255,255,0.6)';
+    ctx.beginPath();
+    ctx.moveTo(0, floatY - 22);
+    ctx.lineTo(16, floatY);
+    ctx.lineTo(0, floatY);
+    ctx.closePath();
+    ctx.fill();
+
+    ctx.restore();
+  }
+
+  private draw3DSnakeSegment(ctx: CanvasRenderingContext2D, seg: BodySegment, sx: number, sy: number, now: number, idx: number) {
+    const r = SNAKE_BODY_RADIUS;
+    const h = 18;
+    const hover = 10 + Math.sin(now * 5 - idx * 0.45) * 2.5;
+    const def = TURRET_CATALOG[seg.turretType];
+    const accent = def ? def.color : '#38bdf8';
+
+    ctx.save();
+    ctx.translate(sx, sy - hover);
+
+    // 3D Extruded Side Hull
+    ctx.fillStyle = '#0f172a';
+    ctx.beginPath();
+    ctx.ellipse(0, 0, r, r * 0.62, 0, 0, Math.PI);
+    ctx.lineTo(-r, -h);
+    ctx.ellipse(0, -h, r, r * 0.62, 0, Math.PI, 0, true);
+    ctx.closePath();
+    ctx.fill();
+    ctx.strokeStyle = '#334155';
+    ctx.lineWidth = 1.5;
+    ctx.stroke();
+
+    // Top Armor Cap
+    ctx.fillStyle = '#1e293b';
+    ctx.beginPath();
+    ctx.ellipse(0, -h, r, r * 0.62, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.strokeStyle = accent;
+    ctx.lineWidth = 2;
+    ctx.stroke();
+
+    // Upright Turret Core Dome
+    ctx.fillStyle = accent;
+    ctx.beginPath();
+    ctx.arc(0, -h - 4, r * 0.42, 0, Math.PI * 2);
+    ctx.fill();
+
+    ctx.restore();
+  }
+
+  private draw3DSnakeHead(ctx: CanvasRenderingContext2D, sx: number, sy: number, now: number) {
+    const r = SNAKE_HEAD_RADIUS * 1.1;
+    const h = 26;
+    const hover = 14 + Math.sin(now * 6) * 3;
+    const isMusou = this.musouActiveTimer > 0;
+    const primary = isMusou ? '#facc15' : '#38bdf8';
+
+    ctx.save();
+    ctx.translate(sx, sy - hover);
+
+    // 3D Armored Command Hull Side Wall
+    const hullGrad = ctx.createLinearGradient(-r, 0, r, 0);
+    hullGrad.addColorStop(0, '#0f172a');
+    hullGrad.addColorStop(0.5, '#1e3a5f');
+    hullGrad.addColorStop(1, '#090d16');
+    ctx.fillStyle = hullGrad;
+    ctx.beginPath();
+    ctx.ellipse(0, 0, r, r * 0.65, 0, 0, Math.PI);
+    ctx.lineTo(-r, -h);
+    ctx.ellipse(0, -h, r, r * 0.65, 0, Math.PI, 0, true);
+    ctx.closePath();
+    ctx.fill();
+    ctx.strokeStyle = primary;
+    ctx.lineWidth = 2;
+    ctx.stroke();
+
+    // Top Deck
+    ctx.fillStyle = isMusou ? '#422006' : '#0f172a';
+    ctx.beginPath();
+    ctx.ellipse(0, -h, r, r * 0.65, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.strokeStyle = primary;
+    ctx.lineWidth = 2.5;
+    ctx.stroke();
+
+    // Directional Nose / Visor pointing toward snakeAngle
+    const dirX = Math.cos(this.snakeAngle);
+    const dirY = Math.sin(this.snakeAngle) * this.PERSPECTIVE_Y;
+    ctx.shadowColor = primary;
+    ctx.shadowBlur = 16;
+    ctx.fillStyle = primary;
+    ctx.beginPath();
+    ctx.arc(dirX * r * 0.55, -h + dirY * r * 0.55, 7, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Upright 3D Energy Shield Wall when Blocking / Parrying!
+    if (this.isBlocking || this.parryFlashTimer > 0) {
+      const isParry = this.blockHoldTime <= this.PARRY_WINDOW || this.parryFlashTimer > 0;
+      const shieldCol = isParry ? '#facc15' : '#60a5fa';
+      const shX = dirX * (r + 18);
+      const shY = -h * 0.5 + dirY * (r + 18);
+      ctx.save();
+      ctx.translate(shX, shY);
+      ctx.fillStyle = isParry ? 'rgba(250, 204, 21, 0.35)' : 'rgba(56, 189, 248, 0.28)';
+      ctx.strokeStyle = shieldCol;
+      ctx.lineWidth = isParry ? 4 : 3;
+      ctx.shadowColor = shieldCol;
+      ctx.shadowBlur = 20;
+      ctx.beginPath();
+      ctx.roundRect(-18, -28, 36, 46, 8);
+      ctx.fill();
+      ctx.stroke();
+      ctx.restore();
+    }
+
+    ctx.restore();
+  }
+
+  private draw3DEnemy(ctx: CanvasRenderingContext2D, enemy: Enemy, sx: number, sy: number, now: number) {
+    const r = enemy.radius;
+    const h = enemy.isBoss ? 64 : enemy.isElite ? 38 : Math.max(20, r * 1.15);
+    const hover = (enemy.isBoss ? 18 : 8) + Math.sin(now * 4 + enemy.x * 0.05) * 3;
+    const sides =
+      enemy.type.includes('triangle') ? 3 :
+      enemy.type.includes('square') || enemy.type.includes('cube') || enemy.type.includes('tesseract') ? 4 :
+      enemy.type.includes('pentagon') ? 5 :
+      enemy.type.includes('hexagon') ? 6 :
+      enemy.type.includes('octagon') ? 8 : 4;
+
+    ctx.save();
+    ctx.translate(sx, sy - hover);
+
+    // Compute bottom & top 3D polygon vertices
+    const botPts: { x: number; y: number }[] = [];
+    const topPts: { x: number; y: number }[] = [];
+    for (let i = 0; i < sides; i++) {
+      const a = enemy.rotation + (i * Math.PI * 2) / sides;
+      const px = Math.cos(a) * r;
+      const py = Math.sin(a) * r * 0.62;
+      botPts.push({ x: px, y: py });
+      topPts.push({ x: px, y: py - h });
+    }
+
+    // Draw 3D vertical side faces (front-facing edges)
+    for (let i = 0; i < sides; i++) {
+      const next = (i + 1) % sides;
+      const p1 = botPts[i];
+      const p2 = botPts[next];
+      const t1 = topPts[i];
+      const t2 = topPts[next];
+      ctx.fillStyle = enemy.slowTimer > 0 ? '#1e3a8a' : '#0f172a';
+      ctx.beginPath();
+      ctx.moveTo(p1.x, p1.y);
+      ctx.lineTo(p2.x, p2.y);
+      ctx.lineTo(t2.x, t2.y);
+      ctx.lineTo(t1.x, t1.y);
+      ctx.closePath();
+      ctx.fill();
+      ctx.strokeStyle = enemy.color;
+      ctx.lineWidth = enemy.isBoss ? 2.5 : 1.4;
+      ctx.stroke();
+    }
+
+    // Draw lit 3D top face
+    ctx.fillStyle = enemy.color;
+    ctx.globalAlpha = 0.88;
+    ctx.beginPath();
+    for (let i = 0; i < sides; i++) {
+      if (i === 0) ctx.moveTo(topPts[i].x, topPts[i].y);
+      else ctx.lineTo(topPts[i].x, topPts[i].y);
+    }
+    ctx.closePath();
+    ctx.fill();
+    ctx.globalAlpha = 1;
+    ctx.strokeStyle = '#ffffff';
+    ctx.lineWidth = enemy.isBoss ? 2.5 : 1.2;
+    ctx.stroke();
+
+    // Upright HP bar above the 3D top (for damaged non-boss enemies)
+    if (!enemy.isBoss && enemy.hp < enemy.maxHp) {
+      const bw = Math.max(26, r * 1.6);
+      const ratio = Math.max(0, enemy.hp / enemy.maxHp);
+      ctx.fillStyle = 'rgba(0,0,0,0.65)';
+      ctx.fillRect(-bw / 2, -h - r * 0.7 - 12, bw, 5);
+      ctx.fillStyle = '#ef4444';
+      ctx.fillRect(-bw / 2, -h - r * 0.7 - 12, bw * ratio, 5);
+    }
+
+    ctx.restore();
   }
 
   private draw25DShadows(ctx: CanvasRenderingContext2D) {
