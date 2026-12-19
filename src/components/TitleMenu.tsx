@@ -106,44 +106,47 @@ export const TitleMenu: React.FC<TitleMenuProps> = ({
       <div className="relative z-30 w-full max-w-5xl grid grid-cols-1 lg:grid-cols-12 gap-8 items-center">
         {/* LEFT COLUMN (7 cols): Hero Title, Musou Controls & Primary Launch CTA */}
         <div className="lg:col-span-7 flex flex-col items-start text-left">
-          {/* AAA Game Title Logo Block */}
-          <div className="relative mb-6">
-            {/* Subtle diagonal energy slash behind title */}
-            <div className="absolute -inset-x-6 top-1/2 -translate-y-1/2 h-10 bg-gradient-to-r from-cyan-500/20 via-amber-400/25 to-transparent -skew-x-12 blur-md pointer-events-none" />
+          {/* Cyberpunk Neon-Outline Game Title Block */}
+          <div className="relative mb-6 px-5 py-4 rounded-2xl border border-cyan-400/70 bg-slate-950/60 shadow-[0_0_28px_rgba(34,211,238,0.28),inset_0_0_18px_rgba(34,211,238,0.16)] backdrop-blur-md">
+            {/* Outer neon corner accents */}
+            <span className="absolute -top-1 -left-1 w-3 h-3 border-t-2 border-l-2 border-fuchsia-400 shadow-[0_0_10px_#e879f9]" />
+            <span className="absolute -bottom-1 -right-1 w-3 h-3 border-b-2 border-r-2 border-cyan-300 shadow-[0_0_10px_#22d3ee]" />
 
             {/* Overline */}
             <div className="flex items-center gap-3 mb-2">
-              <span className="h-[2px] w-8 bg-gradient-to-r from-cyan-400 to-transparent" />
-              <span className="text-[11px] sm:text-xs font-mono font-bold tracking-[0.32em] text-cyan-300/90 uppercase">
-                PROJECT S-1 // CYBER SERPENT
+              <span className="h-[2px] w-8 bg-gradient-to-r from-fuchsia-400 to-cyan-400 shadow-[0_0_8px_#22d3ee]" />
+              <span className="text-[11px] sm:text-xs font-mono font-bold tracking-[0.32em] text-cyan-300 uppercase">
+                NEON MECHA // PROJECT S-1
               </span>
             </div>
 
-            {/* Layered 3D Metallic Game Logo */}
-            <h1 className="relative flex flex-wrap items-baseline gap-x-2 tracking-tight leading-none select-none">
+            {/* Neon Outline Game Title */}
+            <h1 className="relative flex flex-wrap items-baseline gap-x-3 tracking-tight leading-none select-none">
               <span
-                className="text-5xl sm:text-7xl font-black italic bg-gradient-to-b from-white via-cyan-100 to-sky-400 bg-clip-text text-transparent"
+                className="text-5xl sm:text-7xl font-black italic text-transparent"
                 style={{
-                  filter: 'drop-shadow(0 4px 0 rgba(8, 47, 73, 0.95)) drop-shadow(0 0 24px rgba(56, 189, 248, 0.45))',
+                  WebkitTextStroke: '2px #22d3ee',
+                  textShadow: '0 0 10px rgba(34,211,238,0.9), 0 0 26px rgba(14,165,233,0.75)',
                 }}
               >
-                貪食蛇
+                星穹機蛇
               </span>
               <span
-                className="text-6xl sm:text-8xl font-black italic bg-gradient-to-b from-yellow-100 via-amber-300 to-orange-500 bg-clip-text text-transparent"
+                className="text-5xl sm:text-7xl font-black italic text-transparent"
                 style={{
-                  filter: 'drop-shadow(0 5px 0 rgba(120, 53, 15, 0.95)) drop-shadow(0 0 32px rgba(245, 158, 11, 0.65))',
+                  WebkitTextStroke: '2px #f472b6',
+                  textShadow: '0 0 12px rgba(244,114,182,0.95), 0 0 30px rgba(217,70,239,0.8)',
                 }}
               >
-                無雙
+                無雙覺醒
               </span>
             </h1>
 
-            {/* Glowing Game Subtitle Divider */}
+            {/* Glowing Subtitle Divider */}
             <div className="flex items-center gap-3 mt-3">
-              <span className="h-[2px] flex-1 max-w-[140px] bg-gradient-to-r from-cyan-400 via-amber-300 to-transparent" />
-              <span className="text-xs sm:text-sm font-black tracking-[0.25em] text-amber-200/95">
-                MUSOU EDITION
+              <span className="h-[2px] flex-1 max-w-[140px] bg-gradient-to-r from-cyan-400 via-fuchsia-400 to-transparent shadow-[0_0_8px_#e879f9]" />
+              <span className="text-xs sm:text-sm font-black tracking-[0.26em] text-fuchsia-200 drop-shadow-[0_0_8px_rgba(232,121,249,0.8)]">
+                ASTRAL SERPENT MUSOU
               </span>
             </div>
           </div>
