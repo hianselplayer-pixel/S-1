@@ -28,6 +28,7 @@ import {
 const STORAGE_KEY_META = 'serpent_vanguard_meta_v1';
 const STORAGE_KEY_SCRAP = 'serpent_vanguard_scrap_v1';
 const STORAGE_KEY_GACHA = 'serpent_vanguard_gacha_v1';
+const STORAGE_KEY_STAGE = 'serpent_vanguard_unlocked_stage_v1';
 
 const DEFAULT_META: MetaUpgrades = {
   maxHpLevel: 0,
@@ -46,6 +47,15 @@ export default function App() {
   const [scrapCount, setScrapCount] = useState<number>(() => {
     const saved = localStorage.getItem(STORAGE_KEY_SCRAP);
     return saved ? parseInt(saved, 10) : 100; // Starter scraps for quick summon!
+  });
+
+  const [unlockedStage, setUnlockedStage] = useState<number>(() => {
+    const saved = localStorage.getItem(STORAGE_KEY_STAGE);
+    return saved ? Math.max(1, parseInt(saved, 10)) : 1;
+  });
+  const [selectedStage, setSelectedStage] = useState<number>(() => {
+    const saved = localStorage.getItem(STORAGE_KEY_STAGE);
+    return saved ? Math.max(1, parseInt(saved, 10)) : 1;
   });
 
   const [metaUpgrades, setMetaUpgrades] = useState<MetaUpgrades>(() => {
@@ -101,6 +111,10 @@ export default function App() {
   }, [scrapCount]);
 
   useEffect(() => {
+    localStorage.setItem(STORAGE_KEY_STAGE, unlockedStage.toString());
+  }, [unlockedStage]);
+
+  useEffect(() => {
     localStorage.setItem(STORAGE_KEY_GACHA, JSON.stringify(gachaInventory));
     if (engineRef.current) {
       engineRef.current.equippedAvatar = gachaInventory.equippedAvatar;
@@ -139,6 +153,11 @@ export default function App() {
     setIsVictory(victory);
     setScrapsEarnedInRun(earned);
     setScrapCount((prev) => prev + earned);
+    if (victory) {
+      const nextStage = engine.stageNumber + 1;
+      setUnlockedStage((prev) => Math.max(prev, nextStage));
+      setSelectedStage(nextStage);
+    }
     setGameState('GAME_OVER');
   }, []);
 
@@ -152,6 +171,7 @@ export default function App() {
     }
 
     const engine = new GameEngine(canvasRef.current, metaUpgrades, combinedGachaStats, gachaInventory.equippedAvatar);
+    engine.setStage(selectedStage);
     engine.onLevelUp = handleLevelUp;
     engine.onGameOver = handleGameOver;
     engineRef.current = engine;
@@ -160,7 +180,7 @@ export default function App() {
     setGameState('PLAYING');
     setIsPaused(false);
     engine.start();
-  }, [metaUpgrades, combinedGachaStats, handleLevelUp, handleGameOver, updateCanvasSize]);
+  }, [metaUpgrades, combinedGachaStats, gachaInventory.equippedAvatar, selectedStage, handleLevelUp, handleGameOver, updateCanvasSize]);
 
   // Upgrade Selection
   const handleSelectUpgrade = (option: UpgradeOption) => {
@@ -281,6 +301,9 @@ export default function App() {
             equippedAvatarColor={currentAvatar.color}
             equippedTalismansCount={gachaInventory.equippedTalismans.length}
             meta={metaUpgrades}
+            unlockedStage={unlockedStage}
+            selectedStage={selectedStage}
+            onSelectStage={setSelectedStage}
           />
         )}
 

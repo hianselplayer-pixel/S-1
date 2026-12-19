@@ -4,8 +4,9 @@
  */
 
 import React from 'react';
-import { Play, Wrench, Sparkles, RefreshCw, Zap, Shield, ChevronRight, Swords, Flame } from 'lucide-react';
+import { Play, Wrench, Sparkles, RefreshCw, Zap, Shield, ChevronRight, ChevronLeft, Swords, Flame, Lock, Crown } from 'lucide-react';
 import { MetaUpgrades } from '../types/game';
+import { getStageConfig } from '../game/stages';
 
 interface TitleMenuProps {
   onStartGame: () => void;
@@ -18,6 +19,9 @@ interface TitleMenuProps {
   equippedAvatarColor: string;
   equippedTalismansCount: number;
   meta: MetaUpgrades;
+  unlockedStage: number;
+  selectedStage: number;
+  onSelectStage: (stage: number) => void;
 }
 
 export const TitleMenu: React.FC<TitleMenuProps> = ({
@@ -30,7 +34,13 @@ export const TitleMenu: React.FC<TitleMenuProps> = ({
   equippedAvatarName,
   equippedAvatarColor,
   equippedTalismansCount,
+  unlockedStage,
+  selectedStage,
+  onSelectStage,
 }) => {
+  const stageCfg = getStageConfig(selectedStage);
+  const canPrev = selectedStage > 1;
+  const canNext = selectedStage < unlockedStage;
   return (
     <div className="relative min-h-[calc(100vh-53px)] w-full flex items-center justify-center p-5 sm:p-8 bg-[#030712] overflow-hidden select-none">
       {/* ============================================================
@@ -188,15 +198,63 @@ export const TitleMenu: React.FC<TitleMenuProps> = ({
           {/* Primary Launch Button */}
           <button
             onClick={onStartGame}
-            className="group relative w-full sm:w-auto min-w-[290px] py-4 px-8 rounded-2xl bg-gradient-to-r from-cyan-400 via-sky-400 to-amber-300 hover:from-cyan-300 hover:to-amber-200 text-slate-950 font-black text-lg flex items-center justify-center gap-3 shadow-[0_0_32px_rgba(56,189,248,0.35)] transition-all duration-200 hover:scale-[1.03] active:scale-[0.99] cursor-pointer"
+            className="group relative w-full sm:w-auto min-w-[300px] py-4 px-8 rounded-2xl bg-gradient-to-r from-cyan-400 via-sky-400 to-amber-300 hover:from-cyan-300 hover:to-amber-200 text-slate-950 font-black text-lg flex items-center justify-center gap-3 shadow-[0_0_32px_rgba(56,189,248,0.35)] transition-all duration-200 hover:scale-[1.03] active:scale-[0.99] cursor-pointer"
           >
             <Play className="w-5 h-5 fill-slate-950 transition-transform group-hover:translate-x-0.5" />
-            <span>啟動出擊 · 守衛反應爐</span>
+            <span>挑戰第 {selectedStage} 關 · 啟動出擊</span>
           </button>
         </div>
 
-        {/* RIGHT COLUMN (5 cols): Mecha Loadout Panel & Command Dock */}
+        {/* RIGHT COLUMN (5 cols): Stage Selector + Mecha Loadout Panel & Command Dock */}
         <div className="lg:col-span-5 flex flex-col gap-4 w-full">
+          {/* Stage Progression Selector Card */}
+          <div className="p-4 rounded-2xl bg-slate-900/85 backdrop-blur-xl border border-cyan-500/40 shadow-xl">
+            <div className="flex items-center justify-between mb-2.5">
+              <span className="text-[11px] font-mono uppercase tracking-widest text-cyan-400 flex items-center gap-1.5">
+                {stageCfg.isSuperBoss && <Crown className="w-3.5 h-3.5 text-yellow-300" />}
+                STAGE SELECT · 已解鎖至第 {unlockedStage} 關
+              </span>
+              <div className="flex items-center gap-1.5">
+                <button
+                  onClick={() => canPrev && onSelectStage(selectedStage - 1)}
+                  disabled={!canPrev}
+                  className="p-1 rounded-lg bg-slate-950 border border-slate-700 text-slate-200 disabled:opacity-35 hover:border-cyan-400 cursor-pointer disabled:cursor-not-allowed"
+                >
+                  <ChevronLeft className="w-4 h-4" />
+                </button>
+                <span className="text-xs font-mono font-black px-2 text-slate-100">
+                  STAGE {selectedStage}
+                </span>
+                <button
+                  onClick={() => canNext && onSelectStage(selectedStage + 1)}
+                  disabled={!canNext}
+                  className="p-1 rounded-lg bg-slate-950 border border-slate-700 text-slate-200 disabled:opacity-35 hover:border-cyan-400 cursor-pointer disabled:cursor-not-allowed"
+                  title={canNext ? '下一關' : '通關後解鎖下一關'}
+                >
+                  {canNext ? <ChevronRight className="w-4 h-4" /> : <Lock className="w-3.5 h-3.5 text-slate-500" />}
+                </button>
+              </div>
+            </div>
+
+            <div className="p-3 rounded-xl bg-slate-950/80 border border-slate-800">
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-sm font-black text-slate-100">{stageCfg.name}</span>
+                {stageCfg.isSuperBoss && (
+                  <span className="text-[10px] font-black px-2 py-0.5 rounded-full bg-yellow-400/20 text-yellow-300 border border-yellow-400/50">
+                    每10關超級首領
+                  </span>
+                )}
+              </div>
+              <div className="text-[11px] text-slate-400 mt-1">
+                <span className="text-cyan-400 font-semibold">小怪組合：</span>
+                {stageCfg.mobDesc}
+              </div>
+              <div className="text-[11px] mt-1">
+                <span className="text-amber-400 font-semibold">關卡首領：</span>
+                <span className="font-bold" style={{ color: stageCfg.bossColor }}>{stageCfg.bossName}</span>
+              </div>
+            </div>
+          </div>
           {/* Active Mecha Status Card */}
           <div className="p-5 rounded-2xl bg-slate-900/80 backdrop-blur-xl border border-slate-700/80 shadow-2xl">
             <div className="flex items-center justify-between mb-4">

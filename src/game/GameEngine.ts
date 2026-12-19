@@ -42,6 +42,7 @@ import {
 import { sound } from '../utils/audio';
 import { BattlefieldEnvironment } from './BattlefieldEnvironment';
 import { CombinedGachaStats } from './gachaCatalog';
+import { getStageConfig, StageConfig } from './stages';
 
 export interface MuzzleFlash {
   x: number;
@@ -64,6 +65,8 @@ export class GameEngine {
   // Game state
   public isRunning: boolean = false;
   public isPaused: boolean = false;
+  public stageNumber: number = 1;
+  public stageConfig: StageConfig = getStageConfig(1);
   public wave: number = 1;
   public waveTimer: number = WAVE_DURATION;
   public level: number = 1;
@@ -502,6 +505,11 @@ export class GameEngine {
     }
   }
 
+  public setStage(stageNum: number) {
+    this.stageNumber = Math.max(1, Math.floor(stageNum));
+    this.stageConfig = getStageConfig(this.stageNumber);
+  }
+
   public start() {
     this.isRunning = true;
     this.isPaused = false;
@@ -806,11 +814,8 @@ export class GameEngine {
     const maxActiveEnemies = Math.min(100, 14 + (this.wave - 1) * 15 + (this.level - 1) * 4);
     if (this.enemies.length >= maxActiveEnemies) return;
 
-    const candidateTypes: EnemyType[] = ['geo_triangle', 'geo_vortex_triangle'];
-    if (this.wave >= 2) candidateTypes.push('geo_hexagon', 'geo_square', 'geo_prism_dart');
-    if (this.wave >= 3) candidateTypes.push('geo_pentagon', 'geo_helix_spiral', 'geo_pulsar_ring');
-    if (this.wave >= 4) candidateTypes.push('geo_star', 'geo_cube_sentinel');
-    if (this.wave >= 5) candidateTypes.push('geo_diamond', 'geo_octagon');
+    // Stage-specific enemy pool so every stage has a distinct mob composition!
+    const candidateTypes: EnemyType[] = [...this.stageConfig.enemyPool];
 
     const primaryType = candidateTypes[Math.floor(Math.random() * candidateTypes.length)];
     const supportType = candidateTypes[Math.floor(Math.random() * candidateTypes.length)];
@@ -818,7 +823,7 @@ export class GameEngine {
     // 出場同心環陣列進攻：隨波次、時間進度與玩家等級動態增加單批生成量
     const baseCount = 3 + (this.wave - 1) * 2 + Math.floor((this.level - 1) * 1.5);
     const timeProgress = Math.min(5, Math.floor((WAVE_DURATION - this.waveTimer) / 12));
-    const count = Math.min(24, baseCount + Math.max(0, timeProgress));
+    const count = Math.min(24, Math.round((baseCount + Math.max(0, timeProgress)) * this.stageConfig.spawnRateScale));
     const spawnRingRadius = ARENA_RADIUS + 80;
     const startAngle = Math.random() * Math.PI * 2;
 
@@ -828,6 +833,9 @@ export class GameEngine {
       const y = this.reactorY + Math.sin(angle) * spawnRingRadius;
       const enemyType = i % 3 === 0 ? supportType : primaryType;
       const e = this.createGeometricEnemy(enemyType, x, y);
+      e.hp = Math.round(e.hp * this.stageConfig.hpScale);
+      e.maxHp = e.hp;
+      e.speed = e.speed * this.stageConfig.speedScale;
       e.formationName = '同心環陣列進攻';
       e.movePattern = 'direct';
     }
@@ -1027,31 +1035,21 @@ export class GameEngine {
   }
 
   private spawnBoss() {
-    let bossType: EnemyType = 'boss_tesseract';
-    let bossHp = 680000; // 調整為 1/10
-    let bossRadius = 110;
-    let bossColor = '#f43f5e';
-    let bossName = '超維泰坦·幾何巨擘';
+    const sc = this.stageConfig;
+    const isSuper = sc.isSuperBoss;
+    const bossType: EnemyType = sc.bossType;
+    const baseBossHp = this.wave >= 5 ? 180000 : 85000;
+    const bossHp = Math.round(baseBossHp * sc.hpScale * (isSuper ? 2.2 : 1.0));
+    const bossRadius = isSuper ? 165 : this.wave >= 5 ? 135 : 112;
+    const bossColor = sc.bossColor;
+    const bossName = sc.bossName;
 
-    if (this.wave === 3) {
-      bossType = 'boss_tesseract';
-      bossHp = 680000;
-      bossRadius = 110; // Big Tesseract
-      bossColor = '#f43f5e'; // Crimson Pink
-      bossName = '超維泰坦·幾何巨擘';
-    } else if (this.wave === 5) {
-      bossType = 'boss_world_eater';
-      bossHp = 2400000; // 調整為 1/10
-      bossRadius = 155; // Colossal 310px diameter!
-      bossColor = '#dc2626'; // Blood red
-      bossName = '終焉星蝕·萬象幾何原初巨神';
-    } else {
-      bossType = 'boss_void_star';
-      bossHp = (15000 + this.wave * 1200) * 10; // 調整為 1/10
-      bossRadius = 130;
-      bossColor = '#e11d48'; // Ruby Red
-      bossName = '虛空湮滅星核·主宰';
-    }
+    this.actionBanner = {
+      text: isSuper ? `👑 ${bossName} 降臨！！` : `⚠️ ${bossName} 出現！`,
+      color: isSuper ? '#facc15' : bossColor,
+      timer: 2.4,
+      maxTimer: 2.4,
+    };
 
     const boss: Enemy = {
       id: 'boss_' + this.wave + '_' + Date.now(),
