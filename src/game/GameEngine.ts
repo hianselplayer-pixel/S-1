@@ -102,8 +102,10 @@ export class GameEngine {
   public maxDashCooldown: number = 1.6;
   public dashDuration: number = 0.35;
 
-  // 2.5D Perspective & Musou Combat System (格擋 / 完美格擋 / 極限閃避 / 無雙亂舞)
-  public readonly PERSPECTIVE_Y: number = 0.86;
+  // 2.5D Depth & Musou Combat System (1:1 不壓扁 + 多層視差縱深 + 格擋/彈反/閃避/三段無雙連斬)
+  public readonly PERSPECTIVE_Y: number = 1.0;
+  public slashComboStep: number = 0;
+  public slashComboResetTimer: number = 0;
   public isBlocking: boolean = false;
   public blockHoldTime: number = 0;
   public readonly PARRY_WINDOW: number = 0.28;
@@ -387,20 +389,32 @@ export class GameEngine {
 
   public triggerMusouSlash() {
     if (!this.isRunning || this.isPaused || this.musouSlashCooldown > 0) return;
-    this.musouSlashCooldown = 0.28;
-    const slashRadius = 155;
+    this.slashComboStep = (this.slashComboStep % 3) + 1;
+    this.slashComboResetTimer = 1.2;
+    const isFinisher = this.slashComboStep === 3;
+    this.musouSlashCooldown = isFinisher ? 0.34 : 0.22;
+
+    const slashRadius = isFinisher ? 220 : 165;
+    const slashColor = this.musouActiveTimer > 0 ? '#facc15' : isFinisher ? '#f59e0b' : this.slashComboStep === 2 ? '#a855f7' : '#38bdf8';
+
     this.slashArcs.push({
       x: this.snakeX,
       y: this.snakeY,
       angle: this.snakeAngle,
       radius: slashRadius,
-      life: 0.22,
-      maxLife: 0.22,
-      color: this.musouActiveTimer > 0 ? '#facc15' : '#38bdf8',
+      life: isFinisher ? 0.28 : 0.2,
+      maxLife: isFinisher ? 0.28 : 0.2,
+      color: slashColor,
+      fullCircle: isFinisher,
     });
     sound.playDash();
-    this.screenShake = Math.max(this.screenShake, 5);
+    this.screenShake = Math.max(this.screenShake, isFinisher ? 9 : 4);
+    if (isFinisher) {
+      this.environment.impartImpulse(this.snakeX, this.snakeY, 280, 85);
+    }
 
+    // Combo rank damage bonus (+2% per combo, up to +100%)
+    const comboBonus = 1 + Math.min(1.0, this.comboCount * 0.02);
     let hits = 0;
     for (const enemy of this.enemies) {
       const dx = enemy.x - this.snakeX;
@@ -411,13 +425,14 @@ export class GameEngine {
         let diff = angleToEnemy - this.snakeAngle;
         while (diff > Math.PI) diff -= Math.PI * 2;
         while (diff < -Math.PI) diff += Math.PI * 2;
-        if (Math.abs(diff) <= Math.PI * 0.65 || dist < 65) {
-          const dmg = (115 + this.level * 12) * this.globalDamageMult * (this.musouActiveTimer > 0 ? 1.8 : 1);
-          this.applyDamageToEnemy(enemy, dmg, 'Musou Slash');
-          // Musou knockback
+        if (isFinisher || Math.abs(diff) <= Math.PI * 0.68 || dist < 70) {
+          const baseDmg = isFinisher ? 190 : 120;
+          const dmg = (baseDmg + this.level * 14) * this.globalDamageMult * comboBonus * (this.musouActiveTimer > 0 ? 1.8 : 1);
+          this.applyDamageToEnemy(enemy, dmg, isFinisher ? 'Musou Finisher' : 'Musou Slash');
           if (!enemy.isBoss && dist > 1) {
-            enemy.x += (dx / dist) * 42;
-            enemy.y += (dy / dist) * 42;
+            const push = isFinisher ? 78 : 44;
+            enemy.x += (dx / dist) * push;
+            enemy.y += (dy / dist) * push;
           }
           hits++;
         }
@@ -425,7 +440,7 @@ export class GameEngine {
     }
     if (hits > 0) {
       this.addMusouCombo(hits);
-      this.musouGauge = Math.min(100, this.musouGauge + hits * 2.5);
+      this.musouGauge = Math.min(100, this.musouGauge + hits * (isFinisher ? 3.5 : 2.5));
     }
   }
 
@@ -591,6 +606,10 @@ export class GameEngine {
     if (this.parryFlashTimer > 0) this.parryFlashTimer = Math.max(0, this.parryFlashTimer - rawDt);
     if (this.dodgeInvulnTimer > 0) this.dodgeInvulnTimer = Math.max(0, this.dodgeInvulnTimer - rawDt);
     if (this.musouSlashCooldown > 0) this.musouSlashCooldown = Math.max(0, this.musouSlashCooldown - rawDt);
+    if (this.slashComboResetTimer > 0) {
+      this.slashComboResetTimer -= rawDt;
+      if (this.slashComboResetTimer <= 0) this.slashComboStep = 0;
+    }
     if (this.comboTimer > 0) {
       this.comboTimer -= rawDt;
       if (this.comboTimer <= 0) this.comboCount = 0;

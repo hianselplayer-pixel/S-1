@@ -39,18 +39,38 @@ export const TitleMenu: React.FC<TitleMenuProps> = ({
       {/* Main Streamlined Container */}
       <div className="relative z-10 w-full max-w-xl flex flex-col items-center text-center">
         {/* Badge */}
-        <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-cyan-950/80 border border-cyan-800/80 text-xs font-mono text-cyan-400 mb-4 tracking-wider">
-          <span className="w-1.5 h-1.5 rounded-full bg-cyan-400 animate-pulse" />
-          <span>CYBER SERPENT · 3D ROGUE DEFENSE</span>
+        <div className="inline-flex items-center gap-2 px-3.5 py-1 rounded-full bg-amber-950/70 border border-amber-500/50 text-xs font-mono text-amber-300 mb-4 tracking-wider shadow-lg shadow-amber-950/40">
+          <span className="w-2 h-2 rounded-full bg-amber-400 animate-pulse" />
+          <span>MUSOU EDITION · 2.5D 無雙動作強化版</span>
         </div>
 
         {/* Title */}
-        <h1 className="text-4xl sm:text-6xl font-black text-slate-100 tracking-tight mb-2">
-          貪食蛇防衛者
+        <h1 className="text-4xl sm:text-6xl font-black bg-gradient-to-r from-cyan-300 via-white to-amber-300 bg-clip-text text-transparent tracking-tight mb-2 drop-shadow">
+          貪食蛇無雙
         </h1>
-        <p className="text-xs sm:text-sm text-slate-400 max-w-md mb-6 leading-relaxed">
-          蛇尾錨定於中央反應爐，化身守護衛士！肉身阻攔敵軍彈幕，全螢幕吸取經驗，迎戰 10 層血量幾何巨型首領！
+        <p className="text-xs sm:text-sm text-slate-300 max-w-md mb-5 leading-relaxed">
+          三段無雙連斬、0.28 秒完美格擋彈反、極限閃避子彈時間與金色無雙亂舞！迎戰 10 層血量幾何巨型首領！
         </p>
+
+        {/* Musou Action Feature Pills */}
+        <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 w-full mb-5">
+          <div className="bg-slate-900/80 border border-amber-500/30 rounded-xl p-2 text-center">
+            <div className="text-amber-400 font-bold text-xs">🛡️ 完美格擋</div>
+            <div className="text-[10px] text-slate-400">Shift / 右鍵</div>
+          </div>
+          <div className="bg-slate-900/80 border border-sky-500/30 rounded-xl p-2 text-center">
+            <div className="text-sky-400 font-bold text-xs">💨 極限閃避</div>
+            <div className="text-[10px] text-slate-400">Space / K</div>
+          </div>
+          <div className="bg-slate-900/80 border border-cyan-500/30 rounded-xl p-2 text-center">
+            <div className="text-cyan-400 font-bold text-xs">⚔️ 三段連斬</div>
+            <div className="text-[10px] text-slate-400">左鍵 / F</div>
+          </div>
+          <div className="bg-slate-900/80 border border-yellow-500/30 rounded-xl p-2 text-center">
+            <div className="text-yellow-300 font-bold text-xs">🔥 無雙亂舞</div>
+            <div className="text-[10px] text-slate-400">E / Q (100%)</div>
+          </div>
+        </div>
 
         {/* Streamlined Live Combat Loadout Card */}
         <div className="w-full p-4 mb-6 rounded-2xl bg-slate-900/80 border border-slate-800/90 shadow-xl flex items-center justify-between gap-4 backdrop-blur-md">

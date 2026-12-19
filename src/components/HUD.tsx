@@ -248,6 +248,23 @@ export const HUD: React.FC<HUDProps> = ({ engine, onDash }) => {
         </div>
 
         <div className="flex flex-col items-end gap-2 pointer-events-auto">
+          {/* Combo Rank Badge */}
+          {engine.comboCount >= 3 && (
+            <div className="flex items-center gap-2 bg-slate-950/90 backdrop-blur-md px-3.5 py-1.5 rounded-xl border border-cyan-400/50 shadow-lg">
+              <span className="text-xs text-slate-400 font-bold">連擊評價</span>
+              <span className={`text-lg font-black italic ${
+                engine.comboCount >= 80 ? 'text-yellow-300' :
+                engine.comboCount >= 40 ? 'text-amber-400' :
+                engine.comboCount >= 20 ? 'text-purple-400' : 'text-cyan-300'
+              }`}>
+                {engine.comboCount >= 80 ? 'SSS 無雙' : engine.comboCount >= 40 ? 'SS' : engine.comboCount >= 20 ? 'S' : engine.comboCount >= 10 ? 'A' : 'B'}
+              </span>
+              <span className="text-xs font-mono text-emerald-400">
+                +{Math.min(100, engine.comboCount * 2)}% 傷害
+              </span>
+            </div>
+          )}
+
           {/* Musou Gauge Bar */}
           <div className="bg-slate-950/90 backdrop-blur-md px-3.5 py-2 rounded-xl border border-amber-500/50 w-64 shadow-lg shadow-amber-950/30">
             <div className="flex justify-between items-center text-xs font-bold mb-1.5">
