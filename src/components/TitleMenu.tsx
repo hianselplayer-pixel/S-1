@@ -4,7 +4,7 @@
  */
 
 import React from 'react';
-import { Play, Wrench, Sparkles, RefreshCw, Zap, Shield, ChevronRight } from 'lucide-react';
+import { Play, Wrench, Sparkles, RefreshCw, Zap, Shield, ChevronRight, Swords, Flame } from 'lucide-react';
 import { MetaUpgrades } from '../types/game';
 
 interface TitleMenuProps {
@@ -32,133 +32,209 @@ export const TitleMenu: React.FC<TitleMenuProps> = ({
   equippedTalismansCount,
 }) => {
   return (
-    <div className="relative min-h-[calc(100vh-53px)] flex flex-col items-center justify-center p-6 bg-slate-950 overflow-hidden select-none">
-      {/* Dynamic cosmic glow backdrop */}
-      <div className="absolute inset-0 bg-[radial-gradient(ellipse_at_center,_var(--tw-gradient-stops))] from-cyan-950/25 via-slate-950 to-slate-950 pointer-events-none" />
+    <div className="relative min-h-[calc(100vh-53px)] w-full flex items-center justify-center p-5 sm:p-8 bg-[#030712] overflow-hidden select-none">
+      {/* ============================================================
+          LAYER 0 (z-0): Deep Cosmic Gradient + 3D Perspective Grid
+      ============================================================ */}
+      <div className="absolute inset-0 z-0 pointer-events-none">
+        <div
+          className="absolute inset-0"
+          style={{
+            background:
+              'radial-gradient(circle at 22% 30%, rgba(14, 165, 233, 0.16), transparent 50%), radial-gradient(circle at 82% 72%, rgba(245, 158, 11, 0.14), transparent 52%), linear-gradient(180deg, #030712 0%, #071226 55%, #090d1a 100%)',
+          }}
+        />
+        {/* 2.5D Receding Cyber Horizon Grid */}
+        <div
+          className="absolute inset-x-0 bottom-0 h-[48vh] opacity-35"
+          style={{
+            backgroundImage:
+              'linear-gradient(to right, rgba(56, 189, 248, 0.22) 1px, transparent 1px), linear-gradient(to bottom, rgba(56, 189, 248, 0.22) 1px, transparent 1px)',
+            backgroundSize: '56px 56px',
+            transform: 'perspective(520px) rotateX(68deg)',
+            transformOrigin: 'bottom center',
+            maskImage: 'linear-gradient(to top, rgba(0,0,0,0.95), transparent 90%)',
+            WebkitMaskImage: 'linear-gradient(to top, rgba(0,0,0,0.95), transparent 90%)',
+          }}
+        />
+      </div>
 
-      {/* Main Streamlined Container */}
-      <div className="relative z-10 w-full max-w-xl flex flex-col items-center text-center">
-        {/* Badge */}
-        <div className="inline-flex items-center gap-2 px-3.5 py-1 rounded-full bg-amber-950/70 border border-amber-500/50 text-xs font-mono text-amber-300 mb-4 tracking-wider shadow-lg shadow-amber-950/40">
-          <span className="w-2 h-2 rounded-full bg-amber-400 animate-pulse" />
-          <span>MUSOU EDITION · 2.5D 無雙動作強化版</span>
-        </div>
+      {/* ============================================================
+          LAYER 1 (z-10): Holographic Reactor Core & Ambient Glows
+      ============================================================ */}
+      <div className="absolute inset-0 z-10 pointer-events-none overflow-hidden">
+        <div
+          className="absolute -top-24 -left-24 w-96 h-96 rounded-full blur-3xl opacity-20"
+          style={{ backgroundColor: equippedAvatarColor }}
+        />
+        <div className="absolute -bottom-32 -right-24 w-[28rem] h-[28rem] rounded-full bg-amber-500/15 blur-3xl" />
 
-        {/* Title */}
-        <h1 className="text-4xl sm:text-6xl font-black bg-gradient-to-r from-cyan-300 via-white to-amber-300 bg-clip-text text-transparent tracking-tight mb-2 drop-shadow">
-          貪食蛇無雙
-        </h1>
-        <p className="text-xs sm:text-sm text-slate-300 max-w-md mb-5 leading-relaxed">
-          三段無雙連斬、0.28 秒完美格擋彈反、極限閃避子彈時間與金色無雙亂舞！迎戰 10 層血量幾何巨型首領！
-        </p>
+        {/* Giant Holographic Hex Ring Backdrop */}
+        <svg
+          className="absolute right-[-8%] top-1/2 -translate-y-1/2 w-[540px] h-[540px] opacity-[0.14] animate-[spin_50s_linear_infinite]"
+          viewBox="0 0 400 400"
+          fill="none"
+        >
+          <circle cx="200" cy="200" r="180" stroke="#38bdf8" strokeWidth="1" strokeDasharray="8 8" />
+          <circle cx="200" cy="200" r="138" stroke="#f59e0b" strokeWidth="1.2" strokeDasharray="24 12" />
+          <polygon
+            points="200,32 345,116 345,284 200,368 55,284 55,116"
+            stroke="#38bdf8"
+            strokeWidth="1.5"
+          />
+          <polygon
+            points="200,76 307,138 307,262 200,324 93,262 93,138"
+            stroke="#facc15"
+            strokeWidth="1"
+          />
+        </svg>
+      </div>
 
-        {/* Musou Action Feature Pills */}
-        <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 w-full mb-5">
-          <div className="bg-slate-900/80 border border-amber-500/30 rounded-xl p-2 text-center">
-            <div className="text-amber-400 font-bold text-xs">🛡️ 完美格擋</div>
-            <div className="text-[10px] text-slate-400">Shift / 右鍵</div>
-          </div>
-          <div className="bg-slate-900/80 border border-sky-500/30 rounded-xl p-2 text-center">
-            <div className="text-sky-400 font-bold text-xs">💨 極限閃避</div>
-            <div className="text-[10px] text-slate-400">Space / K</div>
-          </div>
-          <div className="bg-slate-900/80 border border-cyan-500/30 rounded-xl p-2 text-center">
-            <div className="text-cyan-400 font-bold text-xs">⚔️ 三段連斬</div>
-            <div className="text-[10px] text-slate-400">左鍵 / F</div>
-          </div>
-          <div className="bg-slate-900/80 border border-yellow-500/30 rounded-xl p-2 text-center">
-            <div className="text-yellow-300 font-bold text-xs">🔥 無雙亂舞</div>
-            <div className="text-[10px] text-slate-400">E / Q (100%)</div>
-          </div>
-        </div>
+      {/* ============================================================
+          LAYER 2 (z-20): Cockpit Corner Frame Brackets
+      ============================================================ */}
+      <div className="absolute inset-4 z-20 pointer-events-none hidden sm:block">
+        <div className="absolute top-0 left-0 w-7 h-7 border-t-2 border-l-2 border-cyan-400/50 rounded-tl-md" />
+        <div className="absolute top-0 right-0 w-7 h-7 border-t-2 border-r-2 border-amber-400/50 rounded-tr-md" />
+        <div className="absolute bottom-0 left-0 w-7 h-7 border-b-2 border-l-2 border-cyan-400/50 rounded-bl-md" />
+        <div className="absolute bottom-0 right-0 w-7 h-7 border-b-2 border-r-2 border-amber-400/50 rounded-br-md" />
+      </div>
 
-        {/* Streamlined Live Combat Loadout Card */}
-        <div className="w-full p-4 mb-6 rounded-2xl bg-slate-900/80 border border-slate-800/90 shadow-xl flex items-center justify-between gap-4 backdrop-blur-md">
-          <div className="flex items-center gap-3.5 text-left">
-            <div
-              className="w-12 h-12 rounded-xl flex items-center justify-center border-2 shadow-md"
-              style={{
-                borderColor: equippedAvatarColor,
-                backgroundColor: equippedAvatarColor + '20',
-              }}
-            >
-              <Zap className="w-6 h-6" style={{ color: equippedAvatarColor }} />
+      {/* ============================================================
+          LAYER 3 (z-30): Main Two-Column AAA Interactive Interface
+      ============================================================ */}
+      <div className="relative z-30 w-full max-w-5xl grid grid-cols-1 lg:grid-cols-12 gap-8 items-center">
+        {/* LEFT COLUMN (7 cols): Hero Title, Musou Controls & Primary Launch CTA */}
+        <div className="lg:col-span-7 flex flex-col items-start text-left">
+          {/* Edition Badge */}
+          <div className="inline-flex items-center gap-2 px-3.5 py-1 rounded-full bg-slate-900/90 border border-amber-400/50 text-[11px] font-mono text-amber-300 mb-4 tracking-widest shadow-lg shadow-amber-950/40">
+            <span className="w-2 h-2 rounded-full bg-amber-400 animate-pulse" />
+            <span>CYBER SERPENT · MUSOU EDITION</span>
+          </div>
+
+          {/* Main Title */}
+          <h1 className="text-5xl sm:text-7xl font-black tracking-tight leading-none mb-3 bg-gradient-to-r from-cyan-300 via-white to-amber-300 bg-clip-text text-transparent drop-shadow-[0_4px_24px_rgba(56,189,248,0.28)]">
+            貪食蛇無雙
+          </h1>
+
+          <p className="text-sm sm:text-base text-slate-300/90 max-w-xl leading-relaxed mb-6">
+            錨定中央反應爐，化身無雙機甲巨蛇！施展<span className="text-cyan-300 font-semibold">三段無雙連斬</span>、
+            <span className="text-amber-300 font-semibold"> 0.28 秒完美格擋彈反</span>與
+            <span className="text-sky-300 font-semibold">極限閃避回血</span>，橫掃幾何軍團與 10 層血量巨型首領。
+          </p>
+
+          {/* Compact Musou Combat Strip */}
+          <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 w-full mb-7">
+            <div className="bg-slate-900/75 backdrop-blur-md border border-amber-500/35 rounded-xl px-3 py-2.5">
+              <div className="text-amber-400 font-bold text-xs flex items-center gap-1.5">
+                <Shield className="w-3.5 h-3.5" /> 完美格擋
+              </div>
+              <div className="text-[11px] text-slate-400 font-mono mt-0.5">Shift / 右鍵</div>
             </div>
-            <div>
-              <span className="text-[10px] font-mono text-slate-400 uppercase tracking-widest block">
-                當前出擊裝甲
+            <div className="bg-slate-900/75 backdrop-blur-md border border-sky-500/35 rounded-xl px-3 py-2.5">
+              <div className="text-sky-400 font-bold text-xs flex items-center gap-1.5">
+                <Zap className="w-3.5 h-3.5" /> 閃避回血
+              </div>
+              <div className="text-[11px] text-slate-400 font-mono mt-0.5">Space / K</div>
+            </div>
+            <div className="bg-slate-900/75 backdrop-blur-md border border-cyan-500/35 rounded-xl px-3 py-2.5">
+              <div className="text-cyan-300 font-bold text-xs flex items-center gap-1.5">
+                <Swords className="w-3.5 h-3.5" /> 三段連斬
+              </div>
+              <div className="text-[11px] text-slate-400 font-mono mt-0.5">左鍵 / F</div>
+            </div>
+            <div className="bg-slate-900/75 backdrop-blur-md border border-yellow-500/35 rounded-xl px-3 py-2.5">
+              <div className="text-yellow-300 font-bold text-xs flex items-center gap-1.5">
+                <Flame className="w-3.5 h-3.5" /> 無雙亂舞
+              </div>
+              <div className="text-[11px] text-slate-400 font-mono mt-0.5">E / Q (滿氣)</div>
+            </div>
+          </div>
+
+          {/* Primary Launch Button */}
+          <button
+            onClick={onStartGame}
+            className="group relative w-full sm:w-auto min-w-[290px] py-4 px-8 rounded-2xl bg-gradient-to-r from-cyan-400 via-sky-400 to-amber-300 hover:from-cyan-300 hover:to-amber-200 text-slate-950 font-black text-lg flex items-center justify-center gap-3 shadow-[0_0_32px_rgba(56,189,248,0.35)] transition-all duration-200 hover:scale-[1.03] active:scale-[0.99] cursor-pointer"
+          >
+            <Play className="w-5 h-5 fill-slate-950 transition-transform group-hover:translate-x-0.5" />
+            <span>啟動出擊 · 守衛反應爐</span>
+          </button>
+        </div>
+
+        {/* RIGHT COLUMN (5 cols): Mecha Loadout Panel & Command Dock */}
+        <div className="lg:col-span-5 flex flex-col gap-4 w-full">
+          {/* Active Mecha Status Card */}
+          <div className="p-5 rounded-2xl bg-slate-900/80 backdrop-blur-xl border border-slate-700/80 shadow-2xl">
+            <div className="flex items-center justify-between mb-4">
+              <span className="text-[11px] font-mono uppercase tracking-widest text-slate-400">
+                ACTIVE MECHA LOADOUT
               </span>
-              <div className="flex items-center gap-2">
-                <span className="text-sm font-bold text-slate-100">{equippedAvatarName}</span>
-                <span className="text-[10px] px-2 py-0.5 rounded-full bg-purple-500/20 text-purple-300 border border-purple-500/30 font-mono">
-                  {equippedTalismansCount}/3 護符
-                </span>
+              <span className="inline-flex items-center gap-1 text-xs font-mono text-amber-400 bg-amber-500/10 border border-amber-500/30 px-2.5 py-0.5 rounded-full">
+                <Sparkles className="w-3 h-3" />
+                {scrapCount} 零件
+              </span>
+            </div>
+
+            <div className="flex items-center justify-between gap-4 pb-4 border-b border-slate-800">
+              <div className="flex items-center gap-3.5">
+                <div
+                  className="w-14 h-14 rounded-2xl flex items-center justify-center border-2 shadow-lg shrink-0"
+                  style={{
+                    borderColor: equippedAvatarColor,
+                    backgroundColor: equippedAvatarColor + '22',
+                    boxShadow: `0 0 20px ${equippedAvatarColor}33`,
+                  }}
+                >
+                  <Zap className="w-7 h-7" style={{ color: equippedAvatarColor }} />
+                </div>
+                <div>
+                  <div className="text-base font-black text-slate-100">{equippedAvatarName}</div>
+                  <div className="text-xs text-purple-300 font-mono mt-1">
+                    已裝備護符：{equippedTalismansCount} / 6
+                  </div>
+                </div>
+              </div>
+
+              <div className="text-right">
+                <div className="text-[10px] font-mono text-cyan-400/80 uppercase">綜合戰力 CP</div>
+                <div className="text-3xl font-black text-cyan-300 font-mono tracking-tight">
+                  {combatPower}
+                </div>
+              </div>
+            </div>
+
+            {/* Structured Command Dock */}
+            <div className="flex flex-col gap-2.5 mt-4">
+              <button
+                onClick={onOpenGacha}
+                className="w-full py-3.5 px-4 rounded-xl bg-slate-950/90 hover:bg-slate-800/90 text-slate-100 border border-cyan-500/40 hover:border-cyan-400 font-bold text-sm flex items-center justify-between transition-all cursor-pointer"
+              >
+                <div className="flex items-center gap-2.5">
+                  <RefreshCw className="w-4 h-4 text-cyan-400" />
+                  <span>量子軍備庫 · 護符與六邊形屬性</span>
+                </div>
+                <ChevronRight className="w-4 h-4 text-cyan-400" />
+              </button>
+
+              <div className="grid grid-cols-2 gap-2.5">
+                <button
+                  onClick={onOpenHangar}
+                  className="py-3 px-4 rounded-xl bg-slate-950/75 hover:bg-slate-800/90 text-slate-200 border border-slate-800 hover:border-amber-400/50 font-semibold text-xs flex items-center justify-center gap-2 transition-all cursor-pointer"
+                >
+                  <Wrench className="w-4 h-4 text-amber-400" />
+                  <span>機庫科技強化</span>
+                </button>
+
+                <button
+                  onClick={onOpenCodex}
+                  className="py-3 px-4 rounded-xl bg-slate-950/75 hover:bg-slate-800/90 text-slate-200 border border-slate-800 hover:border-emerald-400/50 font-semibold text-xs flex items-center justify-center gap-2 transition-all cursor-pointer"
+                >
+                  <Shield className="w-4 h-4 text-emerald-400" />
+                  <span>幾何情報圖鑑</span>
+                </button>
               </div>
             </div>
           </div>
-
-          <div className="flex flex-col items-end">
-            <span className="text-[10px] font-mono text-cyan-400/80 uppercase">綜合戰力 CP</span>
-            <span className="text-2xl font-black text-cyan-400 font-mono tracking-tight">
-              {combatPower}
-            </span>
-          </div>
-        </div>
-
-        {/* 3 Core Streamlined Action Buttons */}
-        <div className="flex flex-col gap-3 w-full max-w-md">
-          {/* 1. Primary Play Button */}
-          <button
-            onClick={onStartGame}
-            className="w-full py-4 px-6 rounded-xl bg-gradient-to-r from-cyan-400 to-blue-500 hover:from-cyan-300 hover:to-blue-400 text-slate-950 font-black text-base flex items-center justify-center gap-2.5 shadow-xl shadow-cyan-500/25 transition-all hover:scale-[1.02] cursor-pointer"
-          >
-            <Play className="w-5 h-5 fill-slate-950" />
-            <span>啟動出擊 · 守衛反應爐</span>
-          </button>
-
-          {/* 2. Gacha & Armory */}
-          <button
-            onClick={onOpenGacha}
-            className="w-full py-3.5 px-5 rounded-xl bg-slate-900 hover:bg-slate-800 text-slate-200 border border-slate-700/80 font-bold text-sm flex items-center justify-between transition-all hover:scale-[1.01] cursor-pointer"
-          >
-            <div className="flex items-center gap-2.5">
-              <RefreshCw className="w-4 h-4 text-cyan-400" />
-              <span>量子軍備庫 · 輪盤抽獎</span>
-            </div>
-            <div className="flex items-center gap-1.5 text-xs text-amber-400 font-mono">
-              <Sparkles className="w-3.5 h-3.5" />
-              <span>{scrapCount} 零件</span>
-              <ChevronRight className="w-4 h-4 text-slate-500 ml-1" />
-            </div>
-          </button>
-
-          {/* 3. Tech Tree & Hangar */}
-          <div className="grid grid-cols-2 gap-3">
-            <button
-              onClick={onOpenHangar}
-              className="py-3 px-4 rounded-xl bg-slate-900/70 hover:bg-slate-800 text-slate-300 border border-slate-800 font-semibold text-xs flex items-center justify-center gap-2 transition-colors cursor-pointer"
-            >
-              <Wrench className="w-4 h-4 text-amber-400" />
-              <span>機庫科技</span>
-            </button>
-
-            <button
-              onClick={onOpenCodex}
-              className="py-3 px-4 rounded-xl bg-slate-900/70 hover:bg-slate-800 text-slate-300 border border-slate-800 font-semibold text-xs flex items-center justify-center gap-2 transition-colors cursor-pointer"
-            >
-              <Shield className="w-4 h-4 text-emerald-400" />
-              <span>幾何情報</span>
-            </button>
-          </div>
-        </div>
-
-        {/* Streamlined Controls Footer */}
-        <div className="mt-8 text-xs text-slate-500 flex items-center gap-2 font-mono">
-          <span><kbd className="px-1.5 py-0.5 bg-slate-900 border border-slate-800 rounded text-slate-400">WASD</kbd> 轉向</span>
-          <span>·</span>
-          <span><kbd className="px-1.5 py-0.5 bg-slate-900 border border-slate-800 rounded text-slate-400">空白鍵</kbd> 衝刺</span>
-          <span>·</span>
-          <span>觸控虛擬搖桿</span>
         </div>
       </div>
     </div>
