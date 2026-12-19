@@ -138,7 +138,7 @@ export const TitleMenu: React.FC<TitleMenuProps> = ({
                   textShadow: '0 0 12px rgba(244,114,182,0.95), 0 0 30px rgba(217,70,239,0.8)',
                 }}
               >
-                無雙覺醒
+                核心防衛
               </span>
             </h1>
 
@@ -146,13 +146,13 @@ export const TitleMenu: React.FC<TitleMenuProps> = ({
             <div className="flex items-center gap-3 mt-3">
               <span className="h-[2px] flex-1 max-w-[140px] bg-gradient-to-r from-cyan-400 via-fuchsia-400 to-transparent shadow-[0_0_8px_#e879f9]" />
               <span className="text-xs sm:text-sm font-black tracking-[0.26em] text-fuchsia-200 drop-shadow-[0_0_8px_rgba(232,121,249,0.8)]">
-                ASTRAL SERPENT MUSOU
+                ASTRAL SERPENT DEFENSE
               </span>
             </div>
           </div>
 
           <p className="text-sm sm:text-base text-slate-300/90 max-w-xl leading-relaxed mb-6">
-            錨定中央反應爐，化身無雙機甲巨蛇！施展<span className="text-cyan-300 font-semibold">三段無雙連斬</span>、
+            錨定中央反應爐，化身星穹機甲巨蛇！施展<span className="text-cyan-300 font-semibold">三段光刃連斬</span>、
             <span className="text-amber-300 font-semibold"> 0.28 秒完美格擋彈反</span>與
             <span className="text-sky-300 font-semibold">極限閃避回血</span>，橫掃幾何軍團與 10 層血量巨型首領。
           </p>
