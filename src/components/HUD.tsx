@@ -247,35 +247,75 @@ export const HUD: React.FC<HUDProps> = ({ engine, onDash }) => {
           </div>
         </div>
 
-        <div className="flex flex-col items-end gap-1.5">
+        <div className="flex flex-col items-end gap-2 pointer-events-auto">
           {/* Musou Gauge Bar */}
-          <div className="bg-slate-950/85 backdrop-blur-md px-3 py-1.5 rounded-lg border border-amber-500/50 w-56">
-            <div className="flex justify-between items-center text-[11px] font-bold mb-1">
+          <div className="bg-slate-950/90 backdrop-blur-md px-3.5 py-2 rounded-xl border border-amber-500/50 w-64 shadow-lg shadow-amber-950/30">
+            <div className="flex justify-between items-center text-xs font-bold mb-1.5">
               <span className={engine.musouGauge >= 100 ? 'text-amber-300 animate-pulse' : 'text-amber-400'}>
-                {engine.musouActiveTimer > 0 ? '無雙亂舞發動中！' : engine.musouGauge >= 100 ? '無雙槽已滿 [按 E / Q]' : '無雙槽 MUSOU'}
+                {engine.musouActiveTimer > 0 ? '⚡ 無雙亂舞發動中！' : engine.musouGauge >= 100 ? '🔥 無雙已滿 [按 E / Q]' : '無雙槽 MUSOU'}
               </span>
               <span className="font-mono text-amber-300">{Math.round(engine.musouGauge)}%</span>
             </div>
-            <div className="w-full h-2 bg-slate-800 rounded-full overflow-hidden">
+            <div className="w-full h-2.5 bg-slate-800 rounded-full overflow-hidden">
               <div
                 className={`h-full transition-all duration-150 ${
                   engine.musouGauge >= 100 || engine.musouActiveTimer > 0
-                    ? 'bg-gradient-to-r from-amber-400 via-yellow-300 to-amber-500'
-                    : 'bg-amber-500/80'
+                    ? 'bg-gradient-to-r from-amber-400 via-yellow-200 to-amber-500'
+                    : 'bg-gradient-to-r from-amber-600 to-amber-400'
                 }`}
                 style={{ width: `${Math.min(100, Math.round(engine.musouActiveTimer > 0 ? (engine.musouActiveTimer / 3.5) * 100 : engine.musouGauge))}%` }}
               />
             </div>
           </div>
 
-          <div className="hidden lg:flex items-center gap-2.5 text-[11px] text-slate-300 bg-slate-950/80 backdrop-blur-md px-3 py-1.5 rounded-lg border border-slate-800">
-            <span><kbd className="text-amber-400 font-bold">Shift / 右鍵</kbd> 格擋・完美彈反</span>
-            <span>·</span>
-            <span><kbd className="text-sky-400 font-bold">Space</kbd> 無雙閃避</span>
-            <span>·</span>
-            <span><kbd className="text-cyan-300 font-bold">左鍵 / F</kbd> 無雙斬</span>
-            <span>·</span>
-            <span><kbd className="text-yellow-300 font-bold">E / Q</kbd> 無雙亂舞</span>
+          {/* Interactive Musou Action Buttons */}
+          <div className="flex items-center gap-2">
+            <button
+              onMouseDown={() => engine.startBlock()}
+              onMouseUp={() => engine.stopBlock()}
+              onMouseLeave={() => engine.stopBlock()}
+              className={`px-3 py-1.5 rounded-lg border text-xs font-bold transition-all cursor-pointer ${
+                engine.isBlocking
+                  ? 'bg-amber-500/30 border-amber-400 text-amber-200 scale-95 shadow-md shadow-amber-500/30'
+                  : 'bg-slate-950/85 border-slate-700 text-slate-200 hover:border-amber-400/70'
+              }`}
+              title="按住格擋，受擊前 0.28 秒內觸發完美彈反"
+            >
+              🛡️ 格擋 <span className="text-[10px] text-amber-400 ml-1">Shift/右鍵</span>
+            </button>
+
+            <button
+              onClick={onDash}
+              className={`px-3 py-1.5 rounded-lg border text-xs font-bold transition-all cursor-pointer ${
+                dashReady
+                  ? 'bg-sky-500/20 border-sky-400 text-sky-200 hover:bg-sky-500/30 shadow-md shadow-sky-500/20'
+                  : 'bg-slate-950/70 border-slate-800 text-slate-500'
+              }`}
+              title="無敵幀閃避，閃過攻擊觸發子彈時間"
+            >
+              💨 閃避 <span className="text-[10px] text-sky-300 ml-1">{dashReady ? 'Space' : `${engine.dashCooldown.toFixed(1)}s`}</span>
+            </button>
+
+            <button
+              onClick={() => engine.triggerMusouSlash()}
+              className="px-3 py-1.5 rounded-lg border bg-cyan-500/20 border-cyan-400 text-cyan-200 hover:bg-cyan-500/30 text-xs font-bold transition-all cursor-pointer"
+              title="大範圍無雙新月斬"
+            >
+              ⚔️ 斬擊 <span className="text-[10px] text-cyan-300 ml-1">左鍵/F</span>
+            </button>
+
+            <button
+              onClick={() => engine.triggerMusouUltimate()}
+              disabled={engine.musouGauge < 100}
+              className={`px-3 py-1.5 rounded-lg border text-xs font-bold transition-all ${
+                engine.musouGauge >= 100
+                  ? 'bg-gradient-to-r from-amber-500 to-yellow-400 border-yellow-200 text-slate-950 animate-pulse cursor-pointer shadow-lg shadow-amber-500/40'
+                  : 'bg-slate-950/70 border-slate-800 text-slate-500 cursor-not-allowed'
+              }`}
+              title="無雙槽 100% 時發動無雙亂舞"
+            >
+              🔥 無雙 <span className="text-[10px] ml-1">E/Q</span>
+            </button>
           </div>
         </div>
       </div>
