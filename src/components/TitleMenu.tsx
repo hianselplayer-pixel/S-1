@@ -201,7 +201,7 @@ export const TitleMenu: React.FC<TitleMenuProps> = ({
             className="group relative w-full sm:w-auto min-w-[300px] py-4 px-8 rounded-2xl bg-gradient-to-r from-cyan-400 via-sky-400 to-amber-300 hover:from-cyan-300 hover:to-amber-200 text-slate-950 font-black text-lg flex items-center justify-center gap-3 shadow-[0_0_32px_rgba(56,189,248,0.35)] transition-all duration-200 hover:scale-[1.03] active:scale-[0.99] cursor-pointer"
           >
             <Play className="w-5 h-5 fill-slate-950 transition-transform group-hover:translate-x-0.5" />
-            <span>挑戰第 {selectedStage} 關 · 啟動出擊</span>
+            <span>挑戰第 {selectedStage} 大關 · 啟動出擊</span>
           </button>
         </div>
 
@@ -212,7 +212,7 @@ export const TitleMenu: React.FC<TitleMenuProps> = ({
             <div className="flex items-center justify-between mb-2.5">
               <span className="text-[11px] font-mono uppercase tracking-widest text-cyan-400 flex items-center gap-1.5">
                 {stageCfg.isSuperBoss && <Crown className="w-3.5 h-3.5 text-yellow-300" />}
-                STAGE SELECT · 已解鎖至第 {unlockedStage} 關
+                CHAPTER SELECT · 已解鎖至第 {unlockedStage} 大關
               </span>
               <div className="flex items-center gap-1.5">
                 <button
@@ -223,7 +223,7 @@ export const TitleMenu: React.FC<TitleMenuProps> = ({
                   <ChevronLeft className="w-4 h-4" />
                 </button>
                 <span className="text-xs font-mono font-black px-2 text-slate-100">
-                  STAGE {selectedStage}
+                  第 {selectedStage} 大關
                 </span>
                 <button
                   onClick={() => canNext && onSelectStage(selectedStage + 1)}
@@ -241,7 +241,7 @@ export const TitleMenu: React.FC<TitleMenuProps> = ({
                 <span className="text-sm font-black text-slate-100">{stageCfg.name}</span>
                 {stageCfg.isSuperBoss && (
                   <span className="text-[10px] font-black px-2 py-0.5 rounded-full bg-yellow-400/20 text-yellow-300 border border-yellow-400/50">
-                    每10關超級首領
+                    每10大關超級科幻巨獸
                   </span>
                 )}
               </div>

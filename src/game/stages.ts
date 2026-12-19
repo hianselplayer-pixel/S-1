@@ -126,8 +126,8 @@ export function getStageConfig(stageNum: number): StageConfig {
     ];
     return {
       stage,
-      name: `第 ${stage} 關 · 超級首領決戰`,
-      subtitle: '每十關終極試煉 · 全軍團總攻',
+      name: `第 ${stage} 大關 · 超級科幻巨獸決戰`,
+      subtitle: '每十大關終極試煉 · 科幻生體巨獸降臨',
       isSuperBoss: true,
       enemyPool: ['geo_octagon', 'geo_cube_sentinel', 'geo_star', 'geo_pulsar_ring', 'geo_prism_dart'],
       mobDesc: '全精英幾何軍團總動員（八角巨怪・禁衛方碑・自爆星核・脈衝光環）',
@@ -143,7 +143,7 @@ export function getStageConfig(stageNum: number): StageConfig {
   const theme = STAGE_THEMES[(stage - 1) % STAGE_THEMES.length];
   return {
     stage,
-    name: `第 ${stage} 關 · ${theme.name}`,
+    name: `第 ${stage} 大關 · ${theme.name}`,
     subtitle: theme.subtitle,
     isSuperBoss: false,
     enemyPool: theme.enemyPool,
@@ -156,3 +156,4 @@ export function getStageConfig(stageNum: number): StageConfig {
     spawnRateScale: 1 + Math.min(0.7, (stage - 1) * 0.04),
   };
 }
+

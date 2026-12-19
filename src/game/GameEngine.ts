@@ -4045,6 +4045,130 @@ export class GameEngine {
    * Procedural rendering of geometric enemies:
    * Triangle, Square, Pentagon, Hexagon, Diamond, Octagon, Star, and Super-Bosses!
    */
+  /**
+   * Multi-part Sci-Fi Biomech Leviathan Super Boss (每 10 大關超級科幻生物首領)
+   * Parts: 6 articulated tentacles + 2 armored mandible wings + pulsing bio-crystal thorax + 3 cyber eyes + halo ring
+   */
+  private renderSuperBossCreature(ctx: CanvasRenderingContext2D, enemy: Enemy) {
+    const r = enemy.radius;
+    const t = performance.now() * 0.003;
+    const pulse = 1 + Math.sin(t * 2.2) * 0.06;
+
+    // 1. Outer Rotating Containment Halo Ring
+    ctx.save();
+    ctx.rotate(t * 0.4);
+    ctx.strokeStyle = 'rgba(250, 204, 21, 0.55)';
+    ctx.lineWidth = 3;
+    ctx.setLineDash([18, 12]);
+    ctx.beginPath();
+    ctx.arc(0, 0, r * 1.18, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.restore();
+
+    // 2. Six Articulated Sci-Fi Biomech Tentacles (multi-jointed waving limbs)
+    for (let i = 0; i < 6; i++) {
+      const baseAngle = (i * Math.PI * 2) / 6 + Math.sin(t + i) * 0.12;
+      ctx.save();
+      ctx.rotate(baseAngle);
+      let px = r * 0.45;
+      let py = 0;
+      for (let seg = 1; seg <= 4; seg++) {
+        const segLen = r * 0.24;
+        const sway = Math.sin(t * 2.5 + i * 1.3 + seg * 0.9) * (10 + seg * 5);
+        const nx = px + segLen;
+        const ny = sway;
+        // Limb bone
+        ctx.strokeStyle = seg % 2 === 0 ? '#a855f7' : '#f59e0b';
+        ctx.lineWidth = Math.max(4, 14 - seg * 2.5);
+        ctx.lineCap = 'round';
+        ctx.beginPath();
+        ctx.moveTo(px, py);
+        ctx.lineTo(nx, ny);
+        ctx.stroke();
+        // Glowing bio-joint node
+        ctx.fillStyle = '#fef08a';
+        ctx.beginPath();
+        ctx.arc(nx, ny, Math.max(3, 7 - seg), 0, Math.PI * 2);
+        ctx.fill();
+        px = nx;
+        py = ny;
+      }
+      ctx.restore();
+    }
+
+    // 3. Left & Right Armored Mandible Pincer Wings (animated opening/closing)
+    const jawOpen = 0.22 + Math.sin(t * 1.8) * 0.14;
+    for (const side of [-1, 1]) {
+      ctx.save();
+      ctx.scale(1, side);
+      ctx.rotate(jawOpen);
+      ctx.fillStyle = '#1e1b4b';
+      ctx.strokeStyle = '#facc15';
+      ctx.lineWidth = 3;
+      ctx.beginPath();
+      ctx.moveTo(r * 0.15, r * 0.25);
+      ctx.quadraticCurveTo(r * 0.75, r * 0.85, r * 1.05, r * 0.28);
+      ctx.lineTo(r * 0.65, r * 0.45);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+      // Plasma tip
+      ctx.fillStyle = '#f43f5e';
+      ctx.shadowColor = '#f43f5e';
+      ctx.shadowBlur = 14;
+      ctx.beginPath();
+      ctx.arc(r * 1.02, r * 0.29, 7, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+    }
+
+    // 4. Central Organic-Crystal Carapace Thorax
+    ctx.save();
+    ctx.scale(pulse, pulse);
+    const bodyGrad = ctx.createRadialGradient(0, 0, r * 0.1, 0, 0, r * 0.68);
+    bodyGrad.addColorStop(0, '#fef08a');
+    bodyGrad.addColorStop(0.35, '#ef4444');
+    bodyGrad.addColorStop(0.75, '#4c1d95');
+    bodyGrad.addColorStop(1, '#0f172a');
+    ctx.fillStyle = bodyGrad;
+    ctx.strokeStyle = '#facc15';
+    ctx.lineWidth = 3.5;
+    ctx.shadowColor = '#f59e0b';
+    ctx.shadowBlur = 24;
+    ctx.beginPath();
+    for (let i = 0; i < 8; i++) {
+      const a = (i * Math.PI * 2) / 8;
+      const rad = i % 2 === 0 ? r * 0.68 : r * 0.54;
+      const vx = Math.cos(a) * rad;
+      const vy = Math.sin(a) * rad;
+      if (i === 0) ctx.moveTo(vx, vy);
+      else ctx.lineTo(vx, vy);
+    }
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+
+    // 5. Three Glowing Cyber-Organic Eyes
+    const eyes = [
+      { x: r * 0.22, y: 0, s: 11 },
+      { x: r * 0.08, y: -r * 0.22, s: 7.5 },
+      { x: r * 0.08, y: r * 0.22, s: 7.5 },
+    ];
+    for (const eye of eyes) {
+      ctx.fillStyle = '#090d16';
+      ctx.beginPath();
+      ctx.arc(eye.x, eye.y, eye.s, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = '#22d3ee';
+      ctx.shadowColor = '#22d3ee';
+      ctx.shadowBlur = 12;
+      ctx.beginPath();
+      ctx.arc(eye.x + 2, eye.y, eye.s * 0.52, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    ctx.restore();
+  }
+
   private drawGeometricEnemies(ctx: CanvasRenderingContext2D) {
     for (const enemy of this.enemies) {
       // Synchronized Directional Inward Aiming Guide Line
@@ -4067,7 +4191,11 @@ export class GameEngine {
       ctx.rotate(enemy.rotation);
 
       if (enemy.isBoss) {
-        this.renderBossGeometry(ctx, enemy);
+        if (this.stageConfig.isSuperBoss) {
+          this.renderSuperBossCreature(ctx, enemy);
+        } else {
+          this.renderBossGeometry(ctx, enemy);
+        }
       } else {
         this.renderRegularGeometry(ctx, enemy);
       }
