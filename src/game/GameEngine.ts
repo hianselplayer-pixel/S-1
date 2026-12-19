@@ -1249,23 +1249,23 @@ export class GameEngine {
 
       switch (hw.type) {
         case 'GATLING': {
-          // Multi-barrel burst from head with intense muzzle flash
+          // Fan-shaped multi-barrel hyper-gatling barrage (3+ barrels!)
           this.addMuzzleFlash(this.snakeX + Math.cos(this.snakeAngle) * 22, this.snakeY + Math.sin(this.snakeAngle) * 22, aimAngle, 'GATLING', '#38bdf8');
-          const barrels = 1 + Math.floor(hw.level / 2);
+          const barrels = 3 + Math.floor(hw.level / 2);
           for (let b = 0; b < barrels; b++) {
-            const spread = (Math.random() - 0.5) * 0.18;
+            const spread = (b - (barrels - 1) / 2) * 0.085 + (Math.random() - 0.5) * 0.03;
             this.projectiles.push({
               id: Math.random().toString(),
               x: this.snakeX + Math.cos(this.snakeAngle) * 20,
               y: this.snakeY + Math.sin(this.snakeAngle) * 20,
-              vx: Math.cos(aimAngle + spread) * 720,
-              vy: Math.sin(aimAngle + spread) * 720,
-              radius: 5,
-              damage,
-              color: '#38bdf8',
+              vx: Math.cos(aimAngle + spread) * 780,
+              vy: Math.sin(aimAngle + spread) * 780,
+              radius: 5.5,
+              damage: damage * 0.85,
+              color: b % 2 === 0 ? '#38bdf8' : '#7dd3fc',
               source: 'player',
               duration: 1.5,
-              pierceLeft: Math.floor(hw.level / 3),
+              pierceLeft: 1 + Math.floor(hw.level / 2),
             });
           }
           break;
@@ -1324,9 +1324,9 @@ export class GameEngine {
         }
 
         case 'TESLA': {
-          // Chain lightning from snake horn (Sky Blue)
+          // Overcharged chain lightning (6 + 2*level jumps!)
           this.addMuzzleFlash(this.snakeX, this.snakeY, aimAngle, 'TESLA', '#38bdf8');
-          this.triggerTeslaArc(this.snakeX, this.snakeY, targetEnemy, damage, 4 + hw.level);
+          this.triggerTeslaArc(this.snakeX, this.snakeY, targetEnemy, damage * 1.15, 6 + hw.level * 2);
           break;
         }
 
@@ -2348,6 +2348,11 @@ export class GameEngine {
   }
 
   public growSnakeOnLevelUp() {
+    // Heal 1/3 of Max HP on level up!
+    const healHp = Math.round(this.snakeMaxHp / 3);
+    this.snakeHp = Math.min(this.snakeMaxHp, this.snakeHp + healHp);
+    this.addDamageNumber(this.snakeX, this.snakeY - 36, `升級回血 +${healHp} HP`, '#10b981');
+
     const candidateTypes: TurretType[] = [
       'TESLA', 'CRYO', 'FLAME', 'MINE_LAYER', 'DRONE', 'SHIELD_GEN', 'VENOM_TRAIL', 'GATLING', 'PLASMA'
     ];
