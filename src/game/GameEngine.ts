@@ -440,7 +440,8 @@ export class GameEngine {
     }
     if (hits > 0) {
       this.addMusouCombo(hits);
-      this.musouGauge = Math.min(100, this.musouGauge + hits * (isFinisher ? 3.5 : 2.5));
+      const musouMult = this.gachaStats?.musouGainMult || 1.0;
+      this.musouGauge = Math.min(100, this.musouGauge + hits * (isFinisher ? 3.5 : 2.5) * musouMult);
     }
   }
 
@@ -476,8 +477,8 @@ export class GameEngine {
       this.dodgeInvulnTimer = this.dashDuration + 0.08;
       this.dashCooldown = this.maxDashCooldown;
       this.isBlocking = false;
-      // Dodge heals a little HP (+12)
-      const healAmt = 12;
+      // Dodge heals a little HP (+12 + talisman combo bonus)
+      const healAmt = 12 + (this.gachaStats?.dodgeHealBonus || 0);
       if (this.snakeHp < this.snakeMaxHp) {
         this.snakeHp = Math.min(this.snakeMaxHp, this.snakeHp + healAmt);
         this.addDamageNumber(this.snakeX, this.snakeY - 26, `+${healAmt} HP`, '#10b981');
@@ -2557,7 +2558,8 @@ export class GameEngine {
 
     // 3. Block / Perfect Parry (格擋 / 完美格擋)
     if (this.isBlocking) {
-      if (this.blockHoldTime <= this.PARRY_WINDOW) {
+      const effectiveParryWindow = this.PARRY_WINDOW + (this.gachaStats?.parryWindowBonus || 0);
+      if (this.blockHoldTime <= effectiveParryWindow) {
         // PERFECT PARRY!
         this.hitStopTimer = 0.08;
         this.parryFlashTimer = 0.35;

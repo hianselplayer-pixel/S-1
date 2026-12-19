@@ -29,6 +29,8 @@ import {
   TALISMANS,
   calculateCombatPower,
   getCombinedGachaStats,
+  getCombinedHexStats,
+  getTalismanProfile,
 } from '../game/gachaCatalog';
 import { sound } from '../utils/audio';
 
@@ -497,6 +499,133 @@ export const GachaModal: React.FC<GachaModalProps> = ({
                   </div>
                 </div>
               </div>
+
+              {/* 0.5 Six-Axis Hexagon Radar + Synergy Combos + Affixes Panel */}
+              {(() => {
+                const hex = getCombinedHexStats(inventory);
+                const axes = [
+                  { key: 'atk', label: '攻擊', val: hex.atk },
+                  { key: 'def', label: '防禦', val: hex.def },
+                  { key: 'spd', label: '機動', val: hex.spd },
+                  { key: 'crit', label: '暴擊', val: hex.crit },
+                  { key: 'musou', label: '無雙', val: hex.musou },
+                  { key: 'regen', label: '回復', val: hex.regen },
+                ];
+                const cx = 90;
+                const cy = 90;
+                const maxR = 62;
+                const pt = (i: number, r: number) => {
+                  const a = -Math.PI / 2 + (i * Math.PI * 2) / 6;
+                  return `${(cx + Math.cos(a) * r).toFixed(1)},${(cy + Math.sin(a) * r).toFixed(1)}`;
+                };
+                const dataPoints = axes.map((ax, i) => pt(i, (ax.val / 100) * maxR)).join(' ');
+                const equippedAffixes = inventory.equippedTalismans.flatMap((tid) => {
+                  const p = getTalismanProfile(tid);
+                  return p.affixes.map((af) => ({ tag: p.tag, text: af }));
+                });
+
+                return (
+                  <div className="grid grid-cols-1 lg:grid-cols-3 gap-4 p-4 rounded-2xl bg-slate-900/80 border border-slate-800">
+                    {/* Left: 6-Axis Hexagon Radar Chart */}
+                    <div className="flex flex-col items-center justify-center bg-slate-950/70 rounded-xl p-3 border border-slate-800/80">
+                      <span className="text-xs font-bold text-cyan-400 mb-1">六邊形屬性雷達圖</span>
+                      <svg width="180" height="180" viewBox="0 0 180 180">
+                        {[0.33, 0.66, 1].map((lv) => (
+                          <polygon
+                            key={lv}
+                            points={axes.map((_, i) => pt(i, maxR * lv)).join(' ')}
+                            fill="none"
+                            stroke="#334155"
+                            strokeWidth="1"
+                          />
+                        ))}
+                        {axes.map((_, i) => {
+                          const a = -Math.PI / 2 + (i * Math.PI * 2) / 6;
+                          return (
+                            <line
+                              key={i}
+                              x1={cx}
+                              y1={cy}
+                              x2={cx + Math.cos(a) * maxR}
+                              y2={cy + Math.sin(a) * maxR}
+                              stroke="#1e293b"
+                              strokeWidth="1"
+                            />
+                          );
+                        })}
+                        <polygon
+                          points={dataPoints}
+                          fill="rgba(56, 189, 248, 0.28)"
+                          stroke="#38bdf8"
+                          strokeWidth="2"
+                        />
+                        {axes.map((ax, i) => {
+                          const a = -Math.PI / 2 + (i * Math.PI * 2) / 6;
+                          const lx = cx + Math.cos(a) * (maxR + 18);
+                          const ly = cy + Math.sin(a) * (maxR + 14) + 3;
+                          return (
+                            <text
+                              key={ax.key}
+                              x={lx}
+                              y={ly}
+                              textAnchor="middle"
+                              fill="#cbd5e1"
+                              fontSize="10"
+                              fontWeight="bold"
+                            >
+                              {ax.label} {ax.val}
+                            </text>
+                          );
+                        })}
+                      </svg>
+                    </div>
+
+                    {/* Middle: Active Synergy Combos */}
+                    <div className="flex flex-col gap-2 bg-slate-950/70 rounded-xl p-3 border border-slate-800/80">
+                      <span className="text-xs font-bold text-amber-400">🔥 護符組合技（Synergy Combos）</span>
+                      {combinedStats.activeCombos.length > 0 ? (
+                        combinedStats.activeCombos.map((c) => (
+                          <div
+                            key={c.id}
+                            className="p-2 rounded-lg border bg-slate-900/90 text-left"
+                            style={{ borderColor: c.color + '80' }}
+                          >
+                            <div className="text-xs font-black" style={{ color: c.color }}>
+                              {c.name}
+                            </div>
+                            <div className="text-[10px] text-slate-400">{c.requirement}</div>
+                            <div className="text-[11px] text-emerald-300 font-semibold mt-0.5">{c.effect}</div>
+                          </div>
+                        ))
+                      ) : (
+                        <div className="text-xs text-slate-500 my-auto text-center py-4">
+                          裝備 2 個以上同流派護符（虛空／星蝕／疾風／鐵壁）或 3 個以上護符即可啟動強力組合技！
+                        </div>
+                      )}
+                    </div>
+
+                    {/* Right: Equipped Affixes */}
+                    <div className="flex flex-col gap-2 bg-slate-950/70 rounded-xl p-3 border border-slate-800/80">
+                      <span className="text-xs font-bold text-purple-400">✨ 已生效護符詞條（Affixes）</span>
+                      <div className="flex flex-wrap gap-1.5 content-start max-h-36 overflow-y-auto">
+                        {equippedAffixes.length > 0 ? (
+                          equippedAffixes.map((item, idx) => (
+                            <span
+                              key={idx}
+                              className="text-[11px] px-2 py-0.5 rounded-md bg-slate-900 border border-slate-700 text-slate-200"
+                            >
+                              <span className="text-cyan-400 mr-1">[{item.tag}]</span>
+                              {item.text}
+                            </span>
+                          ))
+                        ) : (
+                          <span className="text-xs text-slate-500">尚未裝備護符，裝備後將顯示專屬詞條。</span>
+                        )}
+                      </div>
+                    </div>
+                  </div>
+                );
+              })()}
 
               {/* 1. 6 Talisman Equipment Slots (增加欄位至6格) */}
               <div>

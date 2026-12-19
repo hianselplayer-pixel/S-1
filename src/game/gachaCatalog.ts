@@ -342,6 +342,133 @@ export interface CombinedGachaStats {
   bossDamageBonus: number;
   regenHpPerSec: number;
   specialDesc: string;
+  musouGainMult: number;
+  parryWindowBonus: number;
+  dodgeHealBonus: number;
+  activeCombos: TalismanCombo[];
+}
+
+export interface HexStats {
+  atk: number;   // 攻擊
+  def: number;   // 防禦/血量
+  spd: number;   // 機動/冷卻
+  crit: number;  // 暴擊
+  musou: number; // 無雙充能
+  regen: number; // 回復/磁吸
+}
+
+export type TalismanTag = '虛空' | '星蝕' | '雷霆' | '疾風' | '鐵壁';
+
+export interface TalismanProfile {
+  tag: TalismanTag;
+  affixes: string[];
+  hex: HexStats;
+}
+
+export interface TalismanCombo {
+  id: string;
+  name: string;
+  requirement: string;
+  effect: string;
+  color: string;
+}
+
+export function getTalismanProfile(talismanId: string): TalismanProfile {
+  const t = TALISMANS[talismanId];
+  if (!t) {
+    return { tag: '虛空', affixes: [], hex: { atk: 20, def: 20, spd: 20, crit: 20, musou: 20, regen: 20 } };
+  }
+  const s = t.stats;
+  const rarityBase = t.rarity === 'UR' ? 42 : t.rarity === 'SSR' ? 32 : t.rarity === 'SR' ? 22 : 14;
+
+  // Determine elemental/synergy tag from stats
+  let tag: TalismanTag = '雷霆';
+  if (s.bossDamageBonus || t.id.includes('void') || t.id.includes('tesseract')) tag = '虛空';
+  else if (s.damageMult && s.critBonus) tag = '星蝕';
+  else if (s.dashCooldownMult || s.fireRateMult) tag = '疾風';
+  else if (s.hpBonus || s.regenHpPerSec || s.ramDamageMult) tag = '鐵壁';
+
+  const affixes: string[] = [];
+  if (s.damageMult) affixes.push(`【破軍】攻擊 +${Math.round(s.damageMult * 100)}%`);
+  if (s.critBonus) affixes.push(`【致命】暴擊 +${Math.round(s.critBonus * 100)}%`);
+  if (s.hpBonus) affixes.push(`【鐵壁】生命 +${s.hpBonus}`);
+  if (s.fireRateMult) affixes.push(`【連射】攻速 +${Math.round(s.fireRateMult * 100)}%`);
+  if (s.dashCooldownMult) affixes.push(`【時空】閃避冷卻 -${Math.round((1 - s.dashCooldownMult) * 100)}%`);
+  if (s.bossDamageBonus) affixes.push(`【弒神】首領傷 +${Math.round(s.bossDamageBonus * 100)}%`);
+  if (s.magnetBonus) affixes.push(`【引力】磁吸 +${s.magnetBonus}`);
+  if (s.regenHpPerSec) affixes.push(`【再生】回血 +${s.regenHpPerSec}/s`);
+  if (s.ramDamageMult) affixes.push(`【破城】衝撞 +${Math.round(s.ramDamageMult * 100)}%`);
+  if (affixes.length === 0) affixes.push('【共振】無雙充能 +15%');
+
+  const hex: HexStats = {
+    atk: Math.min(100, Math.round(rarityBase + (s.damageMult || 0) * 140 + (s.bossDamageBonus || 0) * 90)),
+    def: Math.min(100, Math.round(rarityBase + (s.hpBonus || 0) * 0.14 + (s.ramDamageMult || 0) * 50)),
+    spd: Math.min(100, Math.round(rarityBase + (s.fireRateMult || 0) * 140 + (s.dashCooldownMult ? (1 - s.dashCooldownMult) * 140 : 0))),
+    crit: Math.min(100, Math.round(rarityBase + (s.critBonus || 0) * 260)),
+    musou: Math.min(100, Math.round(rarityBase + (t.rarity === 'UR' ? 38 : t.rarity === 'SSR' ? 28 : 18))),
+    regen: Math.min(100, Math.round(rarityBase + (s.regenHpPerSec || 0) * 14 + (s.magnetBonus || 0) * 0.22)),
+  };
+
+  return { tag, affixes, hex };
+}
+
+export function getActiveTalismanCombos(equippedIds: string[]): TalismanCombo[] {
+  const combos: TalismanCombo[] = [];
+  const tagCounts: Record<string, number> = {};
+  for (const id of equippedIds) {
+    const p = getTalismanProfile(id);
+    tagCounts[p.tag] = (tagCounts[p.tag] || 0) + 1;
+  }
+
+  if ((tagCounts['虛空'] || 0) + (tagCounts['星蝕'] || 0) >= 2) {
+    combos.push({
+      id: 'void_eclipse',
+      name: '組合技：虛空星蝕・滅神斬',
+      requirement: '虛空 / 星蝕 護符 ≥ 2',
+      effect: '無雙充能 +35% · 首領增傷 +20%',
+      color: '#ec4899',
+    });
+  }
+  if ((tagCounts['疾風'] || 0) + (tagCounts['雷霆'] || 0) >= 2) {
+    combos.push({
+      id: 'gale_thunder',
+      name: '組合技：疾風雷霆・瞬影連擊',
+      requirement: '疾風 / 雷霆 護符 ≥ 2',
+      effect: '閃避額外回血 +12 HP · 攻速 +15%',
+      color: '#38bdf8',
+    });
+  }
+  if ((tagCounts['鐵壁'] || 0) >= 2) {
+    combos.push({
+      id: 'iron_bastion',
+      name: '組合技：鐵壁霸體・完美彈反',
+      requirement: '鐵壁 護符 ≥ 2',
+      effect: '完美格擋窗口 +0.12 秒 · 生命 +200',
+      color: '#f59e0b',
+    });
+  }
+  if (equippedIds.length >= 3) {
+    combos.push({
+      id: 'trinity_musou',
+      name: '組合技：三星共振・無雙覺醒',
+      requirement: '裝備 3 個以上護符',
+      effect: '全傷害 +15% · 無雙充能 +25%',
+      color: '#facc15',
+    });
+  }
+  return combos;
+}
+
+export function getCombinedHexStats(inventory: GachaInventory): HexStats {
+  const stats = getCombinedGachaStats(inventory);
+  return {
+    atk: Math.min(100, Math.round(25 + (stats.damageMult - 1) * 65 + stats.bossDamageBonus * 40)),
+    def: Math.min(100, Math.round(22 + stats.hpBonus * 0.08 + (stats.ramDamageMult - 1) * 30)),
+    spd: Math.min(100, Math.round(25 + (stats.fireRateMult - 1) * 65 + (1 - stats.dashCooldownMult) * 90)),
+    crit: Math.min(100, Math.round(20 + stats.critBonus * 140)),
+    musou: Math.min(100, Math.round(25 + (stats.musouGainMult - 1) * 90 + stats.activeCombos.length * 16)),
+    regen: Math.min(100, Math.round(20 + stats.regenHpPerSec * 10 + stats.dodgeHealBonus * 2.5 + stats.magnetBonus * 0.08)),
+  };
 }
 
 export function getCombinedGachaStats(inventory: GachaInventory): CombinedGachaStats {
@@ -377,6 +504,27 @@ export function getCombinedGachaStats(inventory: GachaInventory): CombinedGachaS
     if (t.stats.regenHpPerSec) regenHpPerSec += t.stats.regenHpPerSec * stackFactor;
   }
 
+  const activeCombos = getActiveTalismanCombos(inventory.equippedTalismans);
+  let musouGainMult = 1.0;
+  let parryWindowBonus = 0;
+  let dodgeHealBonus = 0;
+
+  for (const combo of activeCombos) {
+    if (combo.id === 'void_eclipse') {
+      musouGainMult += 0.35;
+      bossDamageBonus += 0.20;
+    } else if (combo.id === 'gale_thunder') {
+      dodgeHealBonus += 12;
+      fireRateMult += 0.15;
+    } else if (combo.id === 'iron_bastion') {
+      parryWindowBonus += 0.12;
+      hpBonus += 200;
+    } else if (combo.id === 'trinity_musou') {
+      damageMult += 0.15;
+      musouGainMult += 0.25;
+    }
+  }
+
   return {
     avatarId: avatar.id,
     avatarColor: avatar.color,
@@ -394,5 +542,9 @@ export function getCombinedGachaStats(inventory: GachaInventory): CombinedGachaS
     bossDamageBonus,
     regenHpPerSec,
     specialDesc: avatar.stats.specialDesc,
+    musouGainMult,
+    parryWindowBonus,
+    dodgeHealBonus,
+    activeCombos,
   };
 }
