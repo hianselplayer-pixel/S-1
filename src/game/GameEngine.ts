@@ -99,7 +99,7 @@ export class GameEngine {
   public isDashing: boolean = false;
   public dashTimer: number = 0;
   public dashCooldown: number = 0;
-  public maxDashCooldown: number = 1.6;
+  public maxDashCooldown: number = 1.8;
   public dashDuration: number = 0.35;
 
   // 2.5D Depth & Musou Combat System (1:1 不壓扁 + 多層視差縱深 + 格擋/彈反/閃避/三段無雙連斬)
@@ -413,8 +413,8 @@ export class GameEngine {
       this.environment.impartImpulse(this.snakeX, this.snakeY, 280, 85);
     }
 
-    // Combo rank damage bonus (+2% per combo, up to +100%)
-    const comboBonus = 1 + Math.min(1.0, this.comboCount * 0.02);
+    // Combo rank damage bonus (+2% per combo, up to +80% for balanced late-game)
+    const comboBonus = 1 + Math.min(0.8, this.comboCount * 0.02);
     let hits = 0;
     for (const enemy of this.enemies) {
       const dx = enemy.x - this.snakeX;
@@ -458,7 +458,7 @@ export class GameEngine {
 
   public addMusouCombo(amount: number) {
     this.comboCount += amount;
-    this.comboTimer = 3.2;
+    this.comboTimer = 4.2;
   }
 
   public setTouchSteering(dx: number, dy: number) {
@@ -477,8 +477,8 @@ export class GameEngine {
       this.dodgeInvulnTimer = this.dashDuration + 0.08;
       this.dashCooldown = this.maxDashCooldown;
       this.isBlocking = false;
-      // Dodge heals a little HP (+12 + talisman combo bonus)
-      const healAmt = 12 + (this.gachaStats?.dodgeHealBonus || 0);
+      // Dodge heals +8 HP (+ talisman combo bonus)
+      const healAmt = 8 + (this.gachaStats?.dodgeHealBonus || 0);
       if (this.snakeHp < this.snakeMaxHp) {
         this.snakeHp = Math.min(this.snakeMaxHp, this.snakeHp + healAmt);
         this.addDamageNumber(this.snakeX, this.snakeY - 26, `+${healAmt} HP`, '#10b981');
@@ -682,7 +682,7 @@ export class GameEngine {
 
     // Shield passive regeneration
     if (this.snakeShield < this.snakeMaxShield) {
-      this.snakeShield = Math.min(this.snakeMaxShield, this.snakeShield + dt * 6);
+      this.snakeShield = Math.min(this.snakeMaxShield, this.snakeShield + dt * 8);
     }
 
     // Dash timer
@@ -2348,9 +2348,10 @@ export class GameEngine {
   }
 
   public growSnakeOnLevelUp() {
-    // Heal 1/3 of Max HP on level up!
+    // Heal 1/3 of Max HP + repair Reactor (+80 HP) on level up!
     const healHp = Math.round(this.snakeMaxHp / 3);
     this.snakeHp = Math.min(this.snakeMaxHp, this.snakeHp + healHp);
+    this.reactorHp = Math.min(this.reactorMaxHp, this.reactorHp + 80);
     this.addDamageNumber(this.snakeX, this.snakeY - 36, `升級回血 +${healHp} HP`, '#10b981');
 
     const candidateTypes: TurretType[] = [
