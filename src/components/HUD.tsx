@@ -247,10 +247,36 @@ export const HUD: React.FC<HUDProps> = ({ engine, onDash }) => {
           </div>
         </div>
 
-        <div className="hidden xl:flex items-center gap-3 text-xs text-slate-400 bg-slate-950/80 backdrop-blur-md px-3 py-1.5 rounded-lg border border-slate-800">
-          <span>蛇頭火力全開</span>
-          <span>·</span>
-          <span>自繞成環引爆超導電弧</span>
+        <div className="flex flex-col items-end gap-1.5">
+          {/* Musou Gauge Bar */}
+          <div className="bg-slate-950/85 backdrop-blur-md px-3 py-1.5 rounded-lg border border-amber-500/50 w-56">
+            <div className="flex justify-between items-center text-[11px] font-bold mb-1">
+              <span className={engine.musouGauge >= 100 ? 'text-amber-300 animate-pulse' : 'text-amber-400'}>
+                {engine.musouActiveTimer > 0 ? '無雙亂舞發動中！' : engine.musouGauge >= 100 ? '無雙槽已滿 [按 E / Q]' : '無雙槽 MUSOU'}
+              </span>
+              <span className="font-mono text-amber-300">{Math.round(engine.musouGauge)}%</span>
+            </div>
+            <div className="w-full h-2 bg-slate-800 rounded-full overflow-hidden">
+              <div
+                className={`h-full transition-all duration-150 ${
+                  engine.musouGauge >= 100 || engine.musouActiveTimer > 0
+                    ? 'bg-gradient-to-r from-amber-400 via-yellow-300 to-amber-500'
+                    : 'bg-amber-500/80'
+                }`}
+                style={{ width: `${Math.min(100, Math.round(engine.musouActiveTimer > 0 ? (engine.musouActiveTimer / 3.5) * 100 : engine.musouGauge))}%` }}
+              />
+            </div>
+          </div>
+
+          <div className="hidden lg:flex items-center gap-2.5 text-[11px] text-slate-300 bg-slate-950/80 backdrop-blur-md px-3 py-1.5 rounded-lg border border-slate-800">
+            <span><kbd className="text-amber-400 font-bold">Shift / 右鍵</kbd> 格擋・完美彈反</span>
+            <span>·</span>
+            <span><kbd className="text-sky-400 font-bold">Space</kbd> 無雙閃避</span>
+            <span>·</span>
+            <span><kbd className="text-cyan-300 font-bold">左鍵 / F</kbd> 無雙斬</span>
+            <span>·</span>
+            <span><kbd className="text-yellow-300 font-bold">E / Q</kbd> 無雙亂舞</span>
+          </div>
         </div>
       </div>
     </div>

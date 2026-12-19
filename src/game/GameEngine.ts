@@ -95,12 +95,31 @@ export class GameEngine {
   // Body Segments (Auxiliary & Support Turrets)
   public segments: BodySegment[] = [];
 
-  // Dash
+  // Dash / Musou Dodge
   public isDashing: boolean = false;
   public dashTimer: number = 0;
   public dashCooldown: number = 0;
-  public maxDashCooldown: number = 3.6;
-  public dashDuration: number = 0.5;
+  public maxDashCooldown: number = 1.6;
+  public dashDuration: number = 0.35;
+
+  // 2.5D Perspective & Musou Combat System (格擋 / 完美格擋 / 極限閃避 / 無雙亂舞)
+  public readonly PERSPECTIVE_Y: number = 0.72;
+  public isBlocking: boolean = false;
+  public blockHoldTime: number = 0;
+  public readonly PARRY_WINDOW: number = 0.28;
+  public parryFlashTimer: number = 0;
+  public dodgeInvulnTimer: number = 0;
+  public dodgeAfterimages: { x: number; y: number; angle: number; alpha: number }[] = [];
+  public slowMoTimer: number = 0;
+  public hitStopTimer: number = 0;
+  public musouGauge: number = 40;
+  public musouActiveTimer: number = 0;
+  public musouTickTimer: number = 0;
+  public musouSlashCooldown: number = 0;
+  public slashArcs: { x: number; y: number; angle: number; radius: number; life: number; maxLife: number; color: string; fullCircle?: boolean }[] = [];
+  public comboCount: number = 0;
+  public comboTimer: number = 0;
+  public actionBanner: { text: string; color: string; timer: number; maxTimer: number } | null = null;
 
   // Upgrades & Modifiers
   public magnetRadius: number = 240;
@@ -301,14 +320,28 @@ export class GameEngine {
 
   private setupInputs() {
     window.addEventListener('keydown', (e) => {
-      this.keys[e.key.toLowerCase()] = true;
-      if (e.code === 'Space') {
+      const k = e.key.toLowerCase();
+      this.keys[k] = true;
+      if (e.code === 'Space' || k === 'k') {
         this.triggerDash();
+      }
+      if (e.key === 'Shift' || k === 'j') {
+        this.startBlock();
+      }
+      if (k === 'f') {
+        this.triggerMusouSlash();
+      }
+      if (k === 'e' || k === 'q') {
+        this.triggerMusouUltimate();
       }
     });
 
     window.addEventListener('keyup', (e) => {
-      this.keys[e.key.toLowerCase()] = false;
+      const k = e.key.toLowerCase();
+      this.keys[k] = false;
+      if (e.key === 'Shift' || k === 'j') {
+        this.stopBlock();
+      }
     });
 
     this.canvas.addEventListener('mousemove', (e) => {
@@ -317,13 +350,99 @@ export class GameEngine {
       const screenY = e.clientY - rect.top;
       this.mousePos = {
         x: (screenX - this.canvas.width / 2) / this.cameraZoom + this.cameraX,
-        y: (screenY - this.canvas.height / 2) / this.cameraZoom + this.cameraY,
+        y: (screenY - this.canvas.height / 2) / (this.cameraZoom * this.PERSPECTIVE_Y) + this.cameraY,
       };
     });
 
-    this.canvas.addEventListener('mousedown', () => {
-      this.useMouseSteering = true;
+    this.canvas.addEventListener('contextmenu', (e) => e.preventDefault());
+
+    this.canvas.addEventListener('mousedown', (e) => {
+      if (e.button === 2) {
+        this.startBlock();
+      } else if (e.button === 0) {
+        this.useMouseSteering = true;
+        this.triggerMusouSlash();
+      }
     });
+
+    window.addEventListener('mouseup', (e) => {
+      if (e.button === 2) {
+        this.stopBlock();
+      }
+    });
+  }
+
+  public startBlock() {
+    if (!this.isRunning || this.isPaused) return;
+    if (!this.isBlocking) {
+      this.isBlocking = true;
+      this.blockHoldTime = 0;
+    }
+  }
+
+  public stopBlock() {
+    this.isBlocking = false;
+    this.blockHoldTime = 0;
+  }
+
+  public triggerMusouSlash() {
+    if (!this.isRunning || this.isPaused || this.musouSlashCooldown > 0) return;
+    this.musouSlashCooldown = 0.28;
+    const slashRadius = 155;
+    this.slashArcs.push({
+      x: this.snakeX,
+      y: this.snakeY,
+      angle: this.snakeAngle,
+      radius: slashRadius,
+      life: 0.22,
+      maxLife: 0.22,
+      color: this.musouActiveTimer > 0 ? '#facc15' : '#38bdf8',
+    });
+    sound.playDash();
+    this.screenShake = Math.max(this.screenShake, 5);
+
+    let hits = 0;
+    for (const enemy of this.enemies) {
+      const dx = enemy.x - this.snakeX;
+      const dy = enemy.y - this.snakeY;
+      const dist = Math.hypot(dx, dy);
+      if (dist <= slashRadius + enemy.radius) {
+        const angleToEnemy = Math.atan2(dy, dx);
+        let diff = angleToEnemy - this.snakeAngle;
+        while (diff > Math.PI) diff -= Math.PI * 2;
+        while (diff < -Math.PI) diff += Math.PI * 2;
+        if (Math.abs(diff) <= Math.PI * 0.65 || dist < 65) {
+          const dmg = (115 + this.level * 12) * this.globalDamageMult * (this.musouActiveTimer > 0 ? 1.8 : 1);
+          this.applyDamageToEnemy(enemy, dmg, 'Musou Slash');
+          // Musou knockback
+          if (!enemy.isBoss && dist > 1) {
+            enemy.x += (dx / dist) * 42;
+            enemy.y += (dy / dist) * 42;
+          }
+          hits++;
+        }
+      }
+    }
+    if (hits > 0) {
+      this.addMusouCombo(hits);
+      this.musouGauge = Math.min(100, this.musouGauge + hits * 2.5);
+    }
+  }
+
+  public triggerMusouUltimate() {
+    if (!this.isRunning || this.isPaused || this.musouGauge < 100 || this.musouActiveTimer > 0) return;
+    this.musouGauge = 0;
+    this.musouActiveTimer = 3.5;
+    this.musouTickTimer = 0;
+    this.screenShake = 14;
+    this.actionBanner = { text: '無雙亂舞！！MUSOU RAGE!', color: '#facc15', timer: 1.8, maxTimer: 1.8 };
+    sound.playLoopResonance();
+    this.environment.impartImpulse(this.snakeX, this.snakeY, 450, 120);
+  }
+
+  public addMusouCombo(amount: number) {
+    this.comboCount += amount;
+    this.comboTimer = 3.2;
   }
 
   public setTouchSteering(dx: number, dy: number) {
@@ -339,7 +458,9 @@ export class GameEngine {
     if (this.dashCooldown <= 0 && !this.isDashing) {
       this.isDashing = true;
       this.dashTimer = this.dashDuration;
+      this.dodgeInvulnTimer = this.dashDuration + 0.08;
       this.dashCooldown = this.maxDashCooldown;
+      this.isBlocking = false;
       sound.playDash();
 
       this.screenShake = 8;
@@ -441,11 +562,93 @@ export class GameEngine {
     requestAnimationFrame(this.loop.bind(this));
   }
 
-  private update(dt: number) {
+  private update(rawDt: number) {
+    // Hit-stop freeze frame on Perfect Parry
+    if (this.hitStopTimer > 0) {
+      this.hitStopTimer = Math.max(0, this.hitStopTimer - rawDt);
+      if (this.actionBanner) {
+        this.actionBanner.timer = Math.max(0, this.actionBanner.timer - rawDt);
+        if (this.actionBanner.timer <= 0) this.actionBanner = null;
+      }
+      return;
+    }
+
+    // Bullet-time slow motion on Perfect Dodge
+    let dt = rawDt;
+    if (this.slowMoTimer > 0) {
+      this.slowMoTimer = Math.max(0, this.slowMoTimer - rawDt);
+      dt = rawDt * 0.35;
+    }
+
     this.stats.timeSurvived += dt;
 
     if (this.screenShake > 0) {
       this.screenShake = Math.max(0, this.screenShake - dt * 20);
+    }
+
+    // Musou timers
+    if (this.isBlocking) this.blockHoldTime += rawDt;
+    if (this.parryFlashTimer > 0) this.parryFlashTimer = Math.max(0, this.parryFlashTimer - rawDt);
+    if (this.dodgeInvulnTimer > 0) this.dodgeInvulnTimer = Math.max(0, this.dodgeInvulnTimer - rawDt);
+    if (this.musouSlashCooldown > 0) this.musouSlashCooldown = Math.max(0, this.musouSlashCooldown - rawDt);
+    if (this.comboTimer > 0) {
+      this.comboTimer -= rawDt;
+      if (this.comboTimer <= 0) this.comboCount = 0;
+    }
+    if (this.actionBanner) {
+      this.actionBanner.timer -= rawDt;
+      if (this.actionBanner.timer <= 0) this.actionBanner = null;
+    }
+
+    // Dodge afterimages
+    if (this.isDashing) {
+      this.dodgeAfterimages.push({ x: this.snakeX, y: this.snakeY, angle: this.snakeAngle, alpha: 0.65 });
+    }
+    for (let i = this.dodgeAfterimages.length - 1; i >= 0; i--) {
+      this.dodgeAfterimages[i].alpha -= rawDt * 2.2;
+      if (this.dodgeAfterimages[i].alpha <= 0) this.dodgeAfterimages.splice(i, 1);
+    }
+
+    // Slash arcs decay
+    for (let i = this.slashArcs.length - 1; i >= 0; i--) {
+      this.slashArcs[i].life -= rawDt;
+      if (this.slashArcs[i].life <= 0) this.slashArcs.splice(i, 1);
+    }
+
+    // Active Musou Ultimate storm
+    if (this.musouActiveTimer > 0) {
+      this.musouActiveTimer = Math.max(0, this.musouActiveTimer - rawDt);
+      this.musouTickTimer -= rawDt;
+      if (this.musouTickTimer <= 0) {
+        this.musouTickTimer = 0.16;
+        const stormRadius = 260;
+        this.slashArcs.push({
+          x: this.snakeX,
+          y: this.snakeY,
+          angle: Math.random() * Math.PI * 2,
+          radius: stormRadius,
+          life: 0.2,
+          maxLife: 0.2,
+          color: '#facc15',
+          fullCircle: true,
+        });
+        let hits = 0;
+        for (const enemy of this.enemies) {
+          const dist = Math.hypot(enemy.x - this.snakeX, enemy.y - this.snakeY);
+          if (dist <= stormRadius + enemy.radius) {
+            this.applyDamageToEnemy(enemy, (130 + this.level * 15) * this.globalDamageMult, 'Musou Storm');
+            hits++;
+          }
+        }
+        if (hits > 0) this.addMusouCombo(hits);
+        // Clear enemy projectiles inside Musou storm
+        for (let i = this.projectiles.length - 1; i >= 0; i--) {
+          const p = this.projectiles[i];
+          if (p.source === 'enemy' && Math.hypot(p.x - this.snakeX, p.y - this.snakeY) <= stormRadius) {
+            this.projectiles.splice(i, 1);
+          }
+        }
+      }
     }
 
     // Update dynamic atmospheric battlefield environment
@@ -2306,6 +2509,79 @@ export class GameEngine {
   }
 
   private damageSnake(amount: number) {
+    // 1. Invulnerable during Musou Ultimate
+    if (this.musouActiveTimer > 0) {
+      return;
+    }
+
+    // 2. Dodge i-frames -> Perfect Dodge (極限閃避)
+    if (this.dodgeInvulnTimer > 0) {
+      if (this.slowMoTimer <= 0) {
+        this.slowMoTimer = 0.45;
+        this.musouGauge = Math.min(100, this.musouGauge + 20);
+        this.addMusouCombo(10);
+        this.actionBanner = { text: '極限閃避！PERFECT EVADE!', color: '#38bdf8', timer: 1.1, maxTimer: 1.1 };
+        this.addDamageNumber(this.snakeX, this.snakeY - 36, 'EVADE!', '#38bdf8');
+        this.environment.impartImpulse(this.snakeX, this.snakeY, 240, 70);
+      }
+      return;
+    }
+
+    // 3. Block / Perfect Parry (格擋 / 完美格擋)
+    if (this.isBlocking) {
+      if (this.blockHoldTime <= this.PARRY_WINDOW) {
+        // PERFECT PARRY!
+        this.hitStopTimer = 0.08;
+        this.parryFlashTimer = 0.35;
+        this.screenShake = 12;
+        this.musouGauge = Math.min(100, this.musouGauge + 25);
+        this.addMusouCombo(15);
+        this.actionBanner = { text: '完美格擋！PERFECT PARRY!', color: '#facc15', timer: 1.2, maxTimer: 1.2 };
+        this.addDamageNumber(this.snakeX, this.snakeY - 40, 'PARRY!', '#facc15');
+        sound.playLoopResonance();
+        this.environment.impartImpulse(this.snakeX, this.snakeY, 320, 110);
+
+        const parryRadius = 260;
+        this.slashArcs.push({
+          x: this.snakeX,
+          y: this.snakeY,
+          angle: this.snakeAngle,
+          radius: parryRadius,
+          life: 0.3,
+          maxLife: 0.3,
+          color: '#facc15',
+          fullCircle: true,
+        });
+
+        // Destroy nearby enemy projectiles & counter-blast enemies
+        for (let i = this.projectiles.length - 1; i >= 0; i--) {
+          const p = this.projectiles[i];
+          if (p.source === 'enemy' && Math.hypot(p.x - this.snakeX, p.y - this.snakeY) <= parryRadius) {
+            this.projectiles.splice(i, 1);
+          }
+        }
+        for (const enemy of this.enemies) {
+          const dx = enemy.x - this.snakeX;
+          const dy = enemy.y - this.snakeY;
+          const d = Math.hypot(dx, dy);
+          if (d <= parryRadius + enemy.radius) {
+            this.applyDamageToEnemy(enemy, 360 * this.globalDamageMult, 'Perfect Parry Counter');
+            enemy.slowTimer = Math.max(enemy.slowTimer, 2.0);
+            if (!enemy.isBoss && d > 1) {
+              enemy.x += (dx / d) * 85;
+              enemy.y += (dy / d) * 85;
+            }
+          }
+        }
+        return;
+      } else {
+        // Standard Guard Block (-75% damage)
+        amount = amount * 0.25;
+        this.musouGauge = Math.min(100, this.musouGauge + 5);
+        this.addDamageNumber(this.snakeX, this.snakeY - 30, '格擋!', '#93c5fd');
+      }
+    }
+
     let remaining = amount;
     if (this.snakeShield > 0) {
       const absorbed = Math.min(this.snakeShield, remaining);
@@ -2536,10 +2812,10 @@ export class GameEngine {
     const shakeX = (Math.random() - 0.5) * this.screenShake;
     const shakeY = (Math.random() - 0.5) * this.screenShake;
 
-    // Apply Camera Zoom centered on screen canvas (蛇身比例 1:1 不被壓扁)
+    // Apply 2.5D Tilted Musou Perspective Camera Transform
     ctx.save();
     ctx.translate(width / 2 + shakeX, height / 2 + shakeY);
-    ctx.scale(this.cameraZoom, this.cameraZoom);
+    ctx.scale(this.cameraZoom, this.cameraZoom * this.PERSPECTIVE_Y);
     ctx.translate(-this.cameraX, -this.cameraY);
 
     const bounds = this.getVisibleBounds();
@@ -2567,11 +2843,13 @@ export class GameEngine {
     // 6. Floating Atmospheric Dust Motes & Cosmic Shimmer
     this.environment.drawAtmosphericDust(ctx, bounds.minX, bounds.minY, visW, visH);
 
-    // 7. Active High-Contrast Entities (Hazards, Reactor, Snake, Enemies, Projectiles, Particles)
+    // 7. Active High-Contrast Entities (2.5D Ground Shadows + Elevated Entities + Musou FX)
     this.drawFloorHazards(ctx);
+    this.draw25DShadows(ctx);
     this.drawReactor(ctx);
     this.drawItems(ctx);
     this.drawSnake(ctx);
+    this.drawMusouCombatFX(ctx);
     this.drawDrones(ctx);
     this.drawGeometricEnemies(ctx);
     this.drawProjectiles(ctx);
@@ -2581,10 +2859,159 @@ export class GameEngine {
 
     ctx.restore(); // Restore camera transform
 
-    // 8. Screen Space Top HUD: 10-Layer Boss Health Bar (螢幕頂部10層血量血條)
+    // 8. Screen Space Top HUD: 10-Layer Boss Health Bar & Musou Combo/Action Overlay
     this.drawBossScreenHealthBar(ctx, width, height);
+    this.drawMusouOverlay(ctx, width, height);
 
     ctx.restore(); // Restore root canvas state
+  }
+
+  private draw25DShadows(ctx: CanvasRenderingContext2D) {
+    ctx.save();
+    ctx.fillStyle = 'rgba(0, 0, 0, 0.42)';
+    // Reactor shadow
+    ctx.beginPath();
+    ctx.ellipse(this.reactorX, this.reactorY + 26, REACTOR_RADIUS * 1.1, REACTOR_RADIUS * 0.65, 0, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Snake head & segments drop shadows for 2.5D floating depth
+    ctx.beginPath();
+    ctx.ellipse(this.snakeX, this.snakeY + 22, SNAKE_HEAD_RADIUS * 1.15, SNAKE_HEAD_RADIUS * 0.7, 0, 0, Math.PI * 2);
+    ctx.fill();
+    for (const seg of this.segments) {
+      ctx.beginPath();
+      ctx.ellipse(seg.x, seg.y + 18, SNAKE_BODY_RADIUS * 1.05, SNAKE_BODY_RADIUS * 0.65, 0, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    // Enemy shadows
+    for (const e of this.enemies) {
+      ctx.beginPath();
+      ctx.ellipse(e.x, e.y + Math.max(14, e.radius * 0.65), e.radius * 1.05, e.radius * 0.6, 0, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    ctx.restore();
+  }
+
+  private drawMusouCombatFX(ctx: CanvasRenderingContext2D) {
+    ctx.save();
+
+    // 1. Dodge Afterimages
+    for (const img of this.dodgeAfterimages) {
+      ctx.save();
+      ctx.translate(img.x, img.y);
+      ctx.rotate(img.angle);
+      ctx.globalAlpha = Math.max(0, img.alpha * 0.55);
+      ctx.fillStyle = '#38bdf8';
+      ctx.beginPath();
+      ctx.arc(0, 0, SNAKE_HEAD_RADIUS * 1.1, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+    }
+
+    // 2. Block / Perfect Parry Aegis Shield
+    if (this.isBlocking || this.parryFlashTimer > 0) {
+      const isParryWindow = this.blockHoldTime <= this.PARRY_WINDOW || this.parryFlashTimer > 0;
+      ctx.save();
+      ctx.translate(this.snakeX, this.snakeY);
+      ctx.rotate(this.snakeAngle);
+      ctx.strokeStyle = isParryWindow ? '#facc15' : '#60a5fa';
+      ctx.lineWidth = isParryWindow ? 6 : 4;
+      ctx.shadowColor = isParryWindow ? '#facc15' : '#38bdf8';
+      ctx.shadowBlur = isParryWindow ? 22 : 12;
+      ctx.beginPath();
+      ctx.arc(0, 0, SNAKE_HEAD_RADIUS + 26, -Math.PI * 0.55, Math.PI * 0.55);
+      ctx.stroke();
+
+      ctx.globalAlpha = 0.18;
+      ctx.fillStyle = isParryWindow ? '#facc15' : '#38bdf8';
+      ctx.beginPath();
+      ctx.moveTo(0, 0);
+      ctx.arc(0, 0, SNAKE_HEAD_RADIUS + 26, -Math.PI * 0.55, Math.PI * 0.55);
+      ctx.closePath();
+      ctx.fill();
+      ctx.restore();
+    }
+
+    // 3. Musou Slash Arcs
+    for (const arc of this.slashArcs) {
+      const t = Math.max(0, arc.life / arc.maxLife);
+      ctx.save();
+      ctx.translate(arc.x, arc.y);
+      ctx.globalAlpha = t * 0.85;
+      ctx.strokeStyle = arc.color;
+      ctx.lineWidth = arc.fullCircle ? 14 * t + 4 : 18 * t + 4;
+      ctx.shadowColor = arc.color;
+      ctx.shadowBlur = 24;
+      ctx.beginPath();
+      if (arc.fullCircle) {
+        ctx.arc(0, 0, arc.radius * (1.15 - t * 0.25), 0, Math.PI * 2);
+      } else {
+        ctx.arc(0, 0, arc.radius, arc.angle - Math.PI * 0.6, arc.angle + Math.PI * 0.6);
+      }
+      ctx.stroke();
+      ctx.restore();
+    }
+
+    // 4. Musou Golden Aura when active
+    if (this.musouActiveTimer > 0) {
+      ctx.save();
+      ctx.translate(this.snakeX, this.snakeY);
+      ctx.strokeStyle = '#facc15';
+      ctx.lineWidth = 4;
+      ctx.globalAlpha = 0.7;
+      ctx.beginPath();
+      ctx.arc(0, 0, SNAKE_HEAD_RADIUS + 34 + Math.sin(performance.now() * 0.02) * 8, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.restore();
+    }
+
+    ctx.restore();
+  }
+
+  private drawMusouOverlay(ctx: CanvasRenderingContext2D, width: number, height: number) {
+    ctx.save();
+
+    // Golden edge vignette during Musou Rage or cyan during Bullet-Time
+    if (this.musouActiveTimer > 0 || this.slowMoTimer > 0) {
+      const grad = ctx.createRadialGradient(width / 2, height / 2, Math.min(width, height) * 0.35, width / 2, height / 2, Math.max(width, height) * 0.72);
+      grad.addColorStop(0, 'rgba(0,0,0,0)');
+      grad.addColorStop(1, this.musouActiveTimer > 0 ? 'rgba(250, 204, 21, 0.25)' : 'rgba(56, 189, 248, 0.22)');
+      ctx.fillStyle = grad;
+      ctx.fillRect(0, 0, width, height);
+    }
+
+    // Live Musou Combo Counter (right side)
+    if (this.comboCount >= 2) {
+      ctx.save();
+      ctx.textAlign = 'right';
+      ctx.font = 'italic 900 44px "Segoe UI", "Microsoft JhengHei", sans-serif';
+      ctx.fillStyle = this.comboCount >= 50 ? '#facc15' : '#38bdf8';
+      ctx.shadowColor = this.comboCount >= 50 ? '#f59e0b' : '#0284c7';
+      ctx.shadowBlur = 16;
+      ctx.fillText(`${this.comboCount} HIT`, width - 36, height * 0.34);
+      ctx.font = '700 15px "Microsoft JhengHei", sans-serif';
+      ctx.fillStyle = '#e2e8f0';
+      ctx.shadowBlur = 0;
+      ctx.fillText(this.comboCount >= 50 ? '無雙連斬！！' : 'MUSOU COMBO', width - 36, height * 0.34 + 24);
+      ctx.restore();
+    }
+
+    // Center-top Action Banner (PARRY / EVADE / MUSOU RAGE)
+    if (this.actionBanner && this.actionBanner.timer > 0) {
+      const alpha = Math.min(1, this.actionBanner.timer * 2.5);
+      ctx.save();
+      ctx.globalAlpha = alpha;
+      ctx.textAlign = 'center';
+      ctx.font = 'italic 900 32px "Microsoft JhengHei", sans-serif';
+      ctx.fillStyle = this.actionBanner.color;
+      ctx.shadowColor = this.actionBanner.color;
+      ctx.shadowBlur = 20;
+      ctx.fillText(this.actionBanner.text, width / 2, height * 0.22);
+      ctx.restore();
+    }
+
+    ctx.restore();
   }
 
   private drawBossScreenHealthBar(ctx: CanvasRenderingContext2D, width: number, height: number) {
