@@ -95,7 +95,7 @@ export const CardDock: React.FC<CardDockProps> = ({ engine }) => {
           <div className="text-[11px] font-bold text-slate-300">
             {draggingCard
               ? `⬆️ 放開滑鼠將「${draggingCard.name}」打入出牌區（打出後點擊戰場發射）`
-              : '⚡ 戰術出牌區 · 拖曳卡牌至此打出（再點戰場發射）｜拖曳互疊可合成'}
+              : '⚡ 戰術出牌區 · 拖曳卡牌至此打出（再點戰場發射）｜同款卡牌互疊升星'}
           </div>
         )}
       </div>
@@ -211,7 +211,7 @@ export const CardDock: React.FC<CardDockProps> = ({ engine }) => {
                   {/* Drag-to-Merge Glow Badge */}
                   {mergeInfo && (
                     <div className="absolute -top-3 left-1/2 -translate-x-1/2 whitespace-nowrap px-1.5 py-0.5 rounded-full bg-fuchsia-500 text-white text-[8px] font-black shadow-lg animate-bounce">
-                      {mergeInfo.type === 'combo' ? '✨拖來組合' : '⬆拖來升星'}
+                      ⬆同款升星
                     </div>
                   )}
                 </div>

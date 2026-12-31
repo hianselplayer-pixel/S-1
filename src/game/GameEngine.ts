@@ -562,25 +562,14 @@ export class GameEngine {
 
   public getMergePreview(cardA: TacticalCard, cardB: TacticalCard): { type: 'tier' | 'combo'; resultKind: CardKind; resultTier: number; label: string } | null {
     if (cardA.id === cardB.id) return null;
-    // 1. Same card & same tier (< 3) -> Upgrade tier!
+    // Strictly identical card kind & same tier (< 3) can merge!
     if (cardA.kind === cardB.kind && cardA.tier === cardB.tier && cardA.tier < 3) {
       return {
         type: 'tier',
         resultKind: cardA.kind,
         resultTier: cardA.tier + 1,
-        label: `升星合成 → ★${cardA.tier + 1} ${cardA.name}`,
+        label: `同款升星合成 → ★${cardA.tier + 1} ${cardA.name}`,
       };
-    }
-    // 2. Cross-type Combo Recipes!
-    const pair = [cardA.kind, cardB.kind].sort().join('+');
-    if (pair === 'CRYO+FLAME') {
-      return { type: 'combo', resultKind: 'COMBO_THERMAL', resultTier: Math.max(cardA.tier, cardB.tier) + 1, label: '組合合成 → 💥 冰火熱震神卡' };
-    }
-    if (pair === 'PLASMA+TESLA') {
-      return { type: 'combo', resultKind: 'COMBO_ORBITAL', resultTier: Math.max(cardA.tier, cardB.tier) + 1, label: '組合合成 → 🌟 超載軌道砲' };
-    }
-    if (pair === 'GRAVITY+VOLLEY') {
-      return { type: 'combo', resultKind: 'COMBO_STORM', resultTier: Math.max(cardA.tier, cardB.tier) + 1, label: '組合合成 → 🌌 奇點風暴' };
     }
     return null;
   }
