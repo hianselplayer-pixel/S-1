@@ -65,28 +65,23 @@ export const HUD: React.FC<HUDProps> = ({ engine, onDash, onOpenWorldMap }) => {
       <div className="flex items-start justify-between gap-4">
         {/* Left: Health & Status Gauges */}
         <div className="flex flex-col gap-2 w-52 sm:w-64">
-          {/* Abyss Depth & Biome Threat Gauge (No Reactor Core!) */}
+          {/* Infinite Biome & Difficulty Telemetry */}
           <div className="bg-slate-950/80 backdrop-blur-md p-2.5 rounded-lg border border-slate-800">
             <div className="flex justify-between items-center text-xs font-medium mb-1">
-              <span className="font-bold flex items-center gap-1.5" style={{ color: engine.currentZone.color }}>
-                <span className="w-2 h-2 rounded-full animate-pulse" style={{ backgroundColor: engine.currentZone.color }} />
-                {engine.currentZone.name}
+              <span className="font-bold flex items-center gap-1.5" style={{ color: engine.currentBiome.color }}>
+                <span className="w-2 h-2 rounded-full animate-pulse" style={{ backgroundColor: engine.currentBiome.color }} />
+                {engine.currentBiome.name}
               </span>
-              <span className="font-mono tabular-nums text-slate-300 text-[11px]">
-                Lv.{zoneMinLv}~{zoneMaxLv}
+              <span className="font-mono tabular-nums text-amber-300 text-[11px]">
+                難度 ×{engine.currentBiome.difficultyMult.toFixed(2)}
               </span>
             </div>
-            <div className="w-full h-2 bg-slate-800 rounded-full overflow-hidden mb-1">
-              <div
-                className="h-full transition-all duration-200"
-                style={{ width: `${depthPercent}%`, backgroundColor: engine.currentZone.color }}
-              />
+            <div className="flex justify-between items-center text-[10px] font-mono text-slate-300 mb-1">
+              <span>區域野怪約 <b className="text-cyan-300">Lv.{engine.getLevelAtPosition(engine.snakeX, engine.snakeY)}</b></span>
+              <span>距離起點 <b className="text-slate-200">{engine.currentDepthMeters}m</b></span>
             </div>
             <div className="flex justify-between items-center text-[10px] font-mono text-slate-400">
-              <span>{engine.inSanctuary ? '🛡️ 星港補給站（自動回血）' : `深度 ${engine.currentDepthMeters}m`}</span>
-              <span className="text-amber-300">
-                {engine.abyssDamageBonus > 0 ? `祝福 +${Math.round(engine.abyssDamageBonus * 100)}%傷` : `據點 ${clearedCamps}/${engine.abyssCamps.length}`}
-              </span>
+              <span>{engine.inSanctuary ? '🛡️ 前哨安全區（自動回血）' : engine.currentBiome.subtitle}</span>
             </div>
           </div>
 
@@ -121,13 +116,13 @@ export const HUD: React.FC<HUDProps> = ({ engine, onDash, onOpenWorldMap }) => {
             </div>
           </div>
 
-          {/* RPG Exploration Log & World Map Button */}
+          {/* Infinite World Exploration Log & World Map Button */}
           <div className="bg-slate-950/80 backdrop-blur-md p-2 rounded-lg border border-cyan-500/30 text-[10px] font-mono flex flex-col gap-1.5">
             <div className="flex items-center justify-between text-cyan-300 font-bold">
-              <span>🗺️ 探索 {engine.explorationPercent}%</span>
-              <span>📦 {engine.chests.filter((c) => c.opened).length}/{engine.chests.length}</span>
-              <span>🗿 {engine.shrines.filter((s) => s.activated).length}/{engine.shrines.length}</span>
-              <span>🌀 {engine.waypoints.filter((w) => w.unlocked).length}/{engine.waypoints.length}</span>
+              <span>🗺️ {engine.exploredChunkCount} 區塊</span>
+              <span>📦 {engine.chestsOpenedCount}</span>
+              <span>🏰 {engine.structuresClearedCount}</span>
+              <span>👑 {engine.bossesDefeatedCount}</span>
             </div>
             {onOpenWorldMap && (
               <button
@@ -135,30 +130,30 @@ export const HUD: React.FC<HUDProps> = ({ engine, onDash, onOpenWorldMap }) => {
                 className="pointer-events-auto w-full py-1 px-2 rounded bg-cyan-500/20 hover:bg-cyan-500/30 border border-cyan-400/50 text-cyan-200 font-bold flex items-center justify-center gap-1.5 cursor-pointer transition-colors"
               >
                 <Map className="w-3 h-3" />
-                <span>開啟世界大地圖 / 快速傳送 [M]</span>
+                <span>開啟無限生態域地圖 [M]</span>
               </button>
             )}
           </div>
         </div>
 
-        {/* Center: Abyss Floor, Open-World Depth & Portal/Boss Alert */}
+        {/* Center: Infinite World Biome Header, Distance & Coordinates */}
         <div className="flex flex-col items-center gap-1.5">
           <div className="bg-slate-950/85 backdrop-blur-md px-5 py-2.5 rounded-xl border border-slate-800 flex flex-col items-center shadow-lg">
             <div className="text-[11px] font-medium tracking-wider uppercase flex items-center gap-2">
-              <span className="text-cyan-400 font-mono font-bold">深淵第 {engine.abyssFloor} 層</span>
+              <span className="font-mono font-bold" style={{ color: engine.currentBiome.color }}>{engine.currentBiome.name}</span>
               <span className="text-slate-600">·</span>
-              <span style={{ color: engine.currentZone.color }} className="font-bold">
-                {engine.abyssPortal ? '🌀 下層躍遷門已開啟' : engine.currentZone.subtitle}
+              <span className="text-slate-300 font-mono">
+                X:{Math.round(engine.snakeX / 10)} Y:{Math.round(engine.snakeY / 10)}
               </span>
             </div>
             <div className="text-2xl sm:text-3xl font-extrabold font-mono tabular-nums text-slate-100 tracking-tight flex items-center gap-2">
               <span>{engine.currentDepthMeters}m</span>
-              <span className="text-xs text-slate-500 font-normal">/ 4600m</span>
+              <span className="text-xs text-cyan-400 font-normal">∞ 無限深淵</span>
             </div>
             <div className="text-[10px] text-slate-400 font-mono mt-0.5 flex items-center gap-1.5">
               <span>時間: <b className="text-slate-200">{survivedString}</b></span>
               <span className="text-slate-600">|</span>
-              <span>據點: <b className="text-amber-300">{clearedCamps}/{engine.abyssCamps.length}</b></span>
+              <span>已探區塊: <b className="text-amber-300">{engine.exploredChunkCount}</b></span>
               <span className="text-slate-600">|</span>
               <span>擊潰: <b className="text-cyan-400">{engine.stats.kills}</b></span>
             </div>

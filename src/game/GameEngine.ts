@@ -57,6 +57,16 @@ import { BattlefieldEnvironment } from './BattlefieldEnvironment';
 import { CombinedGachaStats } from './gachaCatalog';
 import { getStageConfig, StageConfig } from './stages';
 import { RunSnapshot } from '../utils/saveSystem';
+import {
+  BIOMES,
+  BiomeDef,
+  CHUNK_SIZE,
+  ChunkStructure,
+  WorldChunk,
+  generateChunk,
+  getBiomeAtWorldPos,
+  getLevelAtWorldPos,
+} from './InfiniteWorld';
 
 export interface MuzzleFlash {
   x: number;
@@ -89,15 +99,24 @@ export class GameEngine {
   public scrap: number = 0;
   public score: number = 0;
 
-  // Open-World Abyss State (No Reactor Core — Pure Open-World Delve)
-  public originX: number = ARENA_WIDTH / 2;
-  public originY: number = ARENA_HEIGHT / 2;
+  // Infinite Procedural Open-World State (Minecraft-style Infinite Chunks, Biomes & Structures!)
+  public originX: number = 0;
+  public originY: number = 0;
+  public worldSeed: number = Math.floor(100000 + Math.random() * 899999);
+  public chunks: Map<string, WorldChunk> = new Map();
+  public currentBiome: BiomeDef = BIOMES.astral_plains;
+  public currentChunkX: number = 0;
+  public currentChunkY: number = 0;
+  public exploredChunkCount: number = 1;
+  public bossesDefeatedCount: number = 0;
+  public structuresClearedCount: number = 0;
+  public chestsOpenedCount: number = 0;
   public abyssFloor: number = 1;
   public currentDepthMeters: number = 0;
   public maxDepthMeters: number = 0;
   public currentZone: AbyssZoneInfo = ABYSS_ZONES[0];
   public abyssCamps: AbyssCamp[] = [];
-  public bossLairPos: { x: number; y: number } = { x: ARENA_WIDTH / 2, y: ARENA_HEIGHT / 2 - 4100 };
+  public bossLairPos: { x: number; y: number } = { x: 0, y: -4100 };
   public abyssPortal: AbyssPortal | null = null;
   public inSanctuary: boolean = true;
   public abyssDamageBonus: number = 0; // Permanent floor blessings from relays/camps/shrines
@@ -224,9 +243,9 @@ export class GameEngine {
   public touchDirection: { x: number; y: number } | null = null;
   public useMouseSteering: boolean = false;
 
-  // Camera & Visual FX
-  public cameraX: number = ARENA_WIDTH / 2;
-  public cameraY: number = ARENA_HEIGHT / 2;
+  // Camera & Visual FX (starts at world origin 0,0)
+  public cameraX: number = 0;
+  public cameraY: number = 0;
   public screenShake: number = 0;
   public cameraZoom: number = BASE_CAMERA_ZOOM;
   public targetZoom: number = BASE_CAMERA_ZOOM;
@@ -472,6 +491,23 @@ export class GameEngine {
     return base * stanceMult * doubleMult;
   }
 
+  /**
+   * Silky-smooth velocity-based knockback impulse (no choppy teleportation!)
+   */
+  public applyKnockback(enemy: Enemy, dirX: number, dirY: number, force: number) {
+    if (enemy.isBoss) return;
+    const len = Math.hypot(dirX, dirY);
+    if (len < 0.001) return;
+    const resist = enemy.isElite || enemy.isFieldBoss ? 0.55 : 1.0;
+    enemy.kbVx = (enemy.kbVx || 0) + (dirX / len) * force * resist;
+    enemy.kbVy = (enemy.kbVy || 0) + (dirY / len) * force * resist;
+    const spd = Math.hypot(enemy.kbVx, enemy.kbVy);
+    if (spd > 780) {
+      enemy.kbVx = (enemy.kbVx / spd) * 780;
+      enemy.kbVy = (enemy.kbVy / spd) * 780;
+    }
+  }
+
   public setStance(stance: TacticalStance) {
     if (!this.isRunning || this.isPaused) return;
     if (this.tacticalStance === stance || this.stanceCooldown > 0) return;
@@ -510,9 +546,8 @@ export class GameEngine {
       if (d <= pulseRadius + enemy.radius) {
         const dmg = (this.stanceShiftBonusShield > 0 ? 115 : 55) * this.globalDamageMult;
         this.applyDamageToEnemy(enemy, dmg, 'Stance Shift Pulse');
-        if (!enemy.isBoss && d > 1) {
-          enemy.x += (dx / d) * 48;
-          enemy.y += (dy / d) * 48;
+        if (d > 1) {
+          this.applyKnockback(enemy, dx, dy, 380);
         }
       }
     }
@@ -570,10 +605,8 @@ export class GameEngine {
           if (isFinisher && this.tacticalStance === 'SINGULARITY') {
             this.applyElementalStatus(enemy, 'SHOCK');
           }
-          if (!enemy.isBoss && dist > 1) {
-            const push = isFinisher ? 78 : 44;
-            enemy.x += (dx / dist) * push;
-            enemy.y += (dy / dist) * push;
+          if (dist > 1) {
+            this.applyKnockback(enemy, dx, dy, isFinisher ? 620 : 340);
           }
           hits++;
         }
@@ -700,18 +733,29 @@ export class GameEngine {
   }
 
   public getLevelAtPosition(x: number, y: number): number {
-    const dist = Math.hypot(x - this.originX, y - this.originY);
-    const zone = getAbyssZoneByDist(dist);
-    const span = Math.max(1, zone.maxDist - zone.minDist);
-    const progress = Math.max(0, Math.min(1, (dist - zone.minDist) / span));
-    const offset = zone.minLevelOffset + progress * (zone.maxLevelOffset - zone.minLevelOffset);
-    return Math.max(1, Math.round(this.getFloorBaseLevel() + offset));
+    return getLevelAtWorldPos(this.worldSeed, x, y, (this.abyssFloor - 1) * 15);
   }
 
-  public initAbyssFloor(floorNum: number) {
+  public getOrCreateChunk(cx: number, cy: number): WorldChunk {
+    const key = `${cx},${cy}`;
+    let chunk = this.chunks.get(key);
+    if (!chunk) {
+      chunk = generateChunk(this.worldSeed, cx, cy, (this.abyssFloor - 1) * 15);
+      this.chunks.set(key, chunk);
+    }
+    return chunk;
+  }
+
+  public initAbyssFloor(floorNum: number, customSeed?: number) {
     this.abyssFloor = Math.max(1, Math.floor(floorNum));
     this.stageNumber = this.abyssFloor;
     this.stageConfig = getStageConfig(this.abyssFloor);
+    this.worldSeed = customSeed ?? Math.floor(100000 + Math.random() * 899999);
+    this.chunks.clear();
+    this.exploredChunkCount = 0;
+    this.bossesDefeatedCount = 0;
+    this.structuresClearedCount = 0;
+    this.chestsOpenedCount = 0;
     this.wave = 1;
     this.bossSpawnedInStage = false;
     this.currentBoss = null;
@@ -722,164 +766,31 @@ export class GameEngine {
     this.projectiles = [];
     this.mines = [];
     this.venomPuddles = [];
+    this.abyssCamps = [];
+    this.waypoints = [];
+    this.chests = [];
+    this.shrines = [];
+    this.wildPacks = [];
+    this.customPin = null;
     this.stats.abyssFloorReached = Math.max(this.stats.abyssFloorReached || 1, this.abyssFloor);
 
-    // Generate 8 Open-World Elite Camps across Zones 2, 3, 4
-    this.abyssCamps = [];
-    const campConfigs = [
-      { zone: ABYSS_ZONES[1], dist: 1200, count: 3, label: '裂隙前哨據點' },
-      { zone: ABYSS_ZONES[2], dist: 2350, count: 3, label: '熔核礦脈要塞' },
-      { zone: ABYSS_ZONES[3], dist: 3350, count: 2, label: '虛空迴廊聖壇' },
-    ];
-    let campIdx = 0;
-    for (const cfg of campConfigs) {
-      const baseAngle = Math.random() * Math.PI * 2;
-      for (let i = 0; i < cfg.count; i++) {
-        const ang = baseAngle + (i / cfg.count) * Math.PI * 2 + (Math.random() - 0.5) * 0.4;
-        const r = cfg.dist + (Math.random() - 0.5) * 260;
-        const cx = this.originX + Math.cos(ang) * r;
-        const cy = this.originY + Math.sin(ang) * r;
-        this.abyssCamps.push({
-          id: `camp_${this.abyssFloor}_${campIdx++}`,
-          x: cx,
-          y: cy,
-          radius: 145,
-          zoneIndex: cfg.zone.index,
-          level: this.getLevelAtPosition(cx, cy) + 2,
-          cleared: false,
-          spawned: false,
-          name: cfg.label,
-          color: cfg.zone.color,
-        });
+    // Pre-generate 3x3 chunks around origin (0,0)
+    for (let dy = -1; dy <= 1; dy++) {
+      for (let dx = -1; dx <= 1; dx++) {
+        const ch = this.getOrCreateChunk(dx, dy);
+        if (dx === 0 && dy === 0 && !ch.explored) {
+          ch.explored = true;
+          this.exploredChunkCount = 1;
+        }
       }
     }
-
-    // Place Deep Abyss Boss Lair in Zone 5 (~4150m from origin)
-    const bossAng = Math.random() * Math.PI * 2;
-    this.bossLairPos = {
-      x: this.originX + Math.cos(bossAng) * 4120,
-      y: this.originY + Math.sin(bossAng) * 4120,
-    };
-
-    // Reset Fog-of-War exploration grid (24x24)
-    this.exploredCells = new Array(this.fogGridSize * this.fogGridSize).fill(false);
-    this.explorationPercent = 0;
-    this.customPin = null;
-
-    // 1. Generate 6 Unlockable Fast-Travel Waypoints across zones
-    this.waypoints = [];
-    const wpDefs = [
-      { dist: 720, zone: 1, name: '星港北哨傳送點' },
-      { dist: 1450, zone: 2, name: '裂隙荒原錨點' },
-      { dist: 2150, zone: 3, name: '熔核礦脈中繼點' },
-      { dist: 2750, zone: 3, name: '赤焰峽谷傳送點' },
-      { dist: 3450, zone: 4, name: '虛空迴廊錨點' },
-      { dist: 3980, zone: 5, name: '深淵底層前哨點' },
-    ];
-    wpDefs.forEach((wp, idx) => {
-      const ang = (idx / wpDefs.length) * Math.PI * 2 + 0.35;
-      const z = ABYSS_ZONES[wp.zone - 1];
-      this.waypoints.push({
-        id: `wp_${this.abyssFloor}_${idx}`,
-        name: wp.name,
-        x: this.originX + Math.cos(ang) * wp.dist,
-        y: this.originY + Math.sin(ang) * wp.dist,
-        zoneIndex: wp.zone,
-        unlocked: false,
-        color: z.color,
-      });
-    });
-
-    // 2. Generate 12 Open-World Treasure Chests (Common / Epic / Legendary)
-    this.chests = [];
-    for (let i = 0; i < 12; i++) {
-      const ang = (i / 12) * Math.PI * 2 + (Math.random() - 0.5) * 0.35;
-      const dist = 520 + (i / 11) * 3700 + (Math.random() - 0.5) * 180;
-      const clampedDist = Math.max(420, Math.min(WORLD_RADIUS - 180, dist));
-      const zone = getAbyssZoneByDist(clampedDist);
-      const rarity: 'common' | 'epic' | 'legendary' =
-        zone.index >= 4 ? 'legendary' : zone.index >= 2 ? 'epic' : 'common';
-      this.chests.push({
-        id: `chest_${this.abyssFloor}_${i}`,
-        x: this.originX + Math.cos(ang) * clampedDist,
-        y: this.originY + Math.sin(ang) * clampedDist,
-        rarity,
-        zoneIndex: zone.index,
-        opened: false,
-        scrapReward: (rarity === 'legendary' ? 65 : rarity === 'epic' ? 35 : 18) + this.abyssFloor * 10,
-        expReward: (rarity === 'legendary' ? 280 : rarity === 'epic' ? 140 : 75) + zone.index * 35,
-      });
-    }
-
-    // 3. Generate 4 Ancient Shrines (Permanent Floor RPG Buffs)
-    const shrineDefs: { name: string; buffType: 'atk' | 'spd' | 'crit' | 'lifesteal'; desc: string; color: string; dist: number }[] = [
-      { name: '狂戰方尖碑', buffType: 'atk', desc: '全武器傷害永久 +25%', color: '#f43f5e', dist: 1550 },
-      { name: '疾風星碑', buffType: 'spd', desc: '機體巡航移速 +20%', color: '#38bdf8', dist: 1850 },
-      { name: '星蝕暴擊壇', buffType: 'crit', desc: '暴擊機率永久 +18%', color: '#facc15', dist: 2650 },
-      { name: '噬魂吸血神龕', buffType: 'lifesteal', desc: '每次擊殺回復 +12 HP', color: '#c084fc', dist: 3250 },
-    ];
-    this.shrines = shrineDefs.map((s, idx) => {
-      const ang = (idx / 4) * Math.PI * 2 + 0.9;
-      return {
-        id: `shrine_${this.abyssFloor}_${idx}`,
-        name: s.name,
-        buffType: s.buffType,
-        desc: s.desc,
-        x: this.originX + Math.cos(ang) * s.dist,
-        y: this.originY + Math.sin(ang) * s.dist,
-        activated: false,
-        color: s.color,
-      };
-    });
-
-    // 4. Generate 20 Persistent Wild Monster Habitats + 3 Zone Field Mini-Bosses
-    this.wildPacks = [];
-    for (let i = 0; i < 20; i++) {
-      const ang = (i / 20) * Math.PI * 2 + (Math.random() - 0.5) * 0.2;
-      const dist = 460 + (i % 5) * 780 + Math.random() * 260;
-      const clampedDist = Math.max(380, Math.min(WORLD_RADIUS - 220, dist));
-      const wx = this.originX + Math.cos(ang) * clampedDist;
-      const wy = this.originY + Math.sin(ang) * clampedDist;
-      const z = getAbyssZoneByDist(clampedDist);
-      this.wildPacks.push({
-        id: `wild_${this.abyssFloor}_${i}`,
-        x: wx,
-        y: wy,
-        zoneIndex: z.index,
-        level: this.getLevelAtPosition(wx, wy),
-        respawnTimer: 0,
-        spawned: false,
-      });
-    }
-    const fieldBosses = [
-      { dist: 1500, zone: 2, name: '裂隙暴君・野外頭目' },
-      { dist: 2550, zone: 3, name: '熔核巨像・野外頭目' },
-      { dist: 3500, zone: 4, name: '虛空審判者・野外頭目' },
-    ];
-    fieldBosses.forEach((fb, idx) => {
-      const ang = (idx / 3) * Math.PI * 2 + 1.4;
-      const fx = this.originX + Math.cos(ang) * fb.dist;
-      const fy = this.originY + Math.sin(ang) * fb.dist;
-      this.wildPacks.push({
-        id: `fieldboss_${this.abyssFloor}_${idx}`,
-        x: fx,
-        y: fy,
-        zoneIndex: fb.zone,
-        level: this.getLevelAtPosition(fx, fy) + 4,
-        respawnTimer: 0,
-        spawned: false,
-        isFieldBoss: true,
-        bossName: fb.name,
-      });
-    });
-
-    this.revealFogAt(this.originX, this.originY);
+    this.currentBiome = getBiomeAtWorldPos(this.worldSeed, this.snakeX, this.snakeY);
 
     this.actionBanner = {
-      text: `🌌 進入深淵第 ${this.abyssFloor} 層 · 開放世界探索開始 [按 M 開啟大地圖]`,
+      text: `🌍 無限深淵世界已生成 · 種子 #${this.worldSeed} [按 M 開啟無限大地圖]`,
       color: '#38bdf8',
-      timer: 2.4,
-      maxTimer: 2.4,
+      timer: 2.6,
+      maxTimer: 2.6,
     };
   }
 
@@ -966,6 +877,7 @@ export class GameEngine {
     return {
       stageNumber: this.abyssFloor,
       abyssFloor: this.abyssFloor,
+      worldSeed: this.worldSeed,
       snakeX: this.snakeX,
       snakeY: this.snakeY,
       maxDepthMeters: this.maxDepthMeters,
@@ -1004,7 +916,7 @@ export class GameEngine {
 
   public restoreRunSnapshot(snap: RunSnapshot) {
     const floor = snap.abyssFloor || snap.stageNumber || 1;
-    this.initAbyssFloor(floor);
+    this.initAbyssFloor(floor, snap.worldSeed);
     if (snap.snakeX !== undefined && snap.snakeY !== undefined) {
       this.snakeX = snap.snakeX;
       this.snakeY = snap.snakeY;
@@ -1357,81 +1269,228 @@ export class GameEngine {
   public waveKills: number = 0;
 
   private updateAbyssWorld(dt: number) {
-    // 1. Live Depth, Fog-of-War & Zone Detection
-    this.revealFogAt(this.snakeX, this.snakeY);
-    this.updateRpgWorldObjects(dt);
+    // 1. Infinite Procedural Chunk Streaming & Biome Detection (Minecraft-style!)
+    const pcx = Math.floor(this.snakeX / CHUNK_SIZE);
+    const pcy = Math.floor(this.snakeY / CHUNK_SIZE);
+    this.currentChunkX = pcx;
+    this.currentChunkY = pcy;
+
     const depth = Math.round(Math.hypot(this.snakeX - this.originX, this.snakeY - this.originY));
     this.currentDepthMeters = depth;
     if (depth > this.maxDepthMeters) {
       this.maxDepthMeters = depth;
       this.stats.maxDepthMeters = Math.max(this.stats.maxDepthMeters || 0, depth);
     }
-    const newZone = getAbyssZoneByDist(depth);
-    if (newZone.index !== this.currentZone.index) {
-      const enteringDeeper = newZone.index > this.currentZone.index;
-      this.currentZone = newZone;
-      this.wave = newZone.index;
-      const baseLv = this.getFloorBaseLevel();
-      const minLv = baseLv + newZone.minLevelOffset;
-      const maxLv = baseLv + newZone.maxLevelOffset;
+
+    // Stream 3x3 chunks around player & mark explored!
+    let nearAnyOutpost = false;
+    for (let dy = -1; dy <= 1; dy++) {
+      for (let dx = -1; dx <= 1; dx++) {
+        const ch = this.getOrCreateChunk(pcx + dx, pcy + dy);
+        if (!ch.explored) {
+          ch.explored = true;
+          this.exploredChunkCount += 1;
+        }
+        // Check healing inside any unlocked Outpost
+        if (ch.structure && ch.structure.type === 'OUTPOST' && ch.structure.unlocked) {
+          if (Math.hypot(this.snakeX - ch.structure.x, this.snakeY - ch.structure.y) <= ch.structure.radius) {
+            nearAnyOutpost = true;
+          }
+        }
+        this.updateChunkContents(ch, dt);
+      }
+    }
+    this.inSanctuary = nearAnyOutpost;
+
+    // Detect Biome Transition
+    const centerChunk = this.getOrCreateChunk(pcx, pcy);
+    if (centerChunk.biome.id !== this.currentBiome.id) {
+      this.currentBiome = centerChunk.biome;
+      const localLv = this.getLevelAtPosition(this.snakeX, this.snakeY);
       this.actionBanner = {
-        text: `${enteringDeeper ? '⚠️ 深入' : '↩️ 返回'} ${newZone.name} (Lv.${minLv}~${maxLv})`,
-        color: newZone.color,
-        timer: 2.0,
-        maxTimer: 2.0,
+        text: `🌍 進入生態域：${this.currentBiome.name} (難度 ×${this.currentBiome.difficultyMult.toFixed(2)} · Lv.${localLv})`,
+        color: this.currentBiome.color,
+        timer: 2.2,
+        maxTimer: 2.2,
       };
     }
 
-    // 2. Check Elite Camp Activation
-    for (const camp of this.abyssCamps) {
-      if (camp.cleared || camp.spawned) continue;
-      if (Math.hypot(this.snakeX - camp.x, this.snakeY - camp.y) <= 680) {
-        camp.spawned = true;
-        this.spawnCampGarrison(camp);
-      }
+    // Clear Custom Pin on arrival
+    if (this.customPin && Math.hypot(this.snakeX - this.customPin.x, this.snakeY - this.customPin.y) < 120) {
+      this.addDamageNumber(this.snakeX, this.snakeY - 36, `📍 已抵達：${this.customPin.label}`, '#facc15');
+      this.customPin = null;
     }
 
-    // 3. Check Floor Boss Lair Activation (Zone 5 deep lair)
-    if (!this.bossSpawnedInStage && Math.hypot(this.snakeX - this.bossLairPos.x, this.snakeY - this.bossLairPos.y) <= 780) {
-      this.bossSpawnedInStage = true;
-      sound.playBossAlarm();
-      this.spawnBoss();
-    }
-
-    // 4. Update Descent Portal (after Floor Boss is defeated)
-    if (this.abyssPortal) {
-      const d = Math.hypot(this.snakeX - this.abyssPortal.x, this.snakeY - this.abyssPortal.y);
-      if (d <= this.abyssPortal.radius + SNAKE_HEAD_RADIUS) {
-        this.abyssPortal.chargeProgress = Math.min(1, this.abyssPortal.chargeProgress + dt / 2.0);
-        if (this.abyssPortal.chargeProgress >= 1) {
-          this.descendToNextFloor();
-          return;
-        }
-      } else {
-        this.abyssPortal.chargeProgress = Math.max(0, this.abyssPortal.chargeProgress - dt * 0.6);
-      }
-    }
-
-    // 5. Dynamic Open-World Despawn (only despawn far-away roaming mobs, keep bosses/camps/field-bosses)
+    // Despawn far-away wild enemies (> 1850px from player) to keep 60 FPS infinitely!
     for (let i = this.enemies.length - 1; i >= 0; i--) {
       const e = this.enemies[i];
-      if (e.isBoss || e.campId || e.isFieldBoss) continue;
-      if (Math.hypot(e.x - this.snakeX, e.y - this.snakeY) > 1550) {
+      if (Math.hypot(e.x - this.snakeX, e.y - this.snakeY) > 1850) {
         if (e.packId) {
-          const pack = this.wildPacks.find((p) => p.id === e.packId);
-          if (pack) pack.spawned = false;
+          const ch = this.chunks.get(e.packId);
+          if (ch) ch.wildSpawned = false;
+        }
+        if (e.isBoss && e.campId) {
+          for (const ch of this.chunks.values()) {
+            if (ch.structure?.id === e.campId) ch.structure.spawned = false;
+          }
         }
         this.enemies.splice(i, 1);
       }
     }
+  }
 
-    // 6. Occasional ambient roaming patrol (Wild Packs handle primary RPG ecology)
-    this.enemySpawnTimer += dt;
-    const spawnInterval = Math.max(2.6, 4.8 - this.currentZone.index * 0.35);
-    if (this.enemySpawnTimer >= spawnInterval) {
-      this.enemySpawnTimer = 0;
-      this.spawnEnemyPack();
+  private updateChunkContents(ch: WorldChunk, dt: number) {
+    // 1. Wild Monster Respawn & Spawning per Chunk
+    if (ch.wildRespawnTimer > 0) {
+      ch.wildRespawnTimer = Math.max(0, ch.wildRespawnTimer - dt);
+    } else if (!ch.wildSpawned && (ch.cx !== 0 || ch.cy !== 0) && this.enemies.length < 60) {
+      const cxPos = ch.cx * CHUNK_SIZE + CHUNK_SIZE / 2;
+      const cyPos = ch.cy * CHUNK_SIZE + CHUNK_SIZE / 2;
+      if (Math.hypot(this.snakeX - cxPos, this.snakeY - cyPos) <= 1100) {
+        ch.wildSpawned = true;
+        const pool = ch.biome.enemyPool;
+        const names = ch.biome.mobNames;
+        const count = 4 + Math.min(3, Math.floor(ch.biome.difficultyMult * 2));
+        for (let i = 0; i < count; i++) {
+          const a = (i / count) * Math.PI * 2;
+          const mx = cxPos + Math.cos(a) * (120 + Math.random() * 140);
+          const my = cyPos + Math.sin(a) * (120 + Math.random() * 140);
+          const m = this.createGeometricEnemy(pool[i % pool.length], mx, my, ch.baseLevel, i === 0 && ch.baseLevel >= 8);
+          m.packId = ch.key;
+          m.homeX = cxPos;
+          m.homeY = cyPos;
+          m.displayName = names[i % names.length];
+        }
+      }
     }
+
+    // 2. Chunk Chest Interaction
+    if (ch.chest && !ch.chest.opened) {
+      if (Math.hypot(this.snakeX - ch.chest.x, this.snakeY - ch.chest.y) <= 85) {
+        ch.chest.opened = true;
+        this.chestsOpenedCount += 1;
+        this.scrap += ch.chest.scrapReward;
+        this.stats.scrapsGained += ch.chest.scrapReward;
+        this.addExp(ch.chest.expReward);
+        this.snakeHp = Math.min(this.snakeMaxHp, this.snakeHp + Math.round(this.snakeMaxHp * 0.25));
+        sound.playLevelUp();
+        const col = ch.chest.rarity === 'legendary' ? '#facc15' : ch.chest.rarity === 'epic' ? '#c084fc' : '#38bdf8';
+        this.slashArcs.push({ x: ch.chest.x, y: ch.chest.y, angle: 0, radius: 135, life: 0.35, maxLife: 0.35, color: col, fullCircle: true });
+        this.actionBanner = {
+          text: `📦 開啟${ch.chest.rarity === 'legendary' ? '傳說金箱' : ch.chest.rarity === 'epic' ? '稀有紫箱' : '探索寶箱'}！+${ch.chest.scrapReward} 零件 · +${ch.chest.expReward} EXP`,
+          color: col,
+          timer: 2.0,
+          maxTimer: 2.0,
+        };
+      }
+    }
+
+    // 3. Chunk Procedural Structure Interaction (OUTPOST / DUNGEON / TEMPLE / RUIN / BOSS_CITADEL)
+    const st = ch.structure;
+    if (!st) return;
+    const dist = Math.hypot(this.snakeX - st.x, this.snakeY - st.y);
+
+    if (st.type === 'OUTPOST' && !st.unlocked && dist <= st.radius + 30) {
+      st.unlocked = true;
+      st.cleared = true;
+      this.snakeHp = this.snakeMaxHp;
+      this.snakeShield = this.snakeMaxShield;
+      sound.playLevelUp();
+      this.slashArcs.push({ x: st.x, y: st.y, angle: 0, radius: 190, life: 0.4, maxLife: 0.4, color: '#22d3ee', fullCircle: true });
+      this.actionBanner = { text: `🌀 發現前哨傳送站：${st.name}（按 M 快速傳送）`, color: '#22d3ee', timer: 2.3, maxTimer: 2.3 };
+    } else if (st.type === 'TEMPLE' && !st.cleared && dist <= st.radius + 10) {
+      st.cleared = true;
+      this.structuresClearedCount += 1;
+      if (st.shrineBuff === 'atk') this.abyssDamageBonus += 0.15;
+      else if (st.shrineBuff === 'spd') this.shrineSpeedBonus += 0.12;
+      else if (st.shrineBuff === 'crit') this.critChance += 0.10;
+      else if (st.shrineBuff === 'lifesteal') this.lifestealBonus += 8;
+      sound.playLoopResonance();
+      this.slashArcs.push({ x: st.x, y: st.y, angle: 0, radius: 220, life: 0.45, maxLife: 0.45, color: '#c084fc', fullCircle: true });
+      this.actionBanner = { text: `🏛️ 神殿祝福獲得：${st.name}（${st.shrineDesc}）`, color: '#c084fc', timer: 2.4, maxTimer: 2.4 };
+    } else if (st.type === 'RUIN' && !st.cleared && dist <= st.radius + 10) {
+      st.cleared = true;
+      this.structuresClearedCount += 1;
+      const bonusScrap = 32 + st.level * 3;
+      this.scrap += bonusScrap;
+      this.stats.scrapsGained += bonusScrap;
+      this.addExp(120 + st.level * 22);
+      sound.playLevelUp();
+      this.slashArcs.push({ x: st.x, y: st.y, angle: 0, radius: 170, life: 0.35, maxLife: 0.35, color: '#facc15', fullCircle: true });
+      this.actionBanner = { text: `💎 探索星核遺址！獲得 +${bonusScrap} 零件與大量經驗`, color: '#facc15', timer: 2.1, maxTimer: 2.1 };
+    } else if (st.type === 'DUNGEON' && !st.cleared && !st.spawned && dist <= 720) {
+      st.spawned = true;
+      const pool = ch.biome.enemyPool;
+      const cmd = this.createGeometricEnemy(pool[0], st.x, st.y, st.level + 2, true);
+      cmd.campId = st.id;
+      cmd.homeX = st.x;
+      cmd.homeY = st.y;
+      cmd.color = '#f59e0b';
+      cmd.radius = Math.round(cmd.radius * 1.45);
+      cmd.maxHp = Math.round(cmd.maxHp * 2.5);
+      cmd.hp = cmd.maxHp;
+      cmd.displayName = `${ch.biome.name}地牢首領`;
+      for (let i = 0; i < 5; i++) {
+        const a = (i / 5) * Math.PI * 2;
+        const g = this.createGeometricEnemy(pool[(i + 1) % pool.length], st.x + Math.cos(a) * 90, st.y + Math.sin(a) * 90, st.level, false);
+        g.campId = st.id;
+        g.homeX = st.x;
+        g.homeY = st.y;
+        g.displayName = ch.biome.mobNames[i % ch.biome.mobNames.length];
+      }
+      this.actionBanner = { text: `🏰 踏入 ${st.name} (Lv.${st.level})！清光守軍奪取秘寶`, color: st.color, timer: 2.0, maxTimer: 2.0 };
+    } else if (st.type === 'BOSS_CITADEL' && !st.cleared && !st.spawned && dist <= 820) {
+      st.spawned = true;
+      sound.playBossAlarm();
+      this.spawnCitadelBoss(st, ch.biome);
+    }
+  }
+
+  private spawnCitadelBoss(st: ChunkStructure, biome: BiomeDef) {
+    const bossLevel = st.level;
+    const bossHp = Math.round(75000 * Math.pow(1.09, Math.max(0, bossLevel - 10)) * biome.difficultyMult);
+    const bossRadius = 136;
+    const boss: Enemy = {
+      id: `boss_${st.id}_${Date.now()}`,
+      type: biome.bossType,
+      x: st.x,
+      y: st.y,
+      angle: Math.atan2(this.snakeY - st.y, this.snakeX - st.x),
+      rotation: 0,
+      rotationSpeed: 0.003,
+      hp: bossHp,
+      maxHp: bossHp,
+      speed: 24,
+      damage: 45 + bossLevel * 1.6,
+      radius: bossRadius,
+      color: biome.color,
+      scoreValue: 25000 + bossLevel * 1200,
+      scrapValue: 85 + bossLevel * 6,
+      expValue: 1200 + bossLevel * 65,
+      isBoss: true,
+      enemyLevel: bossLevel,
+      campId: st.id,
+      displayName: biome.bossTitle,
+      homeX: st.x,
+      homeY: st.y,
+      aggroed: true,
+      slowTimer: 0,
+      burnTimer: 0,
+      burnDps: 0,
+      lastAttackTime: 0,
+      attackInterval: 0.85,
+      shootTimer: 1.2,
+      bossPhase: 1,
+      shieldRadius: bossRadius + 34,
+    };
+    this.enemies.push(boss);
+    this.screenShake = 18;
+    this.actionBanner = {
+      text: `👑 魔王城覺醒！Lv.${bossLevel} ${biome.bossTitle} 降臨！`,
+      color: '#ef4444',
+      timer: 2.6,
+      maxTimer: 2.6,
+    };
   }
 
   private updateRpgWorldObjects(dt: number) {
@@ -1912,18 +1971,40 @@ export class GameEngine {
     const turnSpeed = this.isDashing ? 8.5 : 6.2;
     this.snakeAngle += diff * Math.min(1, turnSpeed * dt);
 
-    // Current speed (scaled by Tactical Stance + Shrine Speed Blessing)
-    const currentSpeed = this.snakeSpeed * (this.getStanceSpeedMult() + this.shrineSpeedBonus) * (this.isDashing ? DASH_SPEED_MULTIPLIER : 1.0);
+    // Smooth terrain speed boost (Ice) & soft obstacle sliding (Rock / Crystal)
+    let terrainSpeedMult = 1.0;
+    const pcx = Math.floor(this.snakeX / CHUNK_SIZE);
+    const pcy = Math.floor(this.snakeY / CHUNK_SIZE);
+    for (let dy = -1; dy <= 1; dy++) {
+      for (let dx = -1; dx <= 1; dx++) {
+        const ch = this.chunks.get(`${pcx + dx},${pcy + dy}`);
+        if (!ch) continue;
+        for (const tf of ch.terrain) {
+          const dist = Math.hypot(this.snakeX - tf.x, this.snakeY - tf.y);
+          if (tf.solid) {
+            const minDist = tf.radius + SNAKE_HEAD_RADIUS;
+            if (dist < minDist && dist > 0.01) {
+              const push = (minDist - dist);
+              this.snakeX += ((this.snakeX - tf.x) / dist) * push;
+              this.snakeY += ((this.snakeY - tf.y) / dist) * push;
+            }
+          } else if (dist < tf.radius) {
+            if (tf.kind === 'ice') terrainSpeedMult = 1.25;
+            else if (tf.kind === 'marsh') terrainSpeedMult = 0.82;
+            else if (tf.kind === 'lava' && !this.isDashing && this.overdriveActiveTimer <= 0) {
+              this.snakeHp = Math.max(1, this.snakeHp - 10 * dt);
+            }
+          }
+        }
+      }
+    }
+
+    // Current speed (scaled by Tactical Stance + Shrine Speed Blessing + Terrain)
+    const currentSpeed = this.snakeSpeed * (this.getStanceSpeedMult() + this.shrineSpeedBonus) * terrainSpeedMult * (this.isDashing ? DASH_SPEED_MULTIPLIER : 1.0);
     this.snakeX += Math.cos(this.snakeAngle) * currentSpeed * dt;
     this.snakeY += Math.sin(this.snakeAngle) * currentSpeed * dt;
 
-    // Open-World Circular Abyss Boundary Clamp (4600m radius)
-    const arenaDist = Math.hypot(this.snakeX - this.originX, this.snakeY - this.originY);
-    if (arenaDist > WORLD_RADIUS - SNAKE_HEAD_RADIUS) {
-      const aAng = Math.atan2(this.snakeY - this.originY, this.snakeX - this.originX);
-      this.snakeX = this.originX + Math.cos(aAng) * (WORLD_RADIUS - SNAKE_HEAD_RADIUS);
-      this.snakeY = this.originY + Math.sin(aAng) * (WORLD_RADIUS - SNAKE_HEAD_RADIUS);
-    }
+    // Truly Infinite Open World — NO World Border Clamp! (Minecraft-style infinite exploration)
   }
 
   private updateSnakeBody(dt: number) {
@@ -2340,6 +2421,8 @@ export class GameEngine {
   private updateProjectiles(dt: number) {
     for (let i = this.projectiles.length - 1; i >= 0; i--) {
       const p = this.projectiles[i];
+      p.prevX = p.x;
+      p.prevY = p.y;
       p.duration -= dt;
 
       if (p.duration <= 0) {
@@ -2427,6 +2510,25 @@ export class GameEngine {
       }
 
       if (p.source === 'player') {
+        // Check solid terrain cover (rocks/crystals block bullets)
+        let hitTerrain = false;
+        const tcx = Math.floor(p.x / CHUNK_SIZE);
+        const tcy = Math.floor(p.y / CHUNK_SIZE);
+        const tch = this.chunks.get(`${tcx},${tcy}`);
+        if (tch) {
+          for (const tf of tch.terrain) {
+            if (tf.solid && Math.hypot(p.x - tf.x, p.y - tf.y) < tf.radius + p.radius) {
+              hitTerrain = true;
+              this.addParticle(p.x, p.y, -p.vx * 0.15, -p.vy * 0.15, tf.edgeColor, 0.18, 3, 'square');
+              break;
+            }
+          }
+        }
+        if (hitTerrain) {
+          this.projectiles.splice(i, 1);
+          continue;
+        }
+
         for (let eIdx = this.enemies.length - 1; eIdx >= 0; eIdx--) {
           const enemy = this.enemies[eIdx];
           const dist = Math.hypot(enemy.x - p.x, enemy.y - p.y);
@@ -2438,6 +2540,8 @@ export class GameEngine {
               break;
             } else {
               this.applyDamageToEnemy(enemy, p.damage * this.getStanceDamageMult(), 'Kinetic Battery');
+              // Smooth micro-knockback impulse along bullet direction!
+              this.applyKnockback(enemy, p.vx, p.vy, 115);
               if (p.slowAmount) {
                 enemy.slowTimer = Math.max(enemy.slowTimer, 2.0);
                 this.applyElementalStatus(enemy, 'FROST');
@@ -2458,6 +2562,16 @@ export class GameEngine {
           }
         }
       } else if (p.source === 'enemy') {
+        // Enemy bullets blocked by solid rocks/crystals (tactical cover!)
+        const tcx = Math.floor(p.x / CHUNK_SIZE);
+        const tcy = Math.floor(p.y / CHUNK_SIZE);
+        const tch = this.chunks.get(`${tcx},${tcy}`);
+        if (tch && tch.terrain.some((tf) => tf.solid && Math.hypot(p.x - tf.x, p.y - tf.y) < tf.radius + p.radius)) {
+          this.addParticle(p.x, p.y, -p.vx * 0.12, -p.vy * 0.12, '#f87171', 0.18, 3, 'square');
+          this.projectiles.splice(i, 1);
+          continue;
+        }
+
         const distSnake = Math.hypot(this.snakeX - p.x, this.snakeY - p.y);
 
         // 1. Direct hit on snake head
@@ -2581,6 +2695,42 @@ export class GameEngine {
 
     for (let i = this.enemies.length - 1; i >= 0; i--) {
       const enemy = this.enemies[i];
+
+      // Smooth exponential-damped knockback velocity integration (絲滑擊退物理!)
+      if (enemy.kbVx || enemy.kbVy) {
+        enemy.x += (enemy.kbVx || 0) * dt;
+        enemy.y += (enemy.kbVy || 0) * dt;
+        const damp = Math.exp(-7.5 * dt);
+        enemy.kbVx = (enemy.kbVx || 0) * damp;
+        enemy.kbVy = (enemy.kbVy || 0) * damp;
+        if (Math.hypot(enemy.kbVx, enemy.kbVy) < 4) {
+          enemy.kbVx = 0;
+          enemy.kbVy = 0;
+        }
+      }
+
+      // Terrain interaction for enemies (rock slide, lava burn, marsh corrode!)
+      const ecx = Math.floor(enemy.x / CHUNK_SIZE);
+      const ecy = Math.floor(enemy.y / CHUNK_SIZE);
+      const ech = this.chunks.get(`${ecx},${ecy}`);
+      if (ech) {
+        for (const tf of ech.terrain) {
+          const td = Math.hypot(enemy.x - tf.x, enemy.y - tf.y);
+          if (tf.solid && td < tf.radius + enemy.radius && td > 0.01) {
+            const push = tf.radius + enemy.radius - td;
+            enemy.x += ((enemy.x - tf.x) / td) * push;
+            enemy.y += ((enemy.y - tf.y) / td) * push;
+          } else if (!tf.solid && td < tf.radius) {
+            if (tf.kind === 'lava') {
+              this.applyDamageToEnemy(enemy, 140 * dt, 'Magma Terrain', false);
+              if (enemy.burnTimer <= 0.2) this.applyElementalStatus(enemy, 'BURN');
+            } else if (tf.kind === 'marsh') {
+              enemy.slowTimer = Math.max(enemy.slowTimer, 0.4);
+              if (!enemy.corrodeTimer || enemy.corrodeTimer <= 0.2) this.applyElementalStatus(enemy, 'CORRODE');
+            }
+          }
+        }
+      }
 
       // Geometric rotation
       enemy.rotation += enemy.rotationSpeed;
@@ -2977,8 +3127,7 @@ export class GameEngine {
         this.applyDamageToEnemy(enemy, ramDmg, 'Head Kinetic Ram');
         sound.playHitSound();
 
-        enemy.x -= Math.cos(inwardAngle) * 55;
-        enemy.y -= Math.sin(inwardAngle) * 55;
+        this.applyKnockback(enemy, -Math.cos(inwardAngle), -Math.sin(inwardAngle), 440);
 
         if (!this.isDashing) {
           this.damageSnake(enemy.damage * 0.4);
@@ -2996,8 +3145,7 @@ export class GameEngine {
         const segDist = Math.hypot(seg.x - enemy.x, seg.y - enemy.y);
         if (segDist < SNAKE_BODY_RADIUS + enemy.radius + 8) {
           const repelAngle = Math.atan2(enemy.y - seg.y, enemy.x - seg.x);
-          enemy.x += Math.cos(repelAngle) * 32;
-          enemy.y += Math.sin(repelAngle) * 32;
+          this.applyKnockback(enemy, Math.cos(repelAngle), Math.sin(repelAngle), 290);
 
           // Electric neon body shock damage
           this.applyDamageToEnemy(enemy, this.ramDamage * 0.45 * this.globalDamageMult, 'Neon Serpent Hull');
@@ -3268,48 +3416,43 @@ export class GameEngine {
       this.snakeHp = Math.min(this.snakeMaxHp, this.snakeHp + this.lifestealBonus);
     }
 
-    // Wild Monster Pack / Field Boss Respawn & Reward Tracking
+    // Wild Monster Chunk Respawn Tracking
     if (enemy.packId) {
       const stillAlive = this.enemies.some((e) => e.packId === enemy.packId);
       if (!stillAlive) {
-        const pack = this.wildPacks.find((p) => p.id === enemy.packId);
-        if (pack) {
-          pack.spawned = false;
-          pack.respawnTimer = pack.isFieldBoss ? 90 : 42;
-          if (pack.isFieldBoss) {
-            this.overdriveGauge = Math.min(100, this.overdriveGauge + 40);
-            this.actionBanner = {
-              text: `👑 野外頭目討伐！${pack.bossName || ''} 掉落大量零件與經驗！`,
-              color: '#facc15',
-              timer: 2.2,
-              maxTimer: 2.2,
-            };
-          }
+        const ch = this.chunks.get(enemy.packId);
+        if (ch) {
+          ch.wildSpawned = false;
+          ch.wildRespawnTimer = 45;
         }
       }
     }
 
-    // Check if this enemy belonged to an Elite Camp — if last survivor, award Abyss Chest!
+    // Check if this enemy belonged to a Procedural Structure (Dungeon / Boss Citadel)
     if (enemy.campId) {
       const stillAlive = this.enemies.some((e) => e.campId === enemy.campId);
       if (!stillAlive) {
-        const camp = this.abyssCamps.find((c) => c.id === enemy.campId);
-        if (camp && !camp.cleared) {
-          camp.cleared = true;
-          this.stats.campsCleared = (this.stats.campsCleared || 0) + 1;
-          this.abyssDamageBonus += 0.08;
-          this.overdriveGauge = Math.min(100, this.overdriveGauge + 25);
-          const chestScrap = 28 + camp.zoneIndex * 18 + this.abyssFloor * 12;
-          this.items.push({ id: Math.random().toString(), x: camp.x, y: camp.y, type: 'scrap', value: chestScrap, radius: 13 });
-          this.items.push({ id: Math.random().toString(), x: camp.x + 18, y: camp.y, type: 'repair', value: 110, radius: 12 });
-          this.addExp(120 + camp.level * 22);
-          sound.playLevelUp();
-          this.actionBanner = {
-            text: `🏆 據點清空！獲得深淵秘寶 +${chestScrap} 零件 · 全傷 +8%`,
-            color: '#facc15',
-            timer: 2.2,
-            maxTimer: 2.2,
-          };
+        for (const ch of this.chunks.values()) {
+          if (ch.structure && ch.structure.id === enemy.campId && !ch.structure.cleared) {
+            const st = ch.structure;
+            st.cleared = true;
+            this.structuresClearedCount += 1;
+            this.stats.campsCleared = (this.stats.campsCleared || 0) + 1;
+            const dmgBoost = st.type === 'BOSS_CITADEL' ? 0.12 : 0.06;
+            this.abyssDamageBonus += dmgBoost;
+            this.overdriveGauge = Math.min(100, this.overdriveGauge + 30);
+            const rewardScrap = (st.type === 'BOSS_CITADEL' ? 90 : 36) + st.level * 4;
+            this.items.push({ id: Math.random().toString(), x: st.x, y: st.y, type: 'scrap', value: rewardScrap, radius: 13 });
+            this.items.push({ id: Math.random().toString(), x: st.x + 18, y: st.y, type: 'repair', value: 120, radius: 12 });
+            sound.playLevelUp();
+            this.actionBanner = {
+              text: `🏆 ${st.name} 攻略成功！+${rewardScrap} 零件 · 全傷 +${Math.round(dmgBoost * 100)}%`,
+              color: '#facc15',
+              timer: 2.4,
+              maxTimer: 2.4,
+            };
+            break;
+          }
         }
       }
     }
@@ -3350,21 +3493,9 @@ export class GameEngine {
 
     if (enemy.isBoss) {
       this.screenShake = 22;
+      this.bossesDefeatedCount += 1;
       this.stats.wavesCleared += 1;
-      this.abyssPortal = {
-        x: enemy.x,
-        y: enemy.y,
-        radius: 95,
-        targetFloor: this.abyssFloor + 1,
-        chargeProgress: 0,
-      };
-      this.actionBanner = {
-        text: `🌀 深淵第 ${this.abyssFloor} 層主擊破！深淵躍遷門開啟（前往第 ${this.abyssFloor + 1} 層）`,
-        color: '#22d3ee',
-        timer: 3.2,
-        maxTimer: 3.2,
-      };
-      this.addDamageNumber(enemy.x, enemy.y - 45, '⚡ 深淵層主討伐成功！躍遷門已開啟', '#22c55e');
+      this.addDamageNumber(enemy.x, enemy.y - 45, `⚡ 生態域首領討伐成功！(${enemy.displayName || 'Boss'})`, '#22c55e');
     }
   }
 
@@ -3658,9 +3789,8 @@ export class GameEngine {
             this.applyDamageToEnemy(enemy, 360 * this.globalDamageMult * this.getStanceDamageMult(), 'Perfect Parry Counter');
             enemy.slowTimer = Math.max(enemy.slowTimer, 2.0);
             this.applyElementalStatus(enemy, 'SHOCK');
-            if (!enemy.isBoss && d > 1) {
-              enemy.x += (dx / d) * 85;
-              enemy.y += (dy / d) * 85;
+            if (d > 1) {
+              this.applyKnockback(enemy, dx, dy, 660);
             }
           }
         }
@@ -3843,21 +3973,6 @@ export class GameEngine {
 
     this.cameraX += (targetCamX - this.cameraX) * 0.12;
     this.cameraY += (targetCamY - this.cameraY) * 0.12;
-
-    const halfVisW = (this.canvas.width / 2) / this.cameraZoom;
-    const halfVisH = (this.canvas.height / 2) / this.cameraZoom;
-
-    if (halfVisW * 2 >= ARENA_WIDTH) {
-      this.cameraX = ARENA_WIDTH / 2;
-    } else {
-      this.cameraX = Math.max(halfVisW, Math.min(ARENA_WIDTH - halfVisW, this.cameraX));
-    }
-
-    if (halfVisH * 2 >= ARENA_HEIGHT) {
-      this.cameraY = ARENA_HEIGHT / 2;
-    } else {
-      this.cameraY = Math.max(halfVisH, Math.min(ARENA_HEIGHT - halfVisH, this.cameraY));
-    }
   }
 
   private distToSegment(px: number, py: number, x1: number, y1: number, x2: number, y2: number): number {
@@ -4488,33 +4603,79 @@ export class GameEngine {
     }
   }
 
-  private drawArena(ctx: CanvasRenderingContext2D, isBossWave: boolean = false) {
+  private drawArena(ctx: CanvasRenderingContext2D, _isBossWave: boolean = false) {
+    // Minecraft-style Infinite Procedural Biome Floor & 2.5D Terrain Landforms!
+    const pcx = this.currentChunkX;
+    const pcy = this.currentChunkY;
     ctx.save();
+    for (let dy = -2; dy <= 2; dy++) {
+      for (let dx = -2; dx <= 2; dx++) {
+        const ch = this.chunks.get(`${pcx + dx},${pcy + dy}`);
+        if (!ch) continue;
+        const x0 = ch.cx * CHUNK_SIZE;
+        const y0 = ch.cy * CHUNK_SIZE;
 
-    // 1. Open-World Abyss Depth Zone Rings (5 Concentric Biome Boundaries!)
-    for (const z of ABYSS_ZONES) {
-      if (z.maxDist >= WORLD_RADIUS) continue;
-      ctx.save();
-      ctx.strokeStyle = `${z.color}44`;
-      ctx.lineWidth = 2.5;
-      ctx.setLineDash([18, 16]);
-      ctx.beginPath();
-      ctx.arc(this.originX, this.originY, z.maxDist, 0, Math.PI * 2);
-      ctx.stroke();
-      ctx.setLineDash([]);
-      ctx.restore();
+        // 1. Biome Base Floor & Subtle Grid
+        ctx.fillStyle = ch.biome.bgTint;
+        ctx.fillRect(x0, y0, CHUNK_SIZE, CHUNK_SIZE);
+        ctx.strokeStyle = ch.biome.gridColor;
+        ctx.lineWidth = 1.5;
+        ctx.strokeRect(x0, y0, CHUNK_SIZE, CHUNK_SIZE);
+
+        // 2. Procedural 2.5D Terrain Features (Lakes, Ice Sheets, Lava Pools, Acid Marshes, Rocks, Crystals)
+        for (const tf of ch.terrain) {
+          ctx.save();
+          ctx.translate(tf.x, tf.y);
+          ctx.rotate(tf.rotation);
+
+          const tracePoly = (rad: number) => {
+            ctx.beginPath();
+            for (let s = 0; s < tf.sides; s++) {
+              const a = (s / tf.sides) * Math.PI * 2;
+              const wobble = 0.88 + ((s * 37) % 10) * 0.024;
+              const vx = Math.cos(a) * rad * wobble;
+              const vy = Math.sin(a) * rad * wobble;
+              if (s === 0) ctx.moveTo(vx, vy);
+              else ctx.lineTo(vx, vy);
+            }
+            ctx.closePath();
+          };
+
+          if (tf.solid) {
+            ctx.save();
+            ctx.translate(0, 14);
+            ctx.fillStyle = 'rgba(0, 0, 0, 0.45)';
+            tracePoly(tf.radius * 1.04);
+            ctx.fill();
+            ctx.restore();
+
+            ctx.fillStyle = tf.color;
+            ctx.strokeStyle = tf.edgeColor;
+            ctx.lineWidth = 2.5;
+            tracePoly(tf.radius);
+            ctx.fill();
+            ctx.stroke();
+
+            ctx.fillStyle = `${tf.edgeColor}28`;
+            tracePoly(tf.radius * 0.58);
+            ctx.fill();
+          } else {
+            ctx.fillStyle = tf.color;
+            ctx.strokeStyle = `${tf.edgeColor}88`;
+            ctx.lineWidth = 2;
+            tracePoly(tf.radius);
+            ctx.fill();
+            ctx.stroke();
+
+            ctx.strokeStyle = `${tf.edgeColor}44`;
+            ctx.lineWidth = 1.2;
+            tracePoly(tf.radius * 0.65);
+            ctx.stroke();
+          }
+          ctx.restore();
+        }
+      }
     }
-
-    // 2. Outer Abyss World Perimeter Boundary (4600m)
-    ctx.strokeStyle = isBossWave ? '#ef4444' : '#a855f7';
-    ctx.lineWidth = 5;
-    ctx.shadowColor = isBossWave ? '#ef4444' : '#a855f7';
-    ctx.shadowBlur = 20;
-    ctx.beginPath();
-    ctx.arc(this.originX, this.originY, WORLD_RADIUS, 0, Math.PI * 2);
-    ctx.stroke();
-    ctx.shadowBlur = 0;
-
     ctx.restore();
   }
 
@@ -4580,155 +4741,79 @@ export class GameEngine {
 
   private drawAbyssLandmarks(ctx: CanvasRenderingContext2D) {
     const time = performance.now() / 1000;
+    const pcx = this.currentChunkX;
+    const pcy = this.currentChunkY;
     ctx.save();
 
-    // 1. Elite Camps (未清空的深淵據點)
-    for (const camp of this.abyssCamps) {
-      if (camp.cleared) continue;
-      ctx.save();
-      ctx.translate(camp.x, camp.y);
-      ctx.strokeStyle = camp.color;
-      ctx.lineWidth = 2.5;
-      ctx.globalAlpha = 0.65;
-      ctx.setLineDash([10, 8]);
-      ctx.beginPath();
-      ctx.arc(0, 0, camp.radius, 0, Math.PI * 2);
-      ctx.stroke();
-      ctx.setLineDash([]);
-      ctx.fillStyle = `${camp.color}18`;
-      ctx.fill();
+    // Render all Procedural Structures & Chests in nearby chunks
+    for (let dy = -2; dy <= 2; dy++) {
+      for (let dx = -2; dx <= 2; dx++) {
+        const ch = this.chunks.get(`${pcx + dx},${pcy + dy}`);
+        if (!ch) continue;
 
-      ctx.globalAlpha = 0.95;
-      ctx.fillStyle = camp.color;
-      ctx.font = 'bold 12px "Microsoft JhengHei", sans-serif';
-      ctx.textAlign = 'center';
-      ctx.fillText(`🏕️ ${camp.name} (Lv.${camp.level})`, 0, -camp.radius - 8);
-      ctx.restore();
-    }
+        // 1. Chunk Treasure Chest
+        if (ch.chest && !ch.chest.opened) {
+          const chest = ch.chest;
+          const col = chest.rarity === 'legendary' ? '#facc15' : chest.rarity === 'epic' ? '#c084fc' : '#38bdf8';
+          ctx.save();
+          ctx.translate(chest.x, chest.y);
+          ctx.fillStyle = `${col}33`;
+          ctx.strokeStyle = col;
+          ctx.lineWidth = 2.5;
+          ctx.beginPath();
+          ctx.arc(0, 0, 26 + Math.sin(time * 4) * 3, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.stroke();
+          ctx.fillStyle = col;
+          ctx.fillRect(-10, -8, 20, 16);
+          ctx.strokeStyle = '#0f172a';
+          ctx.lineWidth = 2;
+          ctx.strokeRect(-10, -8, 20, 16);
+          ctx.fillStyle = '#f8fafc';
+          ctx.font = 'bold 10px "Microsoft JhengHei", sans-serif';
+          ctx.textAlign = 'center';
+          ctx.fillText(chest.rarity === 'legendary' ? '📦 傳說寶箱' : chest.rarity === 'epic' ? '📦 稀有寶箱' : '📦 探索寶箱', 0, -32);
+          ctx.restore();
+        }
 
-    // 2. Floor Boss Lair Marker (深淵層主領地)
-    if (!this.abyssPortal) {
-      ctx.save();
-      ctx.translate(this.bossLairPos.x, this.bossLairPos.y);
-      ctx.strokeStyle = '#ef4444';
-      ctx.lineWidth = 3.5;
-      ctx.globalAlpha = 0.7 + Math.sin(time * 4) * 0.25;
-      ctx.beginPath();
-      ctx.arc(0, 0, 210, 0, Math.PI * 2);
-      ctx.stroke();
-      ctx.fillStyle = 'rgba(239, 68, 68, 0.1)';
-      ctx.fill();
-      ctx.fillStyle = '#fca5a5';
-      ctx.font = 'bold 14px "Microsoft JhengHei", sans-serif';
-      ctx.textAlign = 'center';
-      ctx.fillText(`👑 深淵第 ${this.abyssFloor} 層主領地 (Lv.${this.getFloorBaseLevel() + 42})`, 0, -222);
-      ctx.restore();
-    }
-
-    // 3. Abyss Descent Portal (擊殺層主後開啟，潛入下一層!)
-    if (this.abyssPortal) {
-      const p = this.abyssPortal;
-      ctx.save();
-      ctx.translate(p.x, p.y);
-      const grad = ctx.createRadialGradient(0, 0, 10, 0, 0, p.radius);
-      grad.addColorStop(0, 'rgba(34, 211, 238, 0.85)');
-      grad.addColorStop(0.55, 'rgba(168, 85, 247, 0.45)');
-      grad.addColorStop(1, 'rgba(15, 23, 42, 0)');
-      ctx.fillStyle = grad;
-      ctx.beginPath();
-      ctx.arc(0, 0, p.radius, 0, Math.PI * 2);
-      ctx.fill();
-
-      ctx.strokeStyle = '#22d3ee';
-      ctx.lineWidth = 4;
-      ctx.beginPath();
-      ctx.arc(0, 0, p.radius * 0.85, time * 2, time * 2 + Math.PI * 1.5);
-      ctx.stroke();
-
-      if (p.chargeProgress > 0) {
-        ctx.strokeStyle = '#facc15';
-        ctx.lineWidth = 6;
-        ctx.beginPath();
-        ctx.arc(0, 0, p.radius, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * p.chargeProgress);
-        ctx.stroke();
+        // 2. Chunk Procedural Structure
+        const st = ch.structure;
+        if (!st || (st.x === 0 && st.y === 0)) continue;
+        ctx.save();
+        ctx.translate(st.x, st.y);
+        if (st.type === 'OUTPOST') {
+          ctx.strokeStyle = st.unlocked ? '#22d3ee' : '#64748b';
+          ctx.lineWidth = st.unlocked ? 3 : 2;
+          ctx.fillStyle = st.unlocked ? 'rgba(34, 211, 238, 0.14)' : 'rgba(100, 116, 139, 0.1)';
+          ctx.beginPath();
+          ctx.arc(0, 0, st.radius, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.stroke();
+          ctx.fillStyle = st.unlocked ? '#67e8f9' : '#94a3b8';
+          ctx.font = 'bold 12px "Microsoft JhengHei", sans-serif';
+          ctx.textAlign = 'center';
+          ctx.fillText(st.unlocked ? `🌀 ${st.name} (回血/可傳送)` : `🌀 ${st.name} (靠近解鎖)`, 0, -st.radius - 10);
+        } else if (!st.cleared) {
+          ctx.strokeStyle = st.color;
+          ctx.lineWidth = st.type === 'BOSS_CITADEL' ? 4 : 2.5;
+          ctx.fillStyle = `${st.color}1c`;
+          ctx.setLineDash(st.type === 'BOSS_CITADEL' ? [] : [10, 8]);
+          ctx.beginPath();
+          ctx.arc(0, 0, st.radius, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.stroke();
+          ctx.setLineDash([]);
+          ctx.fillStyle = st.color;
+          ctx.font = 'bold 13px "Microsoft JhengHei", sans-serif';
+          ctx.textAlign = 'center';
+          const icon = st.type === 'BOSS_CITADEL' ? '👑' : st.type === 'DUNGEON' ? '🏰' : st.type === 'TEMPLE' ? '🏛️' : '💎';
+          ctx.fillText(`${icon} ${st.name} (Lv.${st.level})`, 0, -st.radius - 10);
+        }
+        ctx.restore();
       }
-
-      ctx.fillStyle = '#e0f2fe';
-      ctx.font = 'bold 14px "Microsoft JhengHei", sans-serif';
-      ctx.textAlign = 'center';
-      ctx.fillText(
-        `🌀 潛入深淵第 ${p.targetFloor} 層 (${Math.round(p.chargeProgress * 100)}%)`,
-        0,
-        -p.radius - 14
-      );
-      ctx.restore();
     }
 
-    // 1.5 RPG Open-World Waypoints, Treasure Chests & Ancient Shrines
-    for (const wp of this.waypoints) {
-      ctx.save();
-      ctx.translate(wp.x, wp.y);
-      ctx.strokeStyle = wp.unlocked ? '#22d3ee' : '#64748b';
-      ctx.lineWidth = wp.unlocked ? 3 : 2;
-      ctx.beginPath();
-      ctx.arc(0, 0, 42, 0, Math.PI * 2);
-      ctx.stroke();
-      ctx.fillStyle = wp.unlocked ? 'rgba(34, 211, 238, 0.16)' : 'rgba(100, 116, 139, 0.12)';
-      ctx.fill();
-      ctx.fillStyle = wp.unlocked ? '#67e8f9' : '#94a3b8';
-      ctx.font = 'bold 11px "Microsoft JhengHei", sans-serif';
-      ctx.textAlign = 'center';
-      ctx.fillText(wp.unlocked ? `🌀 ${wp.name} (已啟動)` : `🌀 ${wp.name} (靠近解鎖)`, 0, -50);
-      ctx.restore();
-    }
-
-    for (const chest of this.chests) {
-      if (chest.opened) continue;
-      const col = chest.rarity === 'legendary' ? '#facc15' : chest.rarity === 'epic' ? '#c084fc' : '#38bdf8';
-      ctx.save();
-      ctx.translate(chest.x, chest.y);
-      ctx.fillStyle = `${col}33`;
-      ctx.strokeStyle = col;
-      ctx.lineWidth = 2.5;
-      ctx.beginPath();
-      ctx.arc(0, 0, 26 + Math.sin(time * 4) * 3, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.stroke();
-      // Chest box icon
-      ctx.fillStyle = col;
-      ctx.fillRect(-10, -8, 20, 16);
-      ctx.strokeStyle = '#0f172a';
-      ctx.lineWidth = 2;
-      ctx.strokeRect(-10, -8, 20, 16);
-      ctx.fillStyle = '#f8fafc';
-      ctx.font = 'bold 10px "Microsoft JhengHei", sans-serif';
-      ctx.textAlign = 'center';
-      ctx.fillText(chest.rarity === 'legendary' ? '📦 傳說寶箱' : chest.rarity === 'epic' ? '📦 稀有寶箱' : '📦 寶箱', 0, -32);
-      ctx.restore();
-    }
-
-    for (const shrine of this.shrines) {
-      if (shrine.activated) continue;
-      ctx.save();
-      ctx.translate(shrine.x, shrine.y);
-      ctx.strokeStyle = shrine.color;
-      ctx.lineWidth = 3;
-      ctx.beginPath();
-      ctx.moveTo(0, -28);
-      ctx.lineTo(20, 0);
-      ctx.lineTo(0, 28);
-      ctx.lineTo(-20, 0);
-      ctx.closePath();
-      ctx.fillStyle = `${shrine.color}28`;
-      ctx.fill();
-      ctx.stroke();
-      ctx.fillStyle = shrine.color;
-      ctx.font = 'bold 11px "Microsoft JhengHei", sans-serif';
-      ctx.textAlign = 'center';
-      ctx.fillText(`🗿 ${shrine.name}`, 0, -36);
-      ctx.restore();
-    }
-
+    // 3. Custom Navigation Pin & Compass Arrow
     if (this.customPin) {
       ctx.save();
       ctx.translate(this.customPin.x, this.customPin.y);
@@ -4742,30 +4827,24 @@ export class GameEngine {
       ctx.textAlign = 'center';
       ctx.fillText(`📍 ${this.customPin.label}`, 0, -44);
       ctx.restore();
-    }
 
-    // 4. Compass Waypoint Arrow around Snake (Priority: Custom Pin > Descent Portal > Boss Lair)
-    const target = this.customPin || this.abyssPortal || this.bossLairPos;
-    const dx = target.x - this.snakeX;
-    const dy = target.y - this.snakeY;
-    const distToTarget = Math.hypot(dx, dy);
-    if (distToTarget > 240) {
-      const ang = Math.atan2(dy, dx);
-      const arrowDist = 86;
-      const ax = this.snakeX + Math.cos(ang) * arrowDist;
-      const ay = this.snakeY + Math.sin(ang) * arrowDist;
-      ctx.save();
-      ctx.translate(ax, ay);
-      ctx.rotate(ang);
-      ctx.fillStyle = this.customPin ? '#facc15' : this.abyssPortal ? '#22d3ee' : '#ef4444';
-      ctx.beginPath();
-      ctx.moveTo(12, 0);
-      ctx.lineTo(-6, -7);
-      ctx.lineTo(-2, 0);
-      ctx.lineTo(-6, 7);
-      ctx.closePath();
-      ctx.fill();
-      ctx.restore();
+      const dx = this.customPin.x - this.snakeX;
+      const dy = this.customPin.y - this.snakeY;
+      if (Math.hypot(dx, dy) > 200) {
+        const ang = Math.atan2(dy, dx);
+        ctx.save();
+        ctx.translate(this.snakeX + Math.cos(ang) * 86, this.snakeY + Math.sin(ang) * 86);
+        ctx.rotate(ang);
+        ctx.fillStyle = '#facc15';
+        ctx.beginPath();
+        ctx.moveTo(12, 0);
+        ctx.lineTo(-6, -7);
+        ctx.lineTo(-2, 0);
+        ctx.lineTo(-6, 7);
+        ctx.closePath();
+        ctx.fill();
+        ctx.restore();
+      }
     }
 
     ctx.restore();
@@ -5985,11 +6064,27 @@ export class GameEngine {
       }
 
       const pAngle = Math.atan2(p.vy, p.vx);
-      ctx.rotate(pAngle);
 
+      // Silky-smooth velocity motion streak trail (zero per-bullet shadowBlur lag!)
+      const spd = Math.hypot(p.vx, p.vy);
+      if (spd > 60) {
+        const tailLen = Math.min(36, Math.max(12, spd * 0.055));
+        const tx = -Math.cos(pAngle) * tailLen;
+        const ty = -Math.sin(pAngle) * tailLen;
+        const grad = ctx.createLinearGradient(0, 0, tx, ty);
+        grad.addColorStop(0, p.color);
+        grad.addColorStop(1, 'rgba(0,0,0,0)');
+        ctx.strokeStyle = grad;
+        ctx.lineWidth = Math.max(2.5, p.radius * 1.15);
+        ctx.lineCap = 'round';
+        ctx.beginPath();
+        ctx.moveTo(0, 0);
+        ctx.lineTo(tx, ty);
+        ctx.stroke();
+      }
+
+      ctx.rotate(pAngle);
       ctx.fillStyle = p.color;
-      ctx.shadowColor = p.color;
-      ctx.shadowBlur = 10;
 
       switch (p.shape) {
         case 'shard': {

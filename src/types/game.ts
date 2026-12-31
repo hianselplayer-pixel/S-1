@@ -188,6 +188,8 @@ export interface Enemy {
   packId?: string;
   isFieldBoss?: boolean;
   displayName?: string;
+  kbVx?: number;
+  kbVy?: number;
   slowTimer: number;
   burnTimer: number;
   burnDps: number;
@@ -242,6 +244,8 @@ export interface Projectile {
   id: string;
   x: number;
   y: number;
+  prevX?: number;
+  prevY?: number;
   vx: number;
   vy: number;
   radius: number;
@@ -314,6 +318,8 @@ export interface Drone {
 export interface Particle {
   x: number;
   y: number;
+  prevX?: number;
+  prevY?: number;
   vx: number;
   vy: number;
   life: number;
@@ -326,6 +332,8 @@ export interface Particle {
 export interface DamageNumber {
   x: number;
   y: number;
+  prevX?: number;
+  prevY?: number;
   vx: number;
   vy: number;
   text: string;

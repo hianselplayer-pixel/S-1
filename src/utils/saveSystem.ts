@@ -19,6 +19,7 @@ export interface CareerStats {
 export interface RunSnapshot {
   stageNumber: number;
   abyssFloor?: number;
+  worldSeed?: number;
   snakeX?: number;
   snakeY?: number;
   maxDepthMeters?: number;

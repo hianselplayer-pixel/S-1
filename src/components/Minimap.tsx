@@ -6,7 +6,7 @@
 import React, { useEffect, useRef } from 'react';
 import { Radio, AlertTriangle } from 'lucide-react';
 import { GameEngine } from '../game/GameEngine';
-import { ABYSS_ZONES, WORLD_RADIUS } from '../game/constants';
+import { CHUNK_SIZE } from '../game/InfiniteWorld';
 
 interface MinimapProps {
   engine: GameEngine | null;
@@ -17,7 +17,6 @@ export const Minimap: React.FC<MinimapProps> = ({ engine }) => {
 
   useEffect(() => {
     let animId: number;
-    let sweepAngle = 0;
 
     const renderMinimap = () => {
       const canvas = canvasRef.current;
@@ -31,177 +30,99 @@ export const Minimap: React.FC<MinimapProps> = ({ engine }) => {
 
       const size = canvas.width;
       const center = size / 2;
-      const radarRadius = center - 8;
-      const scale = radarRadius / WORLD_RADIUS;
+      const radarRadius = center - 6;
+      const viewRange = 1800; // 1800px radius around player
+      const scale = radarRadius / viewRange;
 
-      // Clear
       ctx.clearRect(0, 0, size, size);
 
-      // Radar Background (Circular dark sci-fi glass)
       ctx.save();
       ctx.beginPath();
       ctx.arc(center, center, radarRadius, 0, Math.PI * 2);
-      ctx.fillStyle = 'rgba(6, 13, 26, 0.88)';
+      ctx.fillStyle = 'rgba(4, 9, 20, 0.92)';
       ctx.fill();
-      ctx.strokeStyle = 'rgba(6, 182, 212, 0.4)';
+      ctx.strokeStyle = 'rgba(6, 182, 212, 0.45)';
       ctx.lineWidth = 1.5;
       ctx.stroke();
       ctx.clip();
 
-      // 5 Abyss Depth Zone Concentric Rings
-      ABYSS_ZONES.forEach((z) => {
-        const r = (z.maxDist / WORLD_RADIUS) * radarRadius;
-        ctx.beginPath();
-        ctx.arc(center, center, r, 0, Math.PI * 2);
-        ctx.strokeStyle = `${z.color}44`;
-        ctx.lineWidth = 1;
-        ctx.stroke();
-      });
+      const px = engine.snakeX;
+      const py = engine.snakeY;
+      const toRX = (wx: number) => center + (wx - px) * scale;
+      const toRY = (wy: number) => center + (wy - py) * scale;
 
-      // Crosshairs
-      ctx.beginPath();
-      ctx.moveTo(center - radarRadius, center);
-      ctx.lineTo(center + radarRadius, center);
-      ctx.moveTo(center, center - radarRadius);
-      ctx.lineTo(center, center + radarRadius);
-      ctx.strokeStyle = 'rgba(6, 182, 212, 0.15)';
-      ctx.lineWidth = 1;
-      ctx.stroke();
+      // 1. Render surrounding Biome Chunks & Terrain Features (Player-Centered!)
+      const pcx = engine.currentChunkX;
+      const pcy = engine.currentChunkY;
+      const chPx = CHUNK_SIZE * scale;
+      for (let dy = -2; dy <= 2; dy++) {
+        for (let dx = -2; dx <= 2; dx++) {
+          const ch = engine.chunks.get(`${pcx + dx},${pcy + dy}`);
+          if (!ch) continue;
+          const sx = toRX(ch.cx * CHUNK_SIZE);
+          const sy = toRY(ch.cy * CHUNK_SIZE);
+          ctx.fillStyle = `${ch.biome.color}22`;
+          ctx.fillRect(sx, sy, chPx + 0.5, chPx + 0.5);
 
-      // Rotating Radar Sweep
-      sweepAngle = (sweepAngle + 0.04) % (Math.PI * 2);
-      const sweepGrad = ctx.createConicGradient(sweepAngle, center, center);
-      sweepGrad.addColorStop(0, 'rgba(6, 182, 212, 0.28)');
-      sweepGrad.addColorStop(0.12, 'rgba(6, 182, 212, 0.0)');
-      sweepGrad.addColorStop(1, 'rgba(6, 182, 212, 0.0)');
-      ctx.fillStyle = sweepGrad;
-      ctx.beginPath();
-      ctx.arc(center, center, radarRadius, 0, Math.PI * 2);
-      ctx.fill();
+          // Terrain landforms (lakes, lava, ice, rocks)
+          for (const tf of ch.terrain) {
+            const tx = toRX(tf.x);
+            const ty = toRY(tf.y);
+            ctx.fillStyle = tf.solid ? tf.edgeColor : tf.color;
+            ctx.beginPath();
+            ctx.arc(tx, ty, Math.max(1.8, tf.radius * scale), 0, Math.PI * 2);
+            ctx.fill();
+          }
 
-      const ox = engine.originX;
-      const oy = engine.originY;
+          // Chests
+          if (ch.chest && !ch.chest.opened) {
+            ctx.fillStyle = ch.chest.rarity === 'legendary' ? '#facc15' : '#38bdf8';
+            ctx.fillRect(toRX(ch.chest.x) - 2, toRY(ch.chest.y) - 2, 4, 4);
+          }
 
-      const toRadarX = (wx: number) => center + (wx - ox) * scale;
-      const toRadarY = (wy: number) => center + (wy - oy) * scale;
-
-      // 0. Elite Camps (Amber / Zone-colored markers)
-      for (const camp of engine.abyssCamps) {
-        if (camp.cleared) continue;
-        const cx = toRadarX(camp.x);
-        const cy = toRadarY(camp.y);
-        ctx.fillStyle = camp.color;
-        ctx.beginPath();
-        ctx.arc(cx, cy, 2.8, 0, Math.PI * 2);
-        ctx.fill();
-      }
-
-      // 0.5 Boss Lair or Descent Portal Marker
-      const lairOrPortal = engine.abyssPortal || engine.bossLairPos;
-      if (lairOrPortal) {
-        const lx = toRadarX(lairOrPortal.x);
-        const ly = toRadarY(lairOrPortal.y);
-        const pulse = 3.5 + Math.sin(Date.now() / 160) * 1.4;
-        ctx.beginPath();
-        ctx.arc(lx, ly, pulse, 0, Math.PI * 2);
-        ctx.fillStyle = engine.abyssPortal ? '#22d3ee' : '#ef4444';
-        ctx.fill();
-        ctx.strokeStyle = '#ffffff';
-        ctx.lineWidth = 1;
-        ctx.stroke();
-      }
-
-      // 1. Items / Energy Cores (tiny golden blips)
-      if (engine.items && engine.items.length > 0) {
-        ctx.fillStyle = 'rgba(250, 204, 21, 0.7)';
-        for (const it of engine.items) {
-          const ix = toRadarX(it.x);
-          const iy = toRadarY(it.y);
-          ctx.fillRect(ix - 1, iy - 1, 2, 2);
+          // Structures
+          const st = ch.structure;
+          if (st && (!st.cleared || st.type === 'OUTPOST')) {
+            const ux = toRX(st.x);
+            const uy = toRY(st.y);
+            ctx.beginPath();
+            ctx.arc(ux, uy, st.type === 'BOSS_CITADEL' ? 4.5 : 3.2, 0, Math.PI * 2);
+            ctx.fillStyle = st.type === 'OUTPOST' ? '#34d399' : st.color;
+            ctx.fill();
+          }
         }
       }
 
-      // 2. Normal Enemies (red blips)
-      ctx.fillStyle = 'rgba(239, 68, 68, 0.75)';
+      // 2. Nearby Enemies
       for (const e of engine.enemies) {
-        if (e.isBoss) continue;
-        const ex = toRadarX(e.x);
-        const ey = toRadarY(e.y);
-        ctx.fillRect(ex - 1.2, ey - 1.2, 2.4, 2.4);
+        const ex = toRX(e.x);
+        const ey = toRY(e.y);
+        if (e.isBoss) {
+          ctx.beginPath();
+          ctx.arc(ex, ey, 4.5, 0, Math.PI * 2);
+          ctx.fillStyle = '#ef4444';
+          ctx.fill();
+        } else {
+          ctx.fillStyle = e.isElite ? '#f59e0b' : 'rgba(248, 113, 113, 0.8)';
+          ctx.fillRect(ex - 1.2, ey - 1.2, 2.4, 2.4);
+        }
       }
 
-      // 3. Bosses (pulsing big red/yellow blips)
-      for (const b of engine.enemies) {
-        if (!b.isBoss) continue;
-        const bx = toRadarX(b.x);
-        const by = toRadarY(b.y);
-        const pulse = 4 + Math.sin(Date.now() / 150) * 1.5;
-
-        // Outer danger aura
-        ctx.beginPath();
-        ctx.arc(bx, by, pulse + 3, 0, Math.PI * 2);
-        ctx.fillStyle = 'rgba(239, 68, 68, 0.35)';
-        ctx.fill();
-
-        // Inner solid
-        ctx.beginPath();
-        ctx.arc(bx, by, pulse, 0, Math.PI * 2);
-        ctx.fillStyle = '#f87171';
-        ctx.fill();
-        ctx.strokeStyle = '#fee2e2';
-        ctx.lineWidth = 1;
-        ctx.stroke();
-      }
-
-      // 4. Snake Body
-      ctx.strokeStyle = 'rgba(52, 211, 153, 0.7)';
-      ctx.lineWidth = 2;
-      ctx.beginPath();
-      const hx = toRadarX(engine.snakeX);
-      const hy = toRadarY(engine.snakeY);
-      ctx.moveTo(hx, hy);
-      for (const seg of engine.segments) {
-        ctx.lineTo(toRadarX(seg.x), toRadarY(seg.y));
-      }
-      ctx.stroke();
-
-      // Snake Head (Bright Emerald Triangle / Point)
+      // 3. Player Arrow at Center
       ctx.save();
-      ctx.translate(hx, hy);
+      ctx.translate(center, center);
       ctx.rotate(engine.snakeAngle);
+      ctx.fillStyle = '#34d399';
       ctx.beginPath();
-      ctx.moveTo(4, 0);
-      ctx.lineTo(-3, -3);
+      ctx.moveTo(5, 0);
+      ctx.lineTo(-3.5, -3.5);
       ctx.lineTo(-1.5, 0);
-      ctx.lineTo(-3, 3);
+      ctx.lineTo(-3.5, 3.5);
       ctx.closePath();
-      ctx.fillStyle = '#34d399';
       ctx.fill();
       ctx.restore();
 
-      // 5. Sanctuary Outpost (Origin Green Repair Pad)
-      ctx.beginPath();
-      ctx.arc(center, center, 3.2, 0, Math.PI * 2);
-      ctx.fillStyle = '#34d399';
-      ctx.fill();
-
       ctx.restore();
-
-      // Outer bezel tick marks
-      ctx.strokeStyle = 'rgba(6, 182, 212, 0.6)';
-      ctx.lineWidth = 1.5;
-      for (let i = 0; i < 12; i++) {
-        const rad = (i * Math.PI) / 6;
-        const x1 = center + Math.cos(rad) * (radarRadius - 1);
-        const y1 = center + Math.sin(rad) * (radarRadius - 1);
-        const x2 = center + Math.cos(rad) * (radarRadius + 3);
-        const y2 = center + Math.sin(rad) * (radarRadius + 3);
-        ctx.beginPath();
-        ctx.moveTo(x1, y1);
-        ctx.lineTo(x2, y2);
-        ctx.stroke();
-      }
-
       animId = requestAnimationFrame(renderMinimap);
     };
 
@@ -212,22 +133,17 @@ export const Minimap: React.FC<MinimapProps> = ({ engine }) => {
   if (!engine) return null;
 
   const hasBoss = engine.enemies.some((e) => e.isBoss);
-  const clearedCamps = engine.abyssCamps.filter((c) => c.cleared).length;
-  const totalCamps = engine.abyssCamps.length;
-  const depthMeters = engine.currentDepthMeters;
 
   return (
     <div className="bg-slate-950/85 backdrop-blur-md p-2 rounded-xl border border-cyan-500/40 shadow-lg flex flex-col items-center gap-1.5 w-48 sm:w-56 pointer-events-auto">
-      {/* Header */}
-      <div className="w-full flex items-center justify-between text-[10px] font-mono text-cyan-400 px-1">
-        <span className="flex items-center gap-1 font-bold">
+      <div className="w-full flex items-center justify-between text-[10px] font-mono px-1">
+        <span className="flex items-center gap-1 font-bold" style={{ color: engine.currentBiome.color }}>
           <Radio className="w-3 h-3 animate-pulse" />
-          深淵開放世界雷達
+          {engine.currentBiome.name}
         </span>
-        <span className="text-slate-400">F{engine.abyssFloor} · 4.6km</span>
+        <span className="text-slate-400">#{engine.worldSeed}</span>
       </div>
 
-      {/* Radar Canvas */}
       <div className="relative flex items-center justify-center">
         <canvas
           ref={canvasRef}
@@ -238,20 +154,19 @@ export const Minimap: React.FC<MinimapProps> = ({ engine }) => {
         {hasBoss && (
           <div className="absolute top-1 right-1 flex items-center gap-0.5 bg-red-950/90 text-red-300 border border-red-500/80 px-1 py-0.5 rounded text-[9px] font-mono font-bold animate-pulse">
             <AlertTriangle className="w-2.5 h-2.5" />
-            層主
+            BOSS
           </div>
         )}
       </div>
 
-      {/* Telemetry info */}
       <div className="w-full grid grid-cols-2 gap-1 text-[10px] font-mono text-slate-300 pt-0.5 border-t border-slate-800/80">
         <div className="flex items-center justify-between px-1 bg-slate-900/60 rounded py-0.5">
-          <span className="text-slate-400">據點</span>
-          <span className="text-amber-400 font-bold">{clearedCamps}/{totalCamps}</span>
+          <span className="text-slate-400">X/Y</span>
+          <span className="text-cyan-300 font-bold">{Math.round(engine.snakeX / 10)},{Math.round(engine.snakeY / 10)}</span>
         </div>
         <div className="flex items-center justify-between px-1 bg-slate-900/60 rounded py-0.5">
-          <span className="text-slate-400">深度</span>
-          <span className="text-cyan-400 font-bold">{depthMeters}m</span>
+          <span className="text-slate-400">距離</span>
+          <span className="text-amber-300 font-bold">{engine.currentDepthMeters}m</span>
         </div>
       </div>
     </div>
