@@ -51,7 +51,7 @@ export const Minimap: React.FC<MinimapProps> = ({ engine }) => {
       const toRX = (wx: number) => center + (wx - px) * scale;
       const toRY = (wy: number) => center + (wy - py) * scale;
 
-      // 1. Render surrounding Biome Chunks & Terrain Features (Player-Centered!)
+      // 1. Render surrounding Organic Curved Biome Patches & Terrain Features (Player-Centered!)
       const pcx = engine.currentChunkX;
       const pcy = engine.currentChunkY;
       const chPx = CHUNK_SIZE * scale;
@@ -59,12 +59,25 @@ export const Minimap: React.FC<MinimapProps> = ({ engine }) => {
         for (let dx = -2; dx <= 2; dx++) {
           const ch = engine.chunks.get(`${pcx + dx},${pcy + dy}`);
           if (!ch) continue;
-          const sx = toRX(ch.cx * CHUNK_SIZE);
-          const sy = toRY(ch.cy * CHUNK_SIZE);
-          ctx.fillStyle = `${ch.biome.color}22`;
-          ctx.fillRect(sx, sy, chPx + 0.5, chPx + 0.5);
+          const mx = toRX(ch.cx * CHUNK_SIZE + CHUNK_SIZE / 2);
+          const my = toRY(ch.cy * CHUNK_SIZE + CHUNK_SIZE / 2);
+          const br = chPx * 0.82;
+          const grad = ctx.createRadialGradient(mx, my, br * 0.1, mx, my, br);
+          grad.addColorStop(0, `${ch.biome.color}36`);
+          grad.addColorStop(0.7, `${ch.biome.color}1e`);
+          grad.addColorStop(1, 'rgba(0,0,0,0)');
+          ctx.fillStyle = grad;
+          ctx.beginPath();
+          ctx.arc(mx, my, br, 0, Math.PI * 2);
+          ctx.fill();
+        }
+      }
+      for (let dy = -2; dy <= 2; dy++) {
+        for (let dx = -2; dx <= 2; dx++) {
+          const ch = engine.chunks.get(`${pcx + dx},${pcy + dy}`);
+          if (!ch) continue;
 
-          // Terrain landforms (lakes, lava, ice, rocks)
+          // Terrain landforms (lakes, lava, ice, rocks, trees)
           for (const tf of ch.terrain) {
             const tx = toRX(tf.x);
             const ty = toRY(tf.y);

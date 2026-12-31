@@ -4604,35 +4604,82 @@ export class GameEngine {
   }
 
   private drawArena(ctx: CanvasRenderingContext2D, _isBossWave: boolean = false) {
-    // Minecraft-style Infinite Procedural Biome Floor & 2.5D Terrain Landforms!
+    // Organic Curved Biome Patches (NO straight square chunk borders!) + Rich 2.5D Terrain Obstacles!
     const pcx = this.currentChunkX;
     const pcy = this.currentChunkY;
+    const time = performance.now() / 1000;
     ctx.save();
+
+    // Pass 1: Soft Curved Radial Biome Continents (overlapping organic circles instead of square rects!)
     for (let dy = -2; dy <= 2; dy++) {
       for (let dx = -2; dx <= 2; dx++) {
         const ch = this.chunks.get(`${pcx + dx},${pcy + dy}`);
         if (!ch) continue;
-        const x0 = ch.cx * CHUNK_SIZE;
-        const y0 = ch.cy * CHUNK_SIZE;
+        const cxMid = ch.cx * CHUNK_SIZE + CHUNK_SIZE / 2;
+        const cyMid = ch.cy * CHUNK_SIZE + CHUNK_SIZE / 2;
+        const blobR = CHUNK_SIZE * 0.86;
+        const grad = ctx.createRadialGradient(cxMid, cyMid, blobR * 0.15, cxMid, cyMid, blobR);
+        grad.addColorStop(0, ch.biome.bgTint);
+        grad.addColorStop(0.68, ch.biome.bgTint);
+        grad.addColorStop(1, 'rgba(0, 0, 0, 0)');
+        ctx.fillStyle = grad;
+        ctx.beginPath();
+        ctx.arc(cxMid, cyMid, blobR, 0, Math.PI * 2);
+        ctx.fill();
 
-        // 1. Biome Base Floor & Subtle Grid
-        ctx.fillStyle = ch.biome.bgTint;
-        ctx.fillRect(x0, y0, CHUNK_SIZE, CHUNK_SIZE);
-        ctx.strokeStyle = ch.biome.gridColor;
-        ctx.lineWidth = 1.5;
-        ctx.strokeRect(x0, y0, CHUNK_SIZE, CHUNK_SIZE);
+        // Subtle curved organic biome contour ring where biome differs from neighbor
+        const rightDiff = this.chunks.get(`${ch.cx + 1},${ch.cy}`)?.biome.id !== ch.biome.id;
+        const downDiff = this.chunks.get(`${ch.cx},${ch.cy + 1}`)?.biome.id !== ch.biome.id;
+        if (rightDiff || downDiff) {
+          ctx.strokeStyle = ch.biome.gridColor;
+          ctx.lineWidth = 2;
+          ctx.setLineDash([14, 18]);
+          ctx.beginPath();
+          ctx.arc(cxMid, cyMid, CHUNK_SIZE * 0.56, 0, Math.PI * 2);
+          ctx.stroke();
+          ctx.setLineDash([]);
+        }
+      }
+    }
 
-        // 2. Procedural 2.5D Terrain Features (Lakes, Ice Sheets, Lava Pools, Acid Marshes, Rocks, Crystals)
+    // Pass 2: Distinct 2.5D Terrain Landforms & Obstacles per Biome
+    for (let dy = -2; dy <= 2; dy++) {
+      for (let dx = -2; dx <= 2; dx++) {
+        const ch = this.chunks.get(`${pcx + dx},${pcy + dy}`);
+        if (!ch) continue;
+
         for (const tf of ch.terrain) {
           ctx.save();
           ctx.translate(tf.x, tf.y);
           ctx.rotate(tf.rotation);
 
-          const tracePoly = (rad: number) => {
+          const traceOrganicBlob = (rad: number) => {
+            ctx.beginPath();
+            const pts: { x: number; y: number }[] = [];
+            for (let s = 0; s < tf.sides; s++) {
+              const a = (s / tf.sides) * Math.PI * 2;
+              const wobble = 0.85 + ((s * 37) % 10) * 0.03;
+              pts.push({ x: Math.cos(a) * rad * wobble, y: Math.sin(a) * rad * wobble });
+            }
+            for (let s = 0; s < pts.length; s++) {
+              const p0 = pts[s];
+              const p1 = pts[(s + 1) % pts.length];
+              const mx = (p0.x + p1.x) / 2;
+              const my = (p0.y + p1.y) / 2;
+              if (s === 0) ctx.moveTo(mx, my);
+              else ctx.quadraticCurveTo(p0.x, p0.y, mx, my);
+            }
+            const pFirst = pts[0];
+            const pSecond = pts[1];
+            ctx.quadraticCurveTo(pFirst.x, pFirst.y, (pFirst.x + pSecond.x) / 2, (pFirst.y + pSecond.y) / 2);
+            ctx.closePath();
+          };
+
+          const traceSharpPoly = (rad: number) => {
             ctx.beginPath();
             for (let s = 0; s < tf.sides; s++) {
               const a = (s / tf.sides) * Math.PI * 2;
-              const wobble = 0.88 + ((s * 37) % 10) * 0.024;
+              const wobble = tf.kind === 'spike' ? (s % 2 === 0 ? 1.15 : 0.62) : 0.88 + ((s * 37) % 10) * 0.025;
               const vx = Math.cos(a) * rad * wobble;
               const vy = Math.sin(a) * rad * wobble;
               if (s === 0) ctx.moveTo(vx, vy);
@@ -4642,35 +4689,85 @@ export class GameEngine {
           };
 
           if (tf.solid) {
+            // 2.5D Elevation Shadow
             ctx.save();
             ctx.translate(0, 14);
-            ctx.fillStyle = 'rgba(0, 0, 0, 0.45)';
-            tracePoly(tf.radius * 1.04);
+            ctx.fillStyle = 'rgba(0, 0, 0, 0.48)';
+            if (tf.kind === 'tree' || tf.kind === 'mushroom') traceOrganicBlob(tf.radius * 1.04);
+            else traceSharpPoly(tf.radius * 1.05);
             ctx.fill();
             ctx.restore();
 
-            ctx.fillStyle = tf.color;
-            ctx.strokeStyle = tf.edgeColor;
-            ctx.lineWidth = 2.5;
-            tracePoly(tf.radius);
-            ctx.fill();
-            ctx.stroke();
-
-            ctx.fillStyle = `${tf.edgeColor}28`;
-            tracePoly(tf.radius * 0.58);
-            ctx.fill();
+            if (tf.kind === 'tree') {
+              // Astral Plains Bioluminescent Tree Canopy
+              ctx.fillStyle = tf.color;
+              ctx.strokeStyle = tf.edgeColor;
+              ctx.lineWidth = 2.5;
+              traceOrganicBlob(tf.radius);
+              ctx.fill();
+              ctx.stroke();
+              ctx.fillStyle = 'rgba(52, 211, 153, 0.25)';
+              traceOrganicBlob(tf.radius * 0.62);
+              ctx.fill();
+              ctx.fillStyle = '#a7f3d0';
+              ctx.beginPath();
+              ctx.arc(0, 0, tf.radius * 0.18, 0, Math.PI * 2);
+              ctx.fill();
+            } else if (tf.kind === 'mushroom') {
+              // Venom Marsh Glowing Spore Cap
+              ctx.fillStyle = tf.color;
+              ctx.strokeStyle = tf.edgeColor;
+              ctx.lineWidth = 2.5;
+              traceOrganicBlob(tf.radius);
+              ctx.fill();
+              ctx.stroke();
+              ctx.fillStyle = 'rgba(190, 242, 100, 0.5)';
+              for (let b = 0; b < 4; b++) {
+                const ba = (b / 4) * Math.PI * 2 + 0.4;
+                ctx.beginPath();
+                ctx.arc(Math.cos(ba) * tf.radius * 0.42, Math.sin(ba) * tf.radius * 0.42, tf.radius * 0.14, 0, Math.PI * 2);
+                ctx.fill();
+              }
+            } else {
+              // Sharp Rock / Ice Spike / Obsidian / Void Crystal
+              ctx.fillStyle = tf.color;
+              ctx.strokeStyle = tf.edgeColor;
+              ctx.lineWidth = 2.6;
+              traceSharpPoly(tf.radius);
+              ctx.fill();
+              ctx.stroke();
+              ctx.fillStyle = `${tf.edgeColor}35`;
+              traceSharpPoly(tf.radius * 0.55);
+              ctx.fill();
+            }
           } else {
+            // Smooth Curved Organic Ground Feature (Water / Ice / Lava / Marsh)
             ctx.fillStyle = tf.color;
-            ctx.strokeStyle = `${tf.edgeColor}88`;
-            ctx.lineWidth = 2;
-            tracePoly(tf.radius);
+            ctx.strokeStyle = `${tf.edgeColor}99`;
+            ctx.lineWidth = 2.2;
+            traceOrganicBlob(tf.radius);
             ctx.fill();
             ctx.stroke();
 
-            ctx.strokeStyle = `${tf.edgeColor}44`;
-            ctx.lineWidth = 1.2;
-            tracePoly(tf.radius * 0.65);
-            ctx.stroke();
+            // Inner glowing core / ripple
+            if (tf.kind === 'lava') {
+              ctx.fillStyle = 'rgba(253, 224, 71, 0.22)';
+              traceOrganicBlob(tf.radius * (0.52 + Math.sin(time * 3 + tf.x) * 0.05));
+              ctx.fill();
+            } else if (tf.kind === 'marsh') {
+              // Bubbling acid spores
+              ctx.strokeStyle = 'rgba(190, 242, 100, 0.55)';
+              ctx.lineWidth = 1.5;
+              const br = ((time * 18 + tf.x) % 24) + 6;
+              ctx.beginPath();
+              ctx.arc(tf.radius * 0.2, -tf.radius * 0.15, br * 0.45, 0, Math.PI * 2);
+              ctx.stroke();
+            } else {
+              ctx.strokeStyle = `${tf.edgeColor}44`;
+              ctx.lineWidth = 1.2;
+              traceOrganicBlob(tf.radius * 0.65);
+              ctx.stroke();
+            }
           }
           ctx.restore();
         }

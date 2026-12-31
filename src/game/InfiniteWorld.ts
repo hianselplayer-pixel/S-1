@@ -33,10 +33,10 @@ export const BIOMES: Record<BiomeId, BiomeDef> = {
   astral_plains: {
     id: 'astral_plains',
     name: '星光草原',
-    subtitle: '開闊星原 · 補給哨站與初期野怪',
-    color: '#38bdf8',
-    bgTint: 'rgba(14, 165, 233, 0.08)',
-    gridColor: 'rgba(56, 189, 248, 0.14)',
+    subtitle: '開闊星原 · 星樹與晶柱掩體',
+    color: '#34d399',
+    bgTint: 'rgba(16, 185, 129, 0.16)',
+    gridColor: 'rgba(52, 211, 153, 0.22)',
     difficultyMult: 1.0,
     enemyPool: ['geo_triangle', 'geo_hexagon', 'geo_square'],
     mobNames: ['星原三角獸', '星光蜂群', '巡邏方甲'],
@@ -46,10 +46,10 @@ export const BIOMES: Record<BiomeId, BiomeDef> = {
   frost_wastes: {
     id: 'frost_wastes',
     name: '霜凍晶原',
-    subtitle: '極寒冰稜 · 高速幽影與旋刃群',
-    color: '#7dd3fc',
-    bgTint: 'rgba(125, 211, 252, 0.10)',
-    gridColor: 'rgba(186, 230, 253, 0.16)',
+    subtitle: '極寒冰稜 · 冰湖加速與冰岩陣',
+    color: '#38bdf8',
+    bgTint: 'rgba(56, 189, 248, 0.18)',
+    gridColor: 'rgba(186, 230, 253, 0.26)',
     difficultyMult: 1.25,
     enemyPool: ['geo_diamond', 'geo_vortex_triangle', 'geo_prism_dart'],
     mobNames: ['霜影刺客', '寒冰三稜刃', '極光疾刺'],
@@ -59,10 +59,10 @@ export const BIOMES: Record<BiomeId, BiomeDef> = {
   venom_marsh: {
     id: 'venom_marsh',
     name: '劇毒沼域',
-    subtitle: '腐蝕酸霧 · 共振螺旋與遠古神殿',
-    color: '#4ade80',
-    bgTint: 'rgba(34, 197, 94, 0.09)',
-    gridColor: 'rgba(74, 222, 128, 0.15)',
+    subtitle: '腐蝕酸霧 · 冒泡毒沼與孢子巨柱',
+    color: '#a3e635',
+    bgTint: 'rgba(132, 204, 22, 0.16)',
+    gridColor: 'rgba(163, 230, 53, 0.22)',
     difficultyMult: 1.32,
     enemyPool: ['geo_helix_spiral', 'geo_pentagon', 'geo_hexagon'],
     mobNames: ['劇毒雙旋體', '酸霧散射晶', '沼澤晶蜂'],
@@ -72,10 +72,10 @@ export const BIOMES: Record<BiomeId, BiomeDef> = {
   magma_rift: {
     id: 'magma_rift',
     name: '熔岩裂谷',
-    subtitle: '高溫熔核 · 自爆星核與重裝要塞',
+    subtitle: '高溫熔核 · 灼燒熔岩湖與黑曜石岩牆',
     color: '#f97316',
-    bgTint: 'rgba(249, 115, 22, 0.10)',
-    gridColor: 'rgba(251, 146, 60, 0.16)',
+    bgTint: 'rgba(249, 115, 22, 0.20)',
+    gridColor: 'rgba(251, 146, 60, 0.26)',
     difficultyMult: 1.48,
     enemyPool: ['geo_star', 'geo_square', 'geo_octagon'],
     mobNames: ['熔核自爆星', '赤鐵重方', '熔岩八角暴君'],
@@ -85,10 +85,10 @@ export const BIOMES: Record<BiomeId, BiomeDef> = {
   void_badlands: {
     id: 'void_badlands',
     name: '虛空廢土',
-    subtitle: '高能虛空 · 脈衝光環與禁衛方碑',
+    subtitle: '高能虛空 · 懸浮紫晶碑與反重力流',
     color: '#c084fc',
-    bgTint: 'rgba(168, 85, 247, 0.11)',
-    gridColor: 'rgba(192, 132, 252, 0.17)',
+    bgTint: 'rgba(168, 85, 247, 0.20)',
+    gridColor: 'rgba(216, 180, 254, 0.26)',
     difficultyMult: 1.68,
     enemyPool: ['geo_pulsar_ring', 'geo_cube_sentinel', 'geo_prism_dart'],
     mobNames: ['虛空脈衝環', '禁衛黑方碑', '裂隙晶刺'],
@@ -98,10 +98,10 @@ export const BIOMES: Record<BiomeId, BiomeDef> = {
   crimson_abyss: {
     id: 'crimson_abyss',
     name: '終焉猩紅深淵',
-    subtitle: '極危禁忌域 · 深淵魔王城與傳說秘寶',
+    subtitle: '極危禁忌域 · 猩紅熔池與深淵尖碑',
     color: '#ef4444',
-    bgTint: 'rgba(239, 68, 68, 0.12)',
-    gridColor: 'rgba(248, 113, 113, 0.18)',
+    bgTint: 'rgba(239, 68, 68, 0.22)',
+    gridColor: 'rgba(248, 113, 113, 0.28)',
     difficultyMult: 1.95,
     enemyPool: ['geo_octagon', 'geo_cube_sentinel', 'geo_pulsar_ring', 'geo_star'],
     mobNames: ['深淵毀滅者', '猩紅聖方衛', '終焉星環', '滅世自爆核'],
@@ -134,7 +134,7 @@ export interface ChunkStructure {
   shrineDesc?: string;
 }
 
-export type TerrainFeatureKind = 'rock' | 'lava' | 'ice' | 'water' | 'marsh' | 'crystal';
+export type TerrainFeatureKind = 'rock' | 'lava' | 'ice' | 'water' | 'marsh' | 'crystal' | 'tree' | 'mushroom' | 'spike';
 
 export interface TerrainFeature {
   id: string;
@@ -366,64 +366,81 @@ export function generateChunk(seed: number, cx: number, cy: number, floorOffset:
     };
   }
 
-  // Generate 5~7 deterministic procedural Terrain Landforms per chunk (lakes, lava pools, ice sheets, rock ridges, crystals)
+  // Generate 13~15 dense, strongly distinct Terrain Obstacles & Landforms per chunk!
   const terrain: TerrainFeature[] = [];
-  const featureCount = cx === 0 && cy === 0 ? 3 : 6;
+  const featureCount = cx === 0 && cy === 0 ? 7 : 14;
   for (let i = 0; i < featureCount; i++) {
     const fxHash = hash2D(seed + 4100 + i * 37, cx, cy);
     const fyHash = hash2D(seed + 8200 + i * 53, cx, cy);
     const frHash = hash2D(seed + 9900 + i * 71, cx, cy);
-    const fx = cx * CHUNK_SIZE + 140 + fxHash * (CHUNK_SIZE - 280);
-    const fy = cy * CHUNK_SIZE + 140 + fyHash * (CHUNK_SIZE - 280);
+    const fx = cx * CHUNK_SIZE + 90 + fxHash * (CHUNK_SIZE - 180);
+    const fy = cy * CHUNK_SIZE + 90 + fyHash * (CHUNK_SIZE - 180);
 
     // Keep spawn (0,0) and structure center clear of solid obstacles
-    if (Math.hypot(fx, fy) < 260) continue;
-    if (structure && Math.hypot(fx - structure.x, fy - structure.y) < structure.radius + 95) continue;
+    if (Math.hypot(fx, fy) < 240) continue;
+    if (structure && Math.hypot(fx - structure.x, fy - structure.y) < structure.radius + 75) continue;
 
     let kind: TerrainFeatureKind = 'rock';
     let solid = true;
     let color = '#1e293b';
     let edgeColor = '#475569';
-    let radius = 48 + frHash * 42;
+    let radius = 44 + frHash * 38;
     let sides = 6 + (i % 3);
 
     if (biome.id === 'astral_plains') {
-      if (i % 2 === 0) {
-        kind = 'water'; solid = false; color = 'rgba(14, 165, 233, 0.22)'; edgeColor = '#38bdf8'; radius = 85 + frHash * 65; sides = 9;
+      if (i % 3 === 0) {
+        kind = 'water'; solid = false; color = 'rgba(14, 165, 233, 0.30)'; edgeColor = '#38bdf8'; radius = 90 + frHash * 70; sides = 10;
+      } else if (i % 3 === 1) {
+        kind = 'tree'; solid = true; color = '#064e3b'; edgeColor = '#34d399'; radius = 34 + frHash * 22; sides = 7;
       } else {
-        kind = 'crystal'; solid = true; color = '#0f2942'; edgeColor = '#22d3ee'; radius = 38 + frHash * 26; sides = 6;
+        kind = 'crystal'; solid = true; color = '#0f2942'; edgeColor = '#22d3ee'; radius = 36 + frHash * 24; sides = 6;
       }
     } else if (biome.id === 'frost_wastes') {
-      if (i % 2 === 0) {
-        kind = 'ice'; solid = false; color = 'rgba(186, 230, 253, 0.24)'; edgeColor = '#7dd3fc'; radius = 95 + frHash * 70; sides = 7;
+      if (i % 3 === 0) {
+        kind = 'ice'; solid = false; color = 'rgba(186, 230, 253, 0.32)'; edgeColor = '#7dd3fc'; radius = 105 + frHash * 75; sides = 8;
+      } else if (i % 3 === 1) {
+        kind = 'spike'; solid = true; color = '#0c4a6e'; edgeColor = '#e0f2fe'; radius = 38 + frHash * 28; sides = 4;
       } else {
-        kind = 'rock'; solid = true; color = '#172a45'; edgeColor = '#bae6fd'; radius = 44 + frHash * 32; sides = 5;
+        kind = 'rock'; solid = true; color = '#1e3a5f'; edgeColor = '#7dd3fc'; radius = 46 + frHash * 30; sides = 5;
       }
     } else if (biome.id === 'magma_rift') {
-      if (i % 2 === 0) {
-        kind = 'lava'; solid = false; color = 'rgba(249, 115, 22, 0.28)'; edgeColor = '#fb923c'; radius = 80 + frHash * 65; sides = 8;
+      if (i % 3 === 0) {
+        kind = 'lava'; solid = false; color = 'rgba(249, 115, 22, 0.38)'; edgeColor = '#fde047'; radius = 92 + frHash * 70; sides = 8;
+      } else if (i % 3 === 1) {
+        kind = 'spike'; solid = true; color = '#431407'; edgeColor = '#fb923c'; radius = 40 + frHash * 28; sides = 5;
       } else {
-        kind = 'rock'; solid = true; color = '#291512'; edgeColor = '#f97316'; radius = 46 + frHash * 34; sides = 6;
+        kind = 'rock'; solid = true; color = '#291512'; edgeColor = '#f97316'; radius = 48 + frHash * 34; sides = 6;
       }
     } else if (biome.id === 'venom_marsh') {
-      if (i % 2 === 0) {
-        kind = 'marsh'; solid = false; color = 'rgba(34, 197, 94, 0.22)'; edgeColor = '#4ade80'; radius = 90 + frHash * 65; sides = 9;
+      if (i % 3 === 0) {
+        kind = 'marsh'; solid = false; color = 'rgba(132, 204, 22, 0.30)'; edgeColor = '#a3e635'; radius = 98 + frHash * 70; sides = 9;
+      } else if (i % 3 === 1) {
+        kind = 'mushroom'; solid = true; color = '#1a2e05'; edgeColor = '#bef264'; radius = 38 + frHash * 24; sides = 9;
       } else {
-        kind = 'crystal'; solid = true; color = '#0d261a'; edgeColor = '#4ade80'; radius = 40 + frHash * 26; sides = 7;
+        kind = 'crystal'; solid = true; color = '#0d261a'; edgeColor = '#4ade80'; radius = 36 + frHash * 24; sides = 6;
       }
     } else if (biome.id === 'void_badlands') {
-      if (i % 2 === 0) {
-        kind = 'ice'; solid = false; color = 'rgba(168, 85, 247, 0.22)'; edgeColor = '#c084fc'; radius = 85 + frHash * 60; sides = 6;
+      if (i % 3 === 0) {
+        kind = 'ice'; solid = false; color = 'rgba(168, 85, 247, 0.30)'; edgeColor = '#d8b4fe'; radius = 95 + frHash * 65; sides = 6;
+      } else if (i % 3 === 1) {
+        kind = 'crystal'; solid = true; color = '#2e1065'; edgeColor = '#e879f9'; radius = 42 + frHash * 30; sides = 5;
       } else {
-        kind = 'crystal'; solid = true; color = '#23103a'; edgeColor = '#d8b4fe'; radius = 46 + frHash * 32; sides = 5;
+        kind = 'spike'; solid = true; color = '#1e1b4b'; edgeColor = '#c084fc'; radius = 44 + frHash * 28; sides = 4;
       }
     } else {
       // crimson_abyss
-      if (i % 2 === 0) {
-        kind = 'lava'; solid = false; color = 'rgba(239, 68, 68, 0.30)'; edgeColor = '#f87171'; radius = 90 + frHash * 65; sides = 7;
+      if (i % 3 === 0) {
+        kind = 'lava'; solid = false; color = 'rgba(239, 68, 68, 0.40)'; edgeColor = '#fca5a5'; radius = 98 + frHash * 70; sides = 7;
+      } else if (i % 3 === 1) {
+        kind = 'spike'; solid = true; color = '#450a0a'; edgeColor = '#facc15'; radius = 44 + frHash * 32; sides = 4;
       } else {
-        kind = 'rock'; solid = true; color = '#2b0b12'; edgeColor = '#ef4444'; radius = 50 + frHash * 36; sides = 5;
+        kind = 'rock'; solid = true; color = '#2b0b12'; edgeColor = '#ef4444'; radius = 50 + frHash * 34; sides = 5;
       }
+    }
+
+    // Avoid overlapping solid obstacles right on top of each other
+    if (solid && terrain.some((other) => other.solid && Math.hypot(other.x - fx, other.y - fy) < other.radius + radius + 16)) {
+      continue;
     }
 
     terrain.push({

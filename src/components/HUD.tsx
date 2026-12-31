@@ -229,56 +229,45 @@ export const HUD: React.FC<HUDProps> = ({ engine, onDash, onOpenWorldMap }) => {
         </div>
       </div>
 
-      {/* Bottom HUD: Snake Head Heavy Batteries & Body Loadout */}
-      <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-2.5">
-        <div className="flex flex-wrap items-center gap-2 max-w-full">
-          {/* Head Battery Display */}
-          <div className="bg-slate-950/85 backdrop-blur-md px-3 py-1.5 rounded-xl border border-cyan-500/50 flex items-center gap-2 shadow-md">
-            <span className="text-xs text-cyan-400 font-bold flex items-center gap-1">
-              <Swords className="w-3.5 h-3.5" />
-              蛇頭主戰武裝：
-            </span>
-            <div className="flex items-center gap-1.5">
-              {engine.headWeapons.map((hw) => {
-                const def = TURRET_CATALOG[hw.type];
-                if (!def) return null;
-                return (
-                  <div
-                    key={hw.type}
-                    className="flex items-center gap-1 px-2 py-0.5 rounded-md bg-slate-900 border border-cyan-500/40 text-xs"
-                    title={`蛇頭主砲：${def.nameZh}`}
-                  >
-                    <span style={{ color: def.color }}>{getTurretIcon(hw.type)}</span>
-                    <span className="text-slate-200 text-[11px] font-medium">{def.nameZh}</span>
-                    <span className="text-cyan-400 font-mono text-[10px]">Lv.{hw.level}</span>
-                  </div>
-                );
-              })}
-            </div>
+      {/* Bottom HUD: Ultra-Compact Subtle Weapon Strip (Left) & Tactical Controls (Right) */}
+      <div className="flex flex-col sm:flex-row items-start sm:items-end justify-between gap-2">
+        <div className="flex flex-wrap items-center gap-1 max-w-md opacity-55 hover:opacity-95 transition-opacity">
+          {/* Compact Head Battery Chips */}
+          <div className="bg-slate-950/55 px-1.5 py-0.5 rounded-md border border-slate-800/60 flex items-center gap-1">
+            <Swords className="w-2.5 h-2.5 text-cyan-400/80" />
+            {engine.headWeapons.map((hw) => {
+              const def = TURRET_CATALOG[hw.type];
+              if (!def) return null;
+              return (
+                <div
+                  key={hw.type}
+                  className="flex items-center gap-0.5 px-1 py-0.5 rounded bg-slate-900/60 text-[9px] font-mono"
+                  title={`主砲：${def.nameZh} Lv.${hw.level}`}
+                >
+                  <span style={{ color: def.color }} className="scale-75">{getTurretIcon(hw.type)}</span>
+                  <span className="text-slate-300">{hw.level}</span>
+                </div>
+              );
+            })}
           </div>
 
-          {/* Body Segments Support Display */}
-          <div className="bg-slate-950/80 backdrop-blur-md px-3 py-1.5 rounded-xl border border-slate-800 flex items-center gap-2">
-            <span className="text-xs text-slate-400 font-medium whitespace-nowrap">
-              身軀支援 ({engine.segments.length})：
-            </span>
-            <div className="flex items-center gap-1.5 flex-wrap">
-              {(Object.keys(moduleCounts) as TurretType[]).map((type) => {
-                const def = TURRET_CATALOG[type];
-                if (!def) return null;
-                return (
-                  <div
-                    key={type}
-                    className="flex items-center gap-1 px-2 py-0.5 rounded-md bg-slate-900 border border-slate-700/60 text-xs"
-                    title={`${def.nameZh}`}
-                  >
-                    <span style={{ color: def.color }}>{getTurretIcon(type)}</span>
-                    <span className="text-slate-300 text-[11px] font-medium hidden md:inline">{def.nameZh}</span>
-                    <span className="text-slate-400 font-mono text-[10px]">x{moduleCounts[type]}</span>
-                  </div>
-                );
-              })}
-            </div>
+          {/* Compact Body Support Chips */}
+          <div className="bg-slate-950/45 px-1.5 py-0.5 rounded-md border border-slate-800/50 flex items-center gap-1">
+            <span className="text-[9px] text-slate-500 font-mono">({engine.segments.length})</span>
+            {(Object.keys(moduleCounts) as TurretType[]).map((type) => {
+              const def = TURRET_CATALOG[type];
+              if (!def) return null;
+              return (
+                <div
+                  key={type}
+                  className="flex items-center gap-0.5 text-[9px] font-mono text-slate-400"
+                  title={`${def.nameZh} x${moduleCounts[type]}`}
+                >
+                  <span style={{ color: def.color }} className="scale-75">{getTurretIcon(type)}</span>
+                  <span>{moduleCounts[type]}</span>
+                </div>
+              );
+            })}
           </div>
         </div>
 

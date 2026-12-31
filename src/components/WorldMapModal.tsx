@@ -72,21 +72,32 @@ export const WorldMapModal: React.FC<WorldMapModalProps> = ({
       ctx.stroke();
     }
 
-    // 1. Render all Explored Chunks with Biome Colors & Actual Terrain Landforms!
+    // 1. Render all Explored Chunks as Organic Curved Biome Continents (NO harsh straight grid lines!)
+    for (const ch of engine.chunks.values()) {
+      if (!ch.explored) continue;
+      const sx = toSX(ch.cx * CHUNK_SIZE + CHUNK_SIZE / 2);
+      const sy = toSY(ch.cy * CHUNK_SIZE + CHUNK_SIZE / 2);
+      const blobR = chunkPx * 0.82;
+      if (sx + blobR < -20 || sx - blobR > w + 20 || sy + blobR < -20 || sy - blobR > h + 20) continue;
+
+      const grad = ctx.createRadialGradient(sx, sy, blobR * 0.15, sx, sy, blobR);
+      grad.addColorStop(0, `${ch.biome.color}40`);
+      grad.addColorStop(0.7, `${ch.biome.color}28`);
+      grad.addColorStop(1, 'rgba(0,0,0,0)');
+      ctx.fillStyle = grad;
+      ctx.beginPath();
+      ctx.arc(sx, sy, blobR, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    // 1.5 Render Terrain Features, Chests & Structures on top of organic biome patches
     for (const ch of engine.chunks.values()) {
       if (!ch.explored) continue;
       const sx = toSX(ch.cx * CHUNK_SIZE);
       const sy = toSY(ch.cy * CHUNK_SIZE);
       if (sx + chunkPx < -20 || sx > w + 20 || sy + chunkPx < -20 || sy > h + 20) continue;
 
-      // Biome terrain tile
-      ctx.fillStyle = `${ch.biome.color}26`;
-      ctx.fillRect(sx, sy, chunkPx + 0.5, chunkPx + 0.5);
-      ctx.strokeStyle = `${ch.biome.color}55`;
-      ctx.lineWidth = 1;
-      ctx.strokeRect(sx, sy, chunkPx, chunkPx);
-
-      // Actual terrain features (lakes, ice, lava, marshes, rocks, crystals)
+      // Actual terrain features (lakes, ice, lava, marshes, rocks, trees, crystals)
       for (const tf of ch.terrain) {
         const tx = toSX(tf.x);
         const ty = toSY(tf.y);
