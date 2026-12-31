@@ -44,6 +44,8 @@ import {
   MovementPattern,
   Particle,
   Projectile,
+  TacticalCard,
+  CardKind,
   TacticalStance,
   TurretType,
   VenomPuddle,
@@ -158,7 +160,23 @@ export class GameEngine {
   public maxDashCooldown: number = 1.8;
   public dashDuration: number = 0.35;
 
-  // 2.5D Depth & Tactical Action System (三態切換 / 格擋彈反 / 極限閃避 / 三段弧光斬 / 星核過載 / 奇點重力脈衝)
+  // Brawl-Stars Style Discrete 3-Ammo System & Aiming
+  public aimAngle: number = -Math.PI / 2;
+  public ammo: number = 3;
+  public readonly maxAmmo: number = 3;
+  public readonly ammoReloadTime: number = 1.1;
+  public primaryAttackCooldown: number = 0;
+
+  // Tactical Card Hand, Merge/Combo Crafting & Timed Burst Overload Window
+  public hand: TacticalCard[] = [];
+  public readonly maxHandSize: number = 5;
+  public cardDrawTimer: number = 2.6;
+  public cardDrawInterval: number = 2.6;
+  public cardBurstTimer: number = 0;
+  public readonly cardBurstDuration: number = 6.5;
+  public cardBurstStacks: number = 0;
+
+  // 2.5D Depth & Tactical Action System (三態切換 / 格擋彈反 / 極限閃避 / 荒野亂鬥分段攻擊 / 手持卡牌合成出牌)
   public readonly PERSPECTIVE_Y: number = 1.0;
   public tacticalStance: TacticalStance = 'ASSAULT';
   public stanceCooldown: number = 0;
@@ -289,6 +307,7 @@ export class GameEngine {
     this.applyMetaUpgrades();
     this.initSnake();
     this.initAbyssFloor(1);
+    this.initStarterHand();
     this.setupInputs();
   }
 
@@ -398,7 +417,7 @@ export class GameEngine {
         this.startBlock();
       }
       if (k === 'f') {
-        this.triggerArcSlash();
+        this.triggerPrimaryAttack();
       }
       if (k === 'r') {
         this.triggerGravityPulse();
@@ -408,6 +427,15 @@ export class GameEngine {
       }
       if (k === 'm') {
         if (this.onToggleWorldMap) this.onToggleWorldMap();
+      }
+      // Card quick-play hotkeys (Z, X, C, V, B) & Quick Merge (G)
+      const cardKeys = ['z', 'x', 'c', 'v', 'b'];
+      const cardIdx = cardKeys.indexOf(k);
+      if (cardIdx !== -1 && this.hand[cardIdx]) {
+        this.playCard(this.hand[cardIdx].id);
+      }
+      if (k === 'g') {
+        this.autoMergeAvailable();
       }
       if (k === '1') {
         this.setStance('ASSAULT');
@@ -445,8 +473,7 @@ export class GameEngine {
       if (e.button === 2) {
         this.startBlock();
       } else if (e.button === 0) {
-        this.useMouseSteering = true;
-        this.triggerArcSlash();
+        this.triggerPrimaryAttack();
       }
     });
 
@@ -468,6 +495,392 @@ export class GameEngine {
   public stopBlock() {
     this.isBlocking = false;
     this.blockHoldTime = 0;
+  }
+
+  // =========================================================================
+  // BRAWL-STARS STYLE DISCRETE ATTACK & TACTICAL CARD HAND / MERGE SYSTEM
+  // =========================================================================
+
+  private createCard(kind: CardKind, tier: number = 1): TacticalCard {
+    const defs: Record<CardKind, { name: string; shortDesc: string; color: string; icon: string; isCombo?: boolean }> = {
+      VOLLEY: { name: '重裝連射', shortDesc: '高傷穿甲齊射', color: '#38bdf8', icon: '🔫' },
+      PLASMA: { name: '電漿巨砲', shortDesc: '大範圍高爆擊退', color: '#a855f7', icon: '☄️' },
+      TESLA: { name: '連鎖雷霆', shortDesc: '多段閃電感電', color: '#22d3ee', icon: '⚡' },
+      CRYO: { name: '極寒冰錐', shortDesc: '扇形冰霜緩速', color: '#7dd3fc', icon: '❄️' },
+      FLAME: { name: '烈焰新星', shortDesc: '寬扇形灼燒爆發', color: '#f97316', icon: '🔥' },
+      GRAVITY: { name: '奇點黑洞', shortDesc: '聚怪破甲超導', color: '#c084fc', icon: '🌀' },
+      COMBO_THERMAL: { name: '冰火熱震神卡', shortDesc: '冰火融合核爆', color: '#fb923c', icon: '💥', isCombo: true },
+      COMBO_ORBITAL: { name: '超載軌道砲', shortDesc: '貫穿雷漿滅殺', color: '#facc15', icon: '🌟', isCombo: true },
+      COMBO_STORM: { name: '奇點風暴', shortDesc: '全場聚怪萬箭', color: '#e879f9', icon: '🌌', isCombo: true },
+    };
+    const d = defs[kind];
+    return {
+      id: `card_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
+      kind,
+      name: d.name,
+      shortDesc: d.shortDesc,
+      tier,
+      isCombo: d.isCombo,
+      color: d.color,
+      icon: d.icon,
+    };
+  }
+
+  public initStarterHand() {
+    this.hand = [
+      this.createCard('VOLLEY', 1),
+      this.createCard('PLASMA', 1),
+      this.createCard('CRYO', 1),
+      this.createCard('FLAME', 1),
+    ];
+    this.cardDrawTimer = this.cardDrawInterval;
+    this.cardBurstTimer = 0;
+    this.cardBurstStacks = 0;
+  }
+
+  public drawRandomCard() {
+    if (this.hand.length >= this.maxHandSize) return;
+    const pool: CardKind[] = ['VOLLEY', 'PLASMA', 'TESLA', 'CRYO', 'FLAME', 'GRAVITY'];
+    const kind = pool[Math.floor(Math.random() * pool.length)];
+    this.hand.push(this.createCard(kind, 1));
+    sound.playPickup();
+  }
+
+  public getCardBurstMult(): number {
+    if (this.cardBurstTimer <= 0 || this.cardBurstStacks <= 0) return 1.0;
+    if (this.cardBurstStacks === 1) return 1.3;
+    if (this.cardBurstStacks === 2) return 1.65;
+    if (this.cardBurstStacks === 3) return 2.1;
+    return 2.6; // 4+ cards chained in window = +160% damage!
+  }
+
+  public getMergePreview(cardA: TacticalCard, cardB: TacticalCard): { type: 'tier' | 'combo'; resultKind: CardKind; resultTier: number; label: string } | null {
+    if (cardA.id === cardB.id) return null;
+    // 1. Same card & same tier (< 3) -> Upgrade tier!
+    if (cardA.kind === cardB.kind && cardA.tier === cardB.tier && cardA.tier < 3) {
+      return {
+        type: 'tier',
+        resultKind: cardA.kind,
+        resultTier: cardA.tier + 1,
+        label: `升星合成 → ★${cardA.tier + 1} ${cardA.name}`,
+      };
+    }
+    // 2. Cross-type Combo Recipes!
+    const pair = [cardA.kind, cardB.kind].sort().join('+');
+    if (pair === 'CRYO+FLAME') {
+      return { type: 'combo', resultKind: 'COMBO_THERMAL', resultTier: Math.max(cardA.tier, cardB.tier) + 1, label: '組合合成 → 💥 冰火熱震神卡' };
+    }
+    if (pair === 'PLASMA+TESLA') {
+      return { type: 'combo', resultKind: 'COMBO_ORBITAL', resultTier: Math.max(cardA.tier, cardB.tier) + 1, label: '組合合成 → 🌟 超載軌道砲' };
+    }
+    if (pair === 'GRAVITY+VOLLEY') {
+      return { type: 'combo', resultKind: 'COMBO_STORM', resultTier: Math.max(cardA.tier, cardB.tier) + 1, label: '組合合成 → 🌌 奇點風暴' };
+    }
+    return null;
+  }
+
+  public mergeCards(idA: string, idB: string): boolean {
+    const idxA = this.hand.findIndex((c) => c.id === idA);
+    const idxB = this.hand.findIndex((c) => c.id === idB);
+    if (idxA === -1 || idxB === -1 || idxA === idxB) return false;
+    const preview = this.getMergePreview(this.hand[idxA], this.hand[idxB]);
+    if (!preview) return false;
+
+    const newCard = this.createCard(preview.resultKind, Math.min(3, preview.resultTier));
+    // Remove higher index first so indices stay valid
+    const hi = Math.max(idxA, idxB);
+    const lo = Math.min(idxA, idxB);
+    this.hand.splice(hi, 1);
+    this.hand.splice(lo, 1, newCard);
+
+    sound.playLevelUp();
+    this.actionBanner = {
+      text: `✨ ${preview.label}！`,
+      color: newCard.color,
+      timer: 1.5,
+      maxTimer: 1.5,
+    };
+    return true;
+  }
+
+  public autoMergeAvailable(): boolean {
+    for (let i = 0; i < this.hand.length; i++) {
+      for (let j = i + 1; j < this.hand.length; j++) {
+        if (this.getMergePreview(this.hand[i], this.hand[j])) {
+          return this.mergeCards(this.hand[i].id, this.hand[j].id);
+        }
+      }
+    }
+    return false;
+  }
+
+  public triggerPrimaryAttack() {
+    if (!this.isRunning || this.isPaused) return;
+    if (this.primaryAttackCooldown > 0 || this.ammo < 1) {
+      if (this.ammo < 1) {
+        this.addDamageNumber(this.snakeX, this.snakeY - 34, '彈藥回充中...', '#94a3b8');
+      }
+      return;
+    }
+
+    // Consume 1 discrete Brawl-Stars ammo bar
+    this.ammo = Math.max(0, this.ammo - 1);
+    this.primaryAttackCooldown = 0.24;
+
+    const angle = this.aimAngle;
+    const burstMult = this.getCardBurstMult();
+    const headPower = 1 + this.headWeapons.reduce((acc, w) => acc + (w.level - 1) * 0.18, 0);
+    const baseDmg = (95 + this.level * 12) * headPower * this.globalDamageMult * this.getStanceDamageMult() * burstMult;
+
+    // Fire crisp 3-bolt aimed spread + close-range crescent slash!
+    const spread = [-0.14, 0, 0.14];
+    for (const off of spread) {
+      const a = angle + off;
+      this.projectiles.push({
+        id: Math.random().toString(),
+        x: this.snakeX + Math.cos(a) * 26,
+        y: this.snakeY + Math.sin(a) * 26,
+        vx: Math.cos(a) * 760,
+        vy: Math.sin(a) * 760,
+        radius: 6,
+        damage: baseDmg * (off === 0 ? 1.15 : 0.85),
+        color: burstMult > 1 ? '#facc15' : '#38bdf8',
+        source: 'player',
+        duration: 0.72,
+        pierceLeft: 1,
+        shape: 'shard',
+        bulletPattern: 'linear',
+      });
+    }
+    this.addMuzzleFlash(this.snakeX, this.snakeY, angle, 'GATLING', burstMult > 1 ? '#facc15' : '#38bdf8');
+    this.slashArcs.push({
+      x: this.snakeX,
+      y: this.snakeY,
+      angle,
+      radius: 135,
+      life: 0.16,
+      maxLife: 0.16,
+      color: burstMult > 1 ? '#facc15' : '#38bdf8',
+    });
+    sound.playDash();
+    this.screenShake = Math.max(this.screenShake, 3.5);
+  }
+
+  public playCard(cardId: string): boolean {
+    if (!this.isRunning || this.isPaused) return false;
+    const idx = this.hand.findIndex((c) => c.id === cardId);
+    if (idx === -1) return false;
+
+    const card = this.hand[idx];
+    // Consume card immediately ("用了就沒")!
+    this.hand.splice(idx, 1);
+
+    // Activate / stack Timed Burst Damage Window ("在一定時間內更大傷害直到卡用完")
+    this.cardBurstTimer = this.cardBurstDuration;
+    this.cardBurstStacks = Math.min(4, this.cardBurstStacks + 1);
+    const burstMult = this.getCardBurstMult();
+
+    const tierScale = card.tier === 3 ? 3.2 : card.tier === 2 ? 1.95 : 1.0;
+    const comboScale = card.isCombo ? 1.85 : 1.0;
+    const power = (160 + this.level * 18) * tierScale * comboScale * this.globalDamageMult * this.getStanceDamageMult() * burstMult;
+    const angle = this.aimAngle;
+
+    sound.playLoopResonance();
+    this.screenShake = Math.max(this.screenShake, card.isCombo ? 14 : 7 + card.tier * 2);
+    this.overdriveGauge = Math.min(100, this.overdriveGauge + (12 + card.tier * 5) * this.getStanceOverdriveMult());
+
+    this.actionBanner = {
+      text: `${card.icon} 出牌：${card.tier > 1 ? `★${card.tier} ` : ''}${card.name}！【連攜傷害 ×${burstMult.toFixed(2)}】`,
+      color: card.color,
+      timer: 1.5,
+      maxTimer: 1.5,
+    };
+
+    switch (card.kind) {
+      case 'VOLLEY': {
+        const count = 5 + card.tier * 3;
+        for (let i = 0; i < count; i++) {
+          const off = ((i / (count - 1)) - 0.5) * 0.55;
+          const a = angle + off;
+          this.projectiles.push({
+            id: Math.random().toString(),
+            x: this.snakeX + Math.cos(a) * 28,
+            y: this.snakeY + Math.sin(a) * 28,
+            vx: Math.cos(a) * 860,
+            vy: Math.sin(a) * 860,
+            radius: 6 + card.tier,
+            damage: power * 0.58,
+            color: '#38bdf8',
+            source: 'player',
+            duration: 0.9,
+            pierceLeft: card.tier,
+            shape: 'shard',
+            bulletPattern: 'linear',
+          });
+        }
+        break;
+      }
+      case 'PLASMA': {
+        const aoe = 135 + card.tier * 45;
+        this.projectiles.push({
+          id: Math.random().toString(),
+          x: this.snakeX + Math.cos(angle) * 30,
+          y: this.snakeY + Math.sin(angle) * 30,
+          vx: Math.cos(angle) * 580,
+          vy: Math.sin(angle) * 580,
+          radius: 14 + card.tier * 3,
+          damage: power * 1.45,
+          color: '#a855f7',
+          source: 'player',
+          duration: 1.1,
+          aoeRadius: aoe,
+          shape: 'helix_orb',
+          bulletPattern: 'linear',
+        });
+        break;
+      }
+      case 'TESLA': {
+        const targets = [...this.enemies]
+          .filter((e) => Math.hypot(e.x - this.snakeX, e.y - this.snakeY) < 620)
+          .sort((a, b) => Math.hypot(a.x - this.snakeX, a.y - this.snakeY) - Math.hypot(b.x - this.snakeX, b.y - this.snakeY));
+        if (targets.length > 0) {
+          this.triggerTeslaArc(this.snakeX, this.snakeY, targets[0], power * 1.1, 6 + card.tier * 4);
+        }
+        this.slashArcs.push({ x: this.snakeX, y: this.snakeY, angle, radius: 220 + card.tier * 40, life: 0.25, maxLife: 0.25, color: '#22d3ee', fullCircle: true });
+        break;
+      }
+      case 'CRYO': {
+        const count = 6 + card.tier * 2;
+        for (let i = 0; i < count; i++) {
+          const off = ((i / (count - 1)) - 0.5) * 0.9;
+          const a = angle + off;
+          this.projectiles.push({
+            id: Math.random().toString(),
+            x: this.snakeX + Math.cos(a) * 26,
+            y: this.snakeY + Math.sin(a) * 26,
+            vx: Math.cos(a) * 680,
+            vy: Math.sin(a) * 680,
+            radius: 7 + card.tier,
+            damage: power * 0.65,
+            color: '#7dd3fc',
+            source: 'player',
+            duration: 0.95,
+            slowAmount: 0.5,
+            pierceLeft: 2,
+            shape: 'diamond',
+            bulletPattern: 'linear',
+          });
+        }
+        break;
+      }
+      case 'FLAME': {
+        const count = 8 + card.tier * 3;
+        for (let i = 0; i < count; i++) {
+          const off = ((i / (count - 1)) - 0.5) * 1.1;
+          const a = angle + off;
+          this.projectiles.push({
+            id: Math.random().toString(),
+            x: this.snakeX + Math.cos(a) * 24,
+            y: this.snakeY + Math.sin(a) * 24,
+            vx: Math.cos(a) * (460 + Math.random() * 140),
+            vy: Math.sin(a) * (460 + Math.random() * 140),
+            radius: 9 + card.tier * 2,
+            damage: power * 0.62,
+            color: '#f97316',
+            source: 'player',
+            duration: 0.75,
+            burnDamage: 45 + this.level * 6,
+            pierceLeft: 2,
+            shape: 'circle',
+            bulletPattern: 'linear',
+          });
+        }
+        break;
+      }
+      case 'GRAVITY': {
+        const fx = this.snakeX + Math.cos(angle) * 200;
+        const fy = this.snakeY + Math.sin(angle) * 200;
+        const r = 280 + card.tier * 55;
+        this.slashArcs.push({ x: fx, y: fy, angle: 0, radius: r, life: 0.45, maxLife: 0.45, color: '#c084fc', fullCircle: true });
+        for (const e of this.enemies) {
+          const dx = fx - e.x;
+          const dy = fy - e.y;
+          const d = Math.hypot(dx, dy);
+          if (d <= r + e.radius) {
+            this.applyKnockback(e, dx, dy, 480);
+            this.applyDamageToEnemy(e, power * 0.95, 'Gravity Card');
+            this.applyElementalStatus(e, 'FROST');
+            this.applyElementalStatus(e, 'SHOCK');
+          }
+        }
+        break;
+      }
+      case 'COMBO_THERMAL': {
+        // Massive Thermal Nova Explosion in front of serpent!
+        const fx = this.snakeX + Math.cos(angle) * 180;
+        const fy = this.snakeY + Math.sin(angle) * 180;
+        const r = 340;
+        this.detonateExplosion(fx, fy, r, power * 1.9, 'Thermal Nova Combo Card');
+        this.slashArcs.push({ x: fx, y: fy, angle: 0, radius: r, life: 0.5, maxLife: 0.5, color: '#fb923c', fullCircle: true });
+        for (const e of this.enemies) {
+          if (Math.hypot(e.x - fx, e.y - fy) <= r + e.radius) {
+            this.applyElementalStatus(e, 'FROST');
+            this.applyElementalStatus(e, 'BURN');
+            this.applyKnockback(e, e.x - fx, e.y - fy, 680);
+          }
+        }
+        break;
+      }
+      case 'COMBO_ORBITAL': {
+        // Piercing Orbital Railgun Beam + Chain Lightning!
+        for (let off = -0.18; off <= 0.181; off += 0.09) {
+          const a = angle + off;
+          this.projectiles.push({
+            id: Math.random().toString(),
+            x: this.snakeX + Math.cos(a) * 32,
+            y: this.snakeY + Math.sin(a) * 32,
+            vx: Math.cos(a) * 1150,
+            vy: Math.sin(a) * 1150,
+            radius: 13,
+            damage: power * 1.45,
+            color: '#facc15',
+            source: 'player',
+            duration: 1.0,
+            pierceLeft: 8,
+            shape: 'shard',
+            bulletPattern: 'linear',
+          });
+        }
+        const near = this.enemies.find((e) => Math.hypot(e.x - this.snakeX, e.y - this.snakeY) < 700);
+        if (near) this.triggerTeslaArc(this.snakeX, this.snakeY, near, power * 1.25, 12);
+        break;
+      }
+      case 'COMBO_STORM': {
+        // Pulls enemies + 360-degree Nova Barrage!
+        const r = 360;
+        this.slashArcs.push({ x: this.snakeX, y: this.snakeY, angle: 0, radius: r, life: 0.45, maxLife: 0.45, color: '#e879f9', fullCircle: true });
+        for (let i = 0; i < 18; i++) {
+          const a = (i / 18) * Math.PI * 2;
+          this.projectiles.push({
+            id: Math.random().toString(),
+            x: this.snakeX + Math.cos(a) * 28,
+            y: this.snakeY + Math.sin(a) * 28,
+            vx: Math.cos(a) * 760,
+            vy: Math.sin(a) * 760,
+            radius: 8,
+            damage: power * 0.95,
+            color: '#e879f9',
+            source: 'player',
+            duration: 0.95,
+            pierceLeft: 3,
+            shape: 'diamond',
+            bulletPattern: 'linear',
+          });
+        }
+        break;
+      }
+    }
+    return true;
   }
 
   public getStanceDamageMult(): number {
@@ -1066,6 +1479,28 @@ export class GameEngine {
       this.screenShake = Math.max(0, this.screenShake - dt * 20);
     }
 
+    // Brawl-Stars Ammo Reload & Card Deck Draw / Burst Window Timers
+    if (this.primaryAttackCooldown > 0) this.primaryAttackCooldown = Math.max(0, this.primaryAttackCooldown - rawDt);
+    if (this.ammo < this.maxAmmo) {
+      const reloadRate = (1 / this.ammoReloadTime) * this.fireRateMult * this.getStanceFireRateMult();
+      this.ammo = Math.min(this.maxAmmo, this.ammo + rawDt * reloadRate);
+    }
+    if (this.hand.length < this.maxHandSize) {
+      this.cardDrawTimer -= rawDt;
+      if (this.cardDrawTimer <= 0) {
+        this.cardDrawTimer = this.cardDrawInterval;
+        this.drawRandomCard();
+      }
+    } else {
+      this.cardDrawTimer = this.cardDrawInterval;
+    }
+    if (this.cardBurstTimer > 0) {
+      this.cardBurstTimer = Math.max(0, this.cardBurstTimer - rawDt);
+      if (this.cardBurstTimer <= 0) {
+        this.cardBurstStacks = 0;
+      }
+    }
+
     // Tactical combat timers
     if (this.isBlocking) this.blockHoldTime += rawDt;
     if (this.parryFlashTimer > 0) this.parryFlashTimer = Math.max(0, this.parryFlashTimer - rawDt);
@@ -1210,15 +1645,11 @@ export class GameEngine {
     // Open-World Abyss Progression, Depth Tracking, Camps, Boss Lair & Dynamic Spawning
     this.updateAbyssWorld(dt);
 
-    // Controls & Snake Movement
+    // Controls & Snake Movement (Hold-to-Move!)
     this.updateSnakeInput(dt);
     this.updateSnakeBody(dt);
 
-    // Primary Head Heavy Cannons & Body Auxiliary Turrets
-    this.updateHeadWeapons(dt);
-    this.updateBodyTurrets(dt);
-
-    // Drones
+    // Drones (light escort support; primary firepower is now deliberate Brawl-style shots + Tactical Cards!)
     this.updateDrones(dt);
 
     // Projectiles, Mines, Puddles
@@ -1945,30 +2376,42 @@ export class GameEngine {
     let moveX = 0;
     let moveY = 0;
 
-    // Keyboard
+    // Keyboard: HOLD to move (Brawl Stars style — stops immediately when released!)
     if (this.keys['w'] || this.keys['arrowup']) moveY -= 1;
     if (this.keys['s'] || this.keys['arrowdown']) moveY += 1;
     if (this.keys['a'] || this.keys['arrowleft']) moveX -= 1;
     if (this.keys['d'] || this.keys['arrowright']) moveX += 1;
 
+    // Aim direction tracks mouse cursor cleanly (or movement direction if no mouse)
+    if (this.mousePos) {
+      const mdx = this.mousePos.x - this.snakeX;
+      const mdy = this.mousePos.y - this.snakeY;
+      if (Math.hypot(mdx, mdy) > 12) {
+        this.aimAngle = Math.atan2(mdy, mdx);
+      }
+    }
+
+    let isMoving = false;
     if (moveX !== 0 || moveY !== 0) {
       this.targetAngle = Math.atan2(moveY, moveX);
-      this.useMouseSteering = false;
-    } else if (this.touchDirection) {
+      isMoving = true;
+    } else if (this.touchDirection && Math.hypot(this.touchDirection.x, this.touchDirection.y) > 0.15) {
       this.targetAngle = Math.atan2(this.touchDirection.y, this.touchDirection.x);
-    } else if (this.useMouseSteering && this.mousePos) {
-      const dx = this.mousePos.x - this.snakeX;
-      const dy = this.mousePos.y - this.snakeY;
-      if (Math.hypot(dx, dy) > 25) {
-        this.targetAngle = Math.atan2(dy, dx);
-      }
+      this.aimAngle = this.targetAngle;
+      isMoving = true;
+    } else if (this.isDashing) {
+      this.targetAngle = this.aimAngle;
+      isMoving = true;
+    } else {
+      // Standing still: smoothly face aim cursor!
+      this.targetAngle = this.aimAngle;
     }
 
     // Smooth angle turning
     let diff = this.targetAngle - this.snakeAngle;
     while (diff > Math.PI) diff -= Math.PI * 2;
     while (diff < -Math.PI) diff += Math.PI * 2;
-    const turnSpeed = this.isDashing ? 8.5 : 6.2;
+    const turnSpeed = this.isDashing ? 12.0 : 10.5;
     this.snakeAngle += diff * Math.min(1, turnSpeed * dt);
 
     // Smooth terrain speed boost (Ice) & soft obstacle sliding (Rock / Crystal)
@@ -1999,10 +2442,12 @@ export class GameEngine {
       }
     }
 
-    // Current speed (scaled by Tactical Stance + Shrine Speed Blessing + Terrain)
-    const currentSpeed = this.snakeSpeed * (this.getStanceSpeedMult() + this.shrineSpeedBonus) * terrainSpeedMult * (this.isDashing ? DASH_SPEED_MULTIPLIER : 1.0);
-    this.snakeX += Math.cos(this.snakeAngle) * currentSpeed * dt;
-    this.snakeY += Math.sin(this.snakeAngle) * currentSpeed * dt;
+    // Only advance position when actively holding movement input or dashing!
+    if (isMoving) {
+      const currentSpeed = this.snakeSpeed * (this.getStanceSpeedMult() + this.shrineSpeedBonus) * terrainSpeedMult * (this.isDashing ? DASH_SPEED_MULTIPLIER : 1.0);
+      this.snakeX += Math.cos(this.snakeAngle) * currentSpeed * dt;
+      this.snakeY += Math.sin(this.snakeAngle) * currentSpeed * dt;
+    }
 
     // Truly Infinite Open World — NO World Border Clamp! (Minecraft-style infinite exploration)
   }
@@ -4251,7 +4696,39 @@ export class GameEngine {
   private drawTacticalCombatFX(ctx: CanvasRenderingContext2D) {
     ctx.save();
 
-    // 0. Active Tactical Stance Ring Aura around Snake Head
+    // 0. Brawl-Stars Style Directional Aim Guide & 3-Bar Ammo Arc under Snake Head!
+    ctx.save();
+    ctx.translate(this.snakeX, this.snakeY);
+    // Faint aim cone toward cursor
+    ctx.save();
+    ctx.rotate(this.aimAngle);
+    const aimGrad = ctx.createLinearGradient(28, 0, 210, 0);
+    aimGrad.addColorStop(0, this.cardBurstTimer > 0 ? 'rgba(250, 204, 21, 0.28)' : 'rgba(56, 189, 248, 0.24)');
+    aimGrad.addColorStop(1, 'rgba(56, 189, 248, 0)');
+    ctx.fillStyle = aimGrad;
+    ctx.beginPath();
+    ctx.moveTo(28, 0);
+    ctx.arc(0, 0, 210, -0.18, 0.18);
+    ctx.closePath();
+    ctx.fill();
+    ctx.restore();
+
+    // 3-Bar Brawl-Stars Ammo Meter right below snake head!
+    const barW = 16;
+    const barGap = 4;
+    const totalW = barW * 3 + barGap * 2;
+    const startX = -totalW / 2;
+    const barY = SNAKE_HEAD_RADIUS + 14;
+    for (let b = 0; b < 3; b++) {
+      const fill = Math.max(0, Math.min(1, this.ammo - b));
+      ctx.fillStyle = 'rgba(15, 23, 42, 0.85)';
+      ctx.fillRect(startX + b * (barW + barGap), barY, barW, 5);
+      ctx.fillStyle = fill >= 1 ? '#f97316' : '#fbbf2488';
+      ctx.fillRect(startX + b * (barW + barGap), barY, barW * fill, 5);
+    }
+    ctx.restore();
+
+    // 0.5 Active Tactical Stance Ring Aura around Snake Head
     const stanceColor = this.tacticalStance === 'ASSAULT' ? '#f43f5e' : this.tacticalStance === 'AEGIS' ? '#38bdf8' : '#c084fc';
     ctx.save();
     ctx.translate(this.snakeX, this.snakeY);

@@ -9,6 +9,7 @@ import { GameEngine } from '../game/GameEngine';
 import { TurretType } from '../types/game';
 import { TURRET_CATALOG, WORLD_RADIUS } from '../game/constants';
 import { Minimap } from './Minimap';
+import { CardDock } from './CardDock';
 
 interface HUDProps {
   engine: GameEngine | null;
@@ -229,9 +230,9 @@ export const HUD: React.FC<HUDProps> = ({ engine, onDash, onOpenWorldMap }) => {
         </div>
       </div>
 
-      {/* Bottom HUD: Ultra-Compact Subtle Weapon Strip (Left) & Tactical Controls (Right) */}
-      <div className="flex flex-col sm:flex-row items-start sm:items-end justify-between gap-2">
-        <div className="flex flex-wrap items-center gap-1 max-w-md opacity-55 hover:opacity-95 transition-opacity">
+      {/* Bottom HUD: Ultra-Compact Weapon Strip (Left) + Card Hand & Play Zone (Center) + Tactical Controls (Right) */}
+      <div className="flex flex-col lg:flex-row items-center lg:items-end justify-between gap-2">
+        <div className="hidden xl:flex flex-wrap items-center gap-1 max-w-xs opacity-50 hover:opacity-95 transition-opacity">
           {/* Compact Head Battery Chips */}
           <div className="bg-slate-950/55 px-1.5 py-0.5 rounded-md border border-slate-800/60 flex items-center gap-1">
             <Swords className="w-2.5 h-2.5 text-cyan-400/80" />
@@ -270,6 +271,9 @@ export const HUD: React.FC<HUDProps> = ({ engine, onDash, onOpenWorldMap }) => {
             })}
           </div>
         </div>
+
+        {/* Center: Interactive Card Hand, Merge Crafting & Play Zone */}
+        <CardDock engine={engine} />
 
         <div className="flex flex-col items-end gap-2 pointer-events-auto">
           {/* Resonance Chain Rank Badge */}
@@ -388,11 +392,11 @@ export const HUD: React.FC<HUDProps> = ({ engine, onDash, onOpenWorldMap }) => {
             </button>
 
             <button
-              onClick={() => engine.triggerArcSlash()}
+              onClick={() => engine.triggerPrimaryAttack()}
               className="px-2.5 py-1.5 rounded-lg border bg-cyan-500/20 border-cyan-400 text-cyan-200 hover:bg-cyan-500/30 text-xs font-bold transition-all cursor-pointer"
-              title="三段弧光脈衝斬（第三段為 360° 裂星迴旋斬）"
+              title="荒野亂鬥式瞄準攻擊（消耗 1 格彈藥，共 3 格自動回充）"
             >
-              ⚔️ 弧光斬 <span className="text-[10px] text-cyan-300 ml-0.5">左鍵/F</span>
+              🔫 射擊 <span className="text-[10px] text-cyan-300 ml-0.5">{Math.floor(engine.ammo)}/3</span>
             </button>
 
             <button

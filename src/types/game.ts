@@ -94,6 +94,28 @@ export interface WildMobPack {
   bossName?: string;
 }
 
+export type CardKind =
+  | 'VOLLEY'
+  | 'PLASMA'
+  | 'TESLA'
+  | 'CRYO'
+  | 'FLAME'
+  | 'GRAVITY'
+  | 'COMBO_THERMAL'
+  | 'COMBO_ORBITAL'
+  | 'COMBO_STORM';
+
+export interface TacticalCard {
+  id: string;
+  kind: CardKind;
+  name: string;
+  shortDesc: string;
+  tier: number; // 1, 2, 3 (merged!)
+  isCombo?: boolean;
+  color: string;
+  icon: string;
+}
+
 export type TurretType = 
   | 'GATLING'      // Rapid kinetic fire
   | 'PLASMA'       // Explosive AOE projectile
