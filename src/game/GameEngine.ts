@@ -26,16 +26,20 @@ import {
   BodySegment,
   DamageNumber,
   Drone,
+  ElementTag,
   Enemy,
   EnemyType,
   EnergyCoreItem,
+  EnergyRelayEvent,
   GameStats,
   HeadWeapon,
+  IonStrikeZone,
   MetaUpgrades,
   Mine,
   MovementPattern,
   Particle,
   Projectile,
+  TacticalStance,
   TurretType,
   VenomPuddle,
 } from '../types/game';
@@ -98,15 +102,18 @@ export class GameEngine {
   // Body Segments (Auxiliary & Support Turrets)
   public segments: BodySegment[] = [];
 
-  // Dash / Musou Dodge
+  // Dash / Phase Dodge
   public isDashing: boolean = false;
   public dashTimer: number = 0;
   public dashCooldown: number = 0;
   public maxDashCooldown: number = 1.8;
   public dashDuration: number = 0.35;
 
-  // 2.5D Depth & Musou Combat System (1:1 不壓扁 + 多層視差縱深 + 格擋/彈反/閃避/三段無雙連斬)
+  // 2.5D Depth & Tactical Action System (三態切換 / 格擋彈反 / 極限閃避 / 三段弧光斬 / 星核過載 / 奇點重力脈衝)
   public readonly PERSPECTIVE_Y: number = 1.0;
+  public tacticalStance: TacticalStance = 'ASSAULT';
+  public stanceCooldown: number = 0;
+  public aegisInterceptTimer: number = 0;
   public slashComboStep: number = 0;
   public slashComboResetTimer: number = 0;
   public isBlocking: boolean = false;
@@ -117,14 +124,33 @@ export class GameEngine {
   public dodgeAfterimages: { x: number; y: number; angle: number; alpha: number }[] = [];
   public slowMoTimer: number = 0;
   public hitStopTimer: number = 0;
-  public musouGauge: number = 40;
-  public musouActiveTimer: number = 0;
-  public musouTickTimer: number = 0;
-  public musouSlashCooldown: number = 0;
+  public overdriveGauge: number = 40;
+  public overdriveActiveTimer: number = 0;
+  public overdriveTickTimer: number = 0;
+  public arcSlashCooldown: number = 0;
+  public gravityPulseCooldown: number = 0;
+  public doubleOverdriveTimer: number = 0;
   public slashArcs: { x: number; y: number; angle: number; radius: number; life: number; maxLife: number; color: string; fullCircle?: boolean }[] = [];
   public comboCount: number = 0;
   public comboTimer: number = 0;
   public actionBanner: { text: string; color: string; timer: number; maxTimer: number } | null = null;
+
+  // Elemental Reactions & Advanced Upgrade Modifiers
+  public elementalDamageMult: number = 1.0;
+  public elementalRadiusMult: number = 1.0;
+  public overdriveGainBonus: number = 0;
+  public stanceShiftBonusShield: number = 0;
+  public gravityPulseCorrode: boolean = false;
+  public reactorAutoShieldLevel: number = 0;
+  public reactorAutoPulseTimer: number = 8;
+  public lastReactionText: string = '';
+  public lastReactionTimer: number = 0;
+
+  // Dynamic Battlefield Events (能源中繼塔 / 離子風暴 / 懸賞菁英)
+  public nextEventTimer: number = 18;
+  public activeRelay: EnergyRelayEvent | null = null;
+  public ionStrikes: IonStrikeZone[] = [];
+  public activeEventAlert: { title: string; subtitle: string; color: string; timer: number } | null = null;
 
   // Upgrades & Modifiers
   public magnetRadius: number = 240;
@@ -184,6 +210,8 @@ export class GameEngine {
     scrapsGained: 0,
     coresCollected: 0,
     resonantLoopsTriggered: 0,
+    elementalReactionsTriggered: 0,
+    relaysCaptured: 0,
     weaponDamage: {},
   };
 
@@ -334,10 +362,23 @@ export class GameEngine {
         this.startBlock();
       }
       if (k === 'f') {
-        this.triggerMusouSlash();
+        this.triggerArcSlash();
+      }
+      if (k === 'r') {
+        this.triggerGravityPulse();
       }
       if (k === 'e' || k === 'q') {
-        this.triggerMusouUltimate();
+        this.triggerOverdriveBurst();
+      }
+      if (k === '1') {
+        this.setStance('ASSAULT');
+      } else if (k === '2') {
+        this.setStance('AEGIS');
+      } else if (k === '3') {
+        this.setStance('SINGULARITY');
+      } else if (e.key === 'Tab') {
+        e.preventDefault();
+        this.cycleStance();
       }
     });
 
@@ -366,7 +407,7 @@ export class GameEngine {
         this.startBlock();
       } else if (e.button === 0) {
         this.useMouseSteering = true;
-        this.triggerMusouSlash();
+        this.triggerArcSlash();
       }
     });
 
@@ -390,15 +431,89 @@ export class GameEngine {
     this.blockHoldTime = 0;
   }
 
-  public triggerMusouSlash() {
-    if (!this.isRunning || this.isPaused || this.musouSlashCooldown > 0) return;
+  public getStanceDamageMult(): number {
+    return this.tacticalStance === 'ASSAULT' ? 1.28 : 1.0;
+  }
+
+  public getStanceFireRateMult(): number {
+    return this.tacticalStance === 'ASSAULT' ? 1.2 : 1.0;
+  }
+
+  public getStanceSpeedMult(): number {
+    if (this.tacticalStance === 'SINGULARITY') return 1.18;
+    if (this.tacticalStance === 'AEGIS') return 0.88;
+    return 1.0;
+  }
+
+  public getStanceOverdriveMult(): number {
+    const base = (this.gachaStats?.overdriveGainMult || 1.0) + this.overdriveGainBonus;
+    const stanceMult = this.tacticalStance === 'SINGULARITY' ? 1.45 : 1.0;
+    const doubleMult = this.doubleOverdriveTimer > 0 ? 2.0 : 1.0;
+    return base * stanceMult * doubleMult;
+  }
+
+  public setStance(stance: TacticalStance) {
+    if (!this.isRunning || this.isPaused) return;
+    if (this.tacticalStance === stance || this.stanceCooldown > 0) return;
+    this.tacticalStance = stance;
+    this.stanceCooldown = 1.4;
+
+    const meta: Record<TacticalStance, { label: string; color: string }> = {
+      ASSAULT: { label: '🔴 突擊姿態 ASSAULT · 火力超頻', color: '#f43f5e' },
+      AEGIS: { label: '🔵 堡壘姿態 AEGIS · 護盾反制', color: '#38bdf8' },
+      SINGULARITY: { label: '🟣 奇點姿態 SINGULARITY · 元素過載', color: '#c084fc' },
+    };
+    const info = meta[stance];
+    this.actionBanner = { text: info.label, color: info.color, timer: 1.0, maxTimer: 1.0 };
+    sound.playDash();
+
+    // Stance Shift Pulse (姿態切換脈衝)
+    const pulseRadius = this.stanceShiftBonusShield > 0 ? 210 : 150;
+    this.slashArcs.push({
+      x: this.snakeX,
+      y: this.snakeY,
+      angle: this.snakeAngle,
+      radius: pulseRadius,
+      life: 0.28,
+      maxLife: 0.28,
+      color: info.color,
+      fullCircle: true,
+    });
+    if (this.stanceShiftBonusShield > 0) {
+      this.snakeShield = Math.min(this.snakeMaxShield, this.snakeShield + this.stanceShiftBonusShield);
+      this.addDamageNumber(this.snakeX, this.snakeY - 34, `+${this.stanceShiftBonusShield} 護盾`, info.color);
+    }
+    for (const enemy of this.enemies) {
+      const dx = enemy.x - this.snakeX;
+      const dy = enemy.y - this.snakeY;
+      const d = Math.hypot(dx, dy);
+      if (d <= pulseRadius + enemy.radius) {
+        const dmg = (this.stanceShiftBonusShield > 0 ? 115 : 55) * this.globalDamageMult;
+        this.applyDamageToEnemy(enemy, dmg, 'Stance Shift Pulse');
+        if (!enemy.isBoss && d > 1) {
+          enemy.x += (dx / d) * 48;
+          enemy.y += (dy / d) * 48;
+        }
+      }
+    }
+  }
+
+  public cycleStance() {
+    const order: TacticalStance[] = ['ASSAULT', 'AEGIS', 'SINGULARITY'];
+    const next = order[(order.indexOf(this.tacticalStance) + 1) % order.length];
+    this.setStance(next);
+  }
+
+  public triggerArcSlash() {
+    if (!this.isRunning || this.isPaused || this.arcSlashCooldown > 0) return;
     this.slashComboStep = (this.slashComboStep % 3) + 1;
     this.slashComboResetTimer = 1.2;
     const isFinisher = this.slashComboStep === 3;
-    this.musouSlashCooldown = isFinisher ? 0.34 : 0.22;
+    this.arcSlashCooldown = isFinisher ? 0.34 : 0.22;
 
-    const slashRadius = isFinisher ? 220 : 165;
-    const slashColor = this.musouActiveTimer > 0 ? '#facc15' : isFinisher ? '#f59e0b' : this.slashComboStep === 2 ? '#a855f7' : '#38bdf8';
+    const stanceRadiusMult = this.tacticalStance === 'ASSAULT' ? 1.15 : 1.0;
+    const slashRadius = (isFinisher ? 220 : 165) * stanceRadiusMult;
+    const slashColor = this.overdriveActiveTimer > 0 ? '#facc15' : isFinisher ? '#f59e0b' : this.slashComboStep === 2 ? '#a855f7' : '#38bdf8';
 
     this.slashArcs.push({
       x: this.snakeX,
@@ -416,7 +531,7 @@ export class GameEngine {
       this.environment.impartImpulse(this.snakeX, this.snakeY, 280, 85);
     }
 
-    // Combo rank damage bonus (+2% per combo, up to +80% for balanced late-game)
+    // Resonance chain damage bonus (+2% per hit, up to +80%)
     const comboBonus = 1 + Math.min(0.8, this.comboCount * 0.02);
     let hits = 0;
     for (const enemy of this.enemies) {
@@ -430,8 +545,11 @@ export class GameEngine {
         while (diff < -Math.PI) diff += Math.PI * 2;
         if (isFinisher || Math.abs(diff) <= Math.PI * 0.68 || dist < 70) {
           const baseDmg = isFinisher ? 190 : 120;
-          const dmg = (baseDmg + this.level * 14) * this.globalDamageMult * comboBonus * (this.musouActiveTimer > 0 ? 1.8 : 1);
-          this.applyDamageToEnemy(enemy, dmg, isFinisher ? 'Musou Finisher' : 'Musou Slash');
+          const dmg = (baseDmg + this.level * 14) * this.globalDamageMult * this.getStanceDamageMult() * comboBonus * (this.overdriveActiveTimer > 0 ? 1.8 : 1);
+          this.applyDamageToEnemy(enemy, dmg, isFinisher ? 'Nova Spin Finisher' : 'Arc Pulse Slash');
+          if (isFinisher && this.tacticalStance === 'SINGULARITY') {
+            this.applyElementalStatus(enemy, 'SHOCK');
+          }
           if (!enemy.isBoss && dist > 1) {
             const push = isFinisher ? 78 : 44;
             enemy.x += (dx / dist) * push;
@@ -442,24 +560,70 @@ export class GameEngine {
       }
     }
     if (hits > 0) {
-      this.addMusouCombo(hits);
-      const musouMult = this.gachaStats?.musouGainMult || 1.0;
-      this.musouGauge = Math.min(100, this.musouGauge + hits * (isFinisher ? 3.5 : 2.5) * musouMult);
+      this.addResonanceCombo(hits);
+      this.overdriveGauge = Math.min(100, this.overdriveGauge + hits * (isFinisher ? 3.5 : 2.5) * this.getStanceOverdriveMult());
     }
   }
 
-  public triggerMusouUltimate() {
-    if (!this.isRunning || this.isPaused || this.musouGauge < 100 || this.musouActiveTimer > 0) return;
-    this.musouGauge = 0;
-    this.musouActiveTimer = 3.5;
-    this.musouTickTimer = 0;
+  public triggerGravityPulse() {
+    if (!this.isRunning || this.isPaused || this.overdriveGauge < 50 || this.gravityPulseCooldown > 0) return;
+    this.overdriveGauge = Math.max(0, this.overdriveGauge - 50);
+    this.gravityPulseCooldown = this.gravityPulseCorrode ? 2.5 : 4.0;
+
+    const focalX = this.snakeX + Math.cos(this.snakeAngle) * 140;
+    const focalY = this.snakeY + Math.sin(this.snakeAngle) * 140;
+    const pullRadius = 330;
+
+    this.slashArcs.push({
+      x: focalX,
+      y: focalY,
+      angle: 0,
+      radius: pullRadius,
+      life: 0.42,
+      maxLife: 0.42,
+      color: '#c084fc',
+      fullCircle: true,
+    });
+    this.screenShake = Math.max(this.screenShake, 10);
+    this.actionBanner = { text: '🟣 奇點重力脈衝 · GRAVITY WELL!', color: '#c084fc', timer: 1.2, maxTimer: 1.2 };
+    sound.playLoopResonance();
+    this.environment.impartImpulse(focalX, focalY, 380, -110);
+
+    let pulled = 0;
+    for (const enemy of this.enemies) {
+      const dx = focalX - enemy.x;
+      const dy = focalY - enemy.y;
+      const dist = Math.hypot(dx, dy);
+      if (dist <= pullRadius + enemy.radius) {
+        if (!enemy.isBoss && dist > 20) {
+          enemy.x += dx * 0.68;
+          enemy.y += dy * 0.68;
+        }
+        const dmg = (150 + this.level * 16) * this.globalDamageMult * this.getStanceDamageMult();
+        this.applyDamageToEnemy(enemy, dmg, 'Singularity Gravity Pulse');
+        this.applyElementalStatus(enemy, 'FROST');
+        this.applyElementalStatus(enemy, 'SHOCK');
+        if (this.gravityPulseCorrode) {
+          this.applyElementalStatus(enemy, 'CORRODE');
+        }
+        pulled++;
+      }
+    }
+    if (pulled > 0) this.addResonanceCombo(pulled);
+  }
+
+  public triggerOverdriveBurst() {
+    if (!this.isRunning || this.isPaused || this.overdriveGauge < 100 || this.overdriveActiveTimer > 0) return;
+    this.overdriveGauge = 0;
+    this.overdriveActiveTimer = 3.8;
+    this.overdriveTickTimer = 0;
     this.screenShake = 14;
-    this.actionBanner = { text: '無雙亂舞！！MUSOU RAGE!', color: '#facc15', timer: 1.8, maxTimer: 1.8 };
+    this.actionBanner = { text: '⚡ 星穹過載解放！！OVERDRIVE BURST!', color: '#facc15', timer: 1.8, maxTimer: 1.8 };
     sound.playLoopResonance();
     this.environment.impartImpulse(this.snakeX, this.snakeY, 450, 120);
   }
 
-  public addMusouCombo(amount: number) {
+  public addResonanceCombo(amount: number) {
     this.comboCount += amount;
     this.comboTimer = 4.2;
   }
@@ -478,7 +642,7 @@ export class GameEngine {
       this.isDashing = true;
       this.dashTimer = this.dashDuration;
       this.dodgeInvulnTimer = this.dashDuration + 0.08;
-      this.dashCooldown = this.maxDashCooldown;
+      this.dashCooldown = this.maxDashCooldown * (this.tacticalStance === 'SINGULARITY' ? 0.8 : 1.0);
       this.isBlocking = false;
       // Dodge heals +8 HP (+ talisman combo bonus)
       const healAmt = 8 + (this.gachaStats?.dodgeHealBonus || 0);
@@ -616,11 +780,19 @@ export class GameEngine {
       this.screenShake = Math.max(0, this.screenShake - dt * 20);
     }
 
-    // Musou timers
+    // Tactical combat timers
     if (this.isBlocking) this.blockHoldTime += rawDt;
     if (this.parryFlashTimer > 0) this.parryFlashTimer = Math.max(0, this.parryFlashTimer - rawDt);
     if (this.dodgeInvulnTimer > 0) this.dodgeInvulnTimer = Math.max(0, this.dodgeInvulnTimer - rawDt);
-    if (this.musouSlashCooldown > 0) this.musouSlashCooldown = Math.max(0, this.musouSlashCooldown - rawDt);
+    if (this.arcSlashCooldown > 0) this.arcSlashCooldown = Math.max(0, this.arcSlashCooldown - rawDt);
+    if (this.stanceCooldown > 0) this.stanceCooldown = Math.max(0, this.stanceCooldown - rawDt);
+    if (this.gravityPulseCooldown > 0) this.gravityPulseCooldown = Math.max(0, this.gravityPulseCooldown - rawDt);
+    if (this.doubleOverdriveTimer > 0) this.doubleOverdriveTimer = Math.max(0, this.doubleOverdriveTimer - rawDt);
+    if (this.lastReactionTimer > 0) this.lastReactionTimer = Math.max(0, this.lastReactionTimer - rawDt);
+    if (this.activeEventAlert) {
+      this.activeEventAlert.timer -= rawDt;
+      if (this.activeEventAlert.timer <= 0) this.activeEventAlert = null;
+    }
     if (this.slashComboResetTimer > 0) {
       this.slashComboResetTimer -= rawDt;
       if (this.slashComboResetTimer <= 0) this.slashComboStep = 0;
@@ -649,13 +821,13 @@ export class GameEngine {
       if (this.slashArcs[i].life <= 0) this.slashArcs.splice(i, 1);
     }
 
-    // Active Musou Ultimate storm
-    if (this.musouActiveTimer > 0) {
-      this.musouActiveTimer = Math.max(0, this.musouActiveTimer - rawDt);
-      this.musouTickTimer -= rawDt;
-      if (this.musouTickTimer <= 0) {
-        this.musouTickTimer = 0.16;
-        const stormRadius = 260;
+    // Active Overdrive Burst storm
+    if (this.overdriveActiveTimer > 0) {
+      this.overdriveActiveTimer = Math.max(0, this.overdriveActiveTimer - rawDt);
+      this.overdriveTickTimer -= rawDt;
+      if (this.overdriveTickTimer <= 0) {
+        this.overdriveTickTimer = 0.16;
+        const stormRadius = 265;
         this.slashArcs.push({
           x: this.snakeX,
           y: this.snakeY,
@@ -670,12 +842,12 @@ export class GameEngine {
         for (const enemy of this.enemies) {
           const dist = Math.hypot(enemy.x - this.snakeX, enemy.y - this.snakeY);
           if (dist <= stormRadius + enemy.radius) {
-            this.applyDamageToEnemy(enemy, (130 + this.level * 15) * this.globalDamageMult, 'Musou Storm');
+            this.applyDamageToEnemy(enemy, (135 + this.level * 15) * this.globalDamageMult * this.getStanceDamageMult(), 'Overdrive Storm');
             hits++;
           }
         }
-        if (hits > 0) this.addMusouCombo(hits);
-        // Clear enemy projectiles inside Musou storm
+        if (hits > 0) this.addResonanceCombo(hits);
+        // Clear enemy projectiles inside Overdrive storm
         for (let i = this.projectiles.length - 1; i >= 0; i--) {
           const p = this.projectiles[i];
           if (p.source === 'enemy' && Math.hypot(p.x - this.snakeX, p.y - this.snakeY) <= stormRadius) {
@@ -685,12 +857,45 @@ export class GameEngine {
       }
     }
 
+    // AEGIS Stance: passive body bullet-eraser pulse every 2.4s
+    if (this.tacticalStance === 'AEGIS') {
+      this.aegisInterceptTimer -= dt;
+      if (this.aegisInterceptTimer <= 0) {
+        this.aegisInterceptTimer = 2.4;
+        for (let i = this.projectiles.length - 1; i >= 0; i--) {
+          const p = this.projectiles[i];
+          if (p.source !== 'enemy') continue;
+          const nearHead = Math.hypot(p.x - this.snakeX, p.y - this.snakeY) < 120;
+          const nearSeg = !nearHead && this.segments.some((s) => Math.hypot(p.x - s.x, p.y - s.y) < 75);
+          if (nearHead || nearSeg) {
+            this.projectiles.splice(i, 1);
+            this.addParticle(p.x, p.y, 0, 0, '#38bdf8', 0.25, 6, 'circle');
+            this.addDamageNumber(p.x, p.y - 8, 'AEGIS 消彈', '#38bdf8');
+            break;
+          }
+        }
+      }
+    }
+
+    // Reactor Auto-Shield Upgrade Pulse
+    if (this.reactorAutoShieldLevel > 0) {
+      this.reactorAutoPulseTimer -= dt;
+      if (this.reactorAutoPulseTimer <= 0) {
+        this.reactorAutoPulseTimer = Math.max(5.5, 10 - this.reactorAutoShieldLevel * 1.2);
+        const shieldGrant = 25 + this.reactorAutoShieldLevel * 12;
+        this.snakeShield = Math.min(this.snakeMaxShield, this.snakeShield + shieldGrant);
+        this.triggerShieldPulse(this.reactorX, this.reactorY, 210, (90 + this.level * 12) * this.globalDamageMult);
+        this.addDamageNumber(this.reactorX, this.reactorY - 40, `⚡ 反應爐護盾脈衝 +${shieldGrant}`, '#38bdf8');
+      }
+    }
+
     // Update dynamic atmospheric battlefield environment
     this.environment.update(dt, this.wave % 5 === 0);
 
-    // Shield passive regeneration
+    // Shield passive regeneration (modified by Tactical Stance)
     if (this.snakeShield < this.snakeMaxShield) {
-      this.snakeShield = Math.min(this.snakeMaxShield, this.snakeShield + dt * 8);
+      const shieldRegenMult = this.tacticalStance === 'AEGIS' ? 2.2 : this.tacticalStance === 'ASSAULT' ? 0.5 : 1.0;
+      this.snakeShield = Math.min(this.snakeMaxShield, this.snakeShield + dt * 8 * shieldRegenMult);
     }
 
     // Dash timer
@@ -725,6 +930,9 @@ export class GameEngine {
 
     // Enemies (Enhanced AI & Formations)
     this.updateEnemies(dt);
+
+    // Dynamic Battlefield Tactical Events (能源中繼塔 / 離子風暴 / 懸賞菁英)
+    this.updateBattlefieldEvents(dt);
 
     // Items & Magnet
     this.updateItems(dt);
@@ -1114,8 +1322,8 @@ export class GameEngine {
     const turnSpeed = this.isDashing ? 8.5 : 6.2;
     this.snakeAngle += diff * Math.min(1, turnSpeed * dt);
 
-    // Current speed
-    const currentSpeed = this.snakeSpeed * (this.isDashing ? DASH_SPEED_MULTIPLIER : 1.0);
+    // Current speed (scaled by Tactical Stance)
+    const currentSpeed = this.snakeSpeed * this.getStanceSpeedMult() * (this.isDashing ? DASH_SPEED_MULTIPLIER : 1.0);
     this.snakeX += Math.cos(this.snakeAngle) * currentSpeed * dt;
     this.snakeY += Math.sin(this.snakeAngle) * currentSpeed * dt;
 
@@ -1354,7 +1562,7 @@ export class GameEngine {
       const def = TURRET_CATALOG[seg.turretType];
       if (!def) continue;
 
-      const effectiveInterval = (def.fireInterval * 1.4) / (this.fireRateMult * (1 + seg.turretLevel * 0.12));
+      const effectiveInterval = (def.fireInterval * 1.4) / (this.fireRateMult * this.getStanceFireRateMult() * (1 + seg.turretLevel * 0.12));
       if (now - seg.lastFireTime < effectiveInterval) continue;
 
       if (seg.turretType === 'MINE_LAYER') {
@@ -1465,7 +1673,8 @@ export class GameEngine {
 
     for (let c = 0; c < maxChains && currentTarget; c++) {
       hitSet.add(currentTarget.id);
-      this.applyDamageToEnemy(currentTarget, damage * Math.pow(0.88, c), 'Tesla Spire');
+      this.applyDamageToEnemy(currentTarget, damage * Math.pow(0.88, c) * this.getStanceDamageMult(), 'Tesla Spire');
+      this.applyElementalStatus(currentTarget, 'SHOCK');
       this.addLightningEffect(prevX, prevY, currentTarget.x, currentTarget.y, '#38bdf8');
 
       prevX = currentTarget.x;
@@ -1639,11 +1848,15 @@ export class GameEngine {
               this.projectiles.splice(i, 1);
               break;
             } else {
-              this.applyDamageToEnemy(enemy, p.damage, 'Kinetic Battery');
-              if (p.slowAmount) enemy.slowTimer = 2.0;
+              this.applyDamageToEnemy(enemy, p.damage * this.getStanceDamageMult(), 'Kinetic Battery');
+              if (p.slowAmount) {
+                enemy.slowTimer = Math.max(enemy.slowTimer, 2.0);
+                this.applyElementalStatus(enemy, 'FROST');
+              }
               if (p.burnDamage) {
-                enemy.burnTimer = 3.0;
+                enemy.burnTimer = Math.max(enemy.burnTimer, 3.0);
                 enemy.burnDps = p.burnDamage;
+                this.applyElementalStatus(enemy, 'BURN');
               }
 
               if (p.pierceLeft && p.pierceLeft > 0) {
@@ -1752,6 +1965,9 @@ export class GameEngine {
         if (dist < enemy.radius + puddle.radius) {
           this.applyDamageToEnemy(enemy, puddle.damagePerSec * dt, 'Venom Sprayer', false);
           enemy.slowTimer = Math.max(enemy.slowTimer, 0.5);
+          if (!enemy.corrodeTimer || enemy.corrodeTimer < 1.5) {
+            this.applyElementalStatus(enemy, 'CORRODE');
+          }
         }
       }
     }
@@ -1802,16 +2018,29 @@ export class GameEngine {
       // Geometric rotation
       enemy.rotation += enemy.rotationSpeed;
 
-      // Status effects
+      // Status effects & Elemental Timers
       if (enemy.burnTimer > 0) {
         enemy.burnTimer -= dt;
         this.applyDamageToEnemy(enemy, enemy.burnDps * dt, 'Burn DOT', false);
       }
-      if (enemy.slowTimer > 0) {
-        enemy.slowTimer -= dt;
+      if (enemy.slowTimer > 0) enemy.slowTimer -= dt;
+      if (enemy.frostTimer && enemy.frostTimer > 0) enemy.frostTimer = Math.max(0, enemy.frostTimer - dt);
+      if (enemy.shockTimer && enemy.shockTimer > 0) enemy.shockTimer = Math.max(0, enemy.shockTimer - dt);
+      if (enemy.corrodeTimer && enemy.corrodeTimer > 0) enemy.corrodeTimer = Math.max(0, enemy.corrodeTimer - dt);
+      if (enemy.vulnerableTimer && enemy.vulnerableTimer > 0) enemy.vulnerableTimer = Math.max(0, enemy.vulnerableTimer - dt);
+      if (enemy.stunTimer && enemy.stunTimer > 0) {
+        enemy.stunTimer = Math.max(0, enemy.stunTimer - dt);
+      }
+      if (enemy.isBounty && enemy.bountyTimer !== undefined) {
+        enemy.bountyTimer -= dt;
+        if (enemy.bountyTimer <= 0) {
+          enemy.isBounty = false;
+          this.addDamageNumber(enemy.x, enemy.y - 24, '懸賞目標脫逃', '#94a3b8');
+        }
       }
 
-      const speedFactor = enemy.slowTimer > 0 ? 0.5 : 1.0;
+      const isStunned = !enemy.isBoss && (enemy.stunTimer || 0) > 0;
+      const speedFactor = isStunned ? 0 : enemy.slowTimer > 0 ? 0.5 : 1.0;
       const rhythmMultiplier = (isMovingPhase || enemy.isBoss) ? 1.0 : 0.0;
       const currentSpeed = enemy.speed * speedFactor * rhythmMultiplier;
 
@@ -1834,7 +2063,7 @@ export class GameEngine {
       enemy.moveTimer = (enemy.moveTimer || 0) + dt;
 
       // --- SYNCHRONIZED SIMULTANEOUS SALVO ATTACKS (全部敵機同時向心發射) ---
-      if (shouldFireSalvo) {
+      if (shouldFireSalvo && !isStunned) {
         if (!playedSalvoSound && this.enemies.length > 0) {
           sound.playSynchronizedSalvo();
           playedSalvoSound = true;
@@ -2396,6 +2625,14 @@ export class GameEngine {
     const isCrit = Math.random() < this.critChance;
     let finalDamage = Math.round(amount * (isCrit ? 1.85 : 1.0));
 
+    // Elemental Armor-Break & Corrosion vulnerability multipliers
+    if (enemy.corrodeTimer && enemy.corrodeTimer > 0) {
+      finalDamage = Math.round(finalDamage * 1.2);
+    }
+    if (enemy.vulnerableTimer && enemy.vulnerableTimer > 0) {
+      finalDamage = Math.round(finalDamage * 1.35);
+    }
+
     // 回合遞增減傷系統 (Wave-based Damage Reduction: 1=+0%, 2=5%, 3=10%, 4=15%, 5=20%)
     const waveDamageReduction = Math.min(0.20, Math.max(0, (this.wave - 1) * 0.05));
     if (waveDamageReduction > 0) {
@@ -2499,6 +2736,29 @@ export class GameEngine {
       });
     }
 
+    if (enemy.isBounty) {
+      this.doubleOverdriveTimer = 5.0;
+      this.overdriveGauge = Math.min(100, this.overdriveGauge + 25);
+      this.items.push({
+        id: Math.random().toString(),
+        x: enemy.x,
+        y: enemy.y,
+        type: 'scrap',
+        value: 45,
+        radius: 12,
+      });
+      this.items.push({
+        id: Math.random().toString(),
+        x: enemy.x + 16,
+        y: enemy.y - 10,
+        type: 'repair',
+        value: 80,
+        radius: 11,
+      });
+      this.actionBanner = { text: '💎 懸賞擊破！雙倍過載充能 5 秒！', color: '#facc15', timer: 1.8, maxTimer: 1.8 };
+      this.addDamageNumber(enemy.x, enemy.y - 36, '💎 BOUNTY +45 零件', '#facc15');
+    }
+
     if (enemy.isBoss) {
       this.screenShake = 22;
       this.addDamageNumber(enemy.x, enemy.y - 45, '⚡ 幾何泰坦討伐成功！', '#22c55e');
@@ -2538,9 +2798,206 @@ export class GameEngine {
     }
   }
 
+  public applyElementalStatus(enemy: Enemy, element: ElementTag) {
+    if (enemy.hp <= 0) return;
+
+    const stanceElemMult = this.tacticalStance === 'SINGULARITY' ? 1.4 : 1.0;
+    const reactionMult = this.elementalDamageMult * stanceElemMult * this.globalDamageMult;
+    const radiusMult = this.elementalRadiusMult;
+
+    // Helper to record reaction
+    const triggerReactionBanner = (label: string, color: string) => {
+      this.stats.elementalReactionsTriggered = (this.stats.elementalReactionsTriggered || 0) + 1;
+      this.lastReactionText = label;
+      this.lastReactionTimer = 2.6;
+      this.addDamageNumber(enemy.x, enemy.y - 26, label, color);
+    };
+
+    // 1. FROST + BURN -> Thermal Shatter (熱震碎裂)
+    if ((element === 'BURN' && (enemy.frostTimer || 0) > 0) || (element === 'FROST' && enemy.burnTimer > 0)) {
+      enemy.frostTimer = 0;
+      enemy.burnTimer = 0;
+      const blastR = 135 * radiusMult;
+      const dmg = (145 + this.level * 14) * reactionMult;
+      this.detonateExplosion(enemy.x, enemy.y, blastR, dmg, 'Thermal Shatter', false);
+      this.slashArcs.push({ x: enemy.x, y: enemy.y, angle: 0, radius: blastR, life: 0.25, maxLife: 0.25, color: '#fb923c', fullCircle: true });
+      triggerReactionBanner('❄️🔥 熱震碎裂 SHATTER!', '#fb923c');
+      return;
+    }
+
+    // 2. FROST + SHOCK -> Superconduct (超導脆化: 護甲崩解 +35% 承傷 + 額外連鎖)
+    if ((element === 'SHOCK' && (enemy.frostTimer || 0) > 0) || (element === 'FROST' && (enemy.shockTimer || 0) > 0)) {
+      enemy.frostTimer = 0;
+      enemy.shockTimer = 0;
+      enemy.vulnerableTimer = Math.max(enemy.vulnerableTimer || 0, 4.5);
+      const dmg = (110 + this.level * 11) * reactionMult;
+      let jumps = 0;
+      for (const other of this.enemies) {
+        if (other.id !== enemy.id && jumps < 3 && Math.hypot(other.x - enemy.x, other.y - enemy.y) < 210 * radiusMult) {
+          other.vulnerableTimer = Math.max(other.vulnerableTimer || 0, 4.0);
+          this.applyDamageToEnemy(other, dmg, 'Superconduct Arc');
+          this.addLightningEffect(enemy.x, enemy.y, other.x, other.y, '#67e8f9');
+          jumps++;
+        }
+      }
+      triggerReactionBanner('❄️⚡ 超導脆化 VULNERABLE!', '#67e8f9');
+      return;
+    }
+
+    // 3. BURN + SHOCK -> Plasma Overload (電漿超載: 範圍爆破 + 消彈 + 過載充能)
+    if ((element === 'SHOCK' && enemy.burnTimer > 0) || (element === 'BURN' && (enemy.shockTimer || 0) > 0)) {
+      enemy.burnTimer = 0;
+      enemy.shockTimer = 0;
+      const blastR = 165 * radiusMult;
+      const dmg = (160 + this.level * 15) * reactionMult;
+      this.detonateExplosion(enemy.x, enemy.y, blastR, dmg, 'Plasma Overload', false);
+      this.overdriveGauge = Math.min(100, this.overdriveGauge + 4 * this.getStanceOverdriveMult());
+      for (let i = this.projectiles.length - 1; i >= 0; i--) {
+        const p = this.projectiles[i];
+        if (p.source === 'enemy' && Math.hypot(p.x - enemy.x, p.y - enemy.y) <= blastR) {
+          this.projectiles.splice(i, 1);
+        }
+      }
+      this.slashArcs.push({ x: enemy.x, y: enemy.y, angle: 0, radius: blastR, life: 0.28, maxLife: 0.28, color: '#e879f9', fullCircle: true });
+      triggerReactionBanner('🔥⚡ 電漿超載 OVERLOAD!', '#e879f9');
+      return;
+    }
+
+    // 4. CORRODE + (BURN or SHOCK) -> Toxic Detonation (劇毒爆燃)
+    if ((element === 'BURN' || element === 'SHOCK') && (enemy.corrodeTimer || 0) > 0) {
+      enemy.corrodeTimer = 0;
+      const blastR = 145 * radiusMult;
+      const pctDmg = Math.min(enemy.isBoss ? 320 : 450, enemy.maxHp * 0.08);
+      const dmg = (120 + pctDmg + this.level * 10) * reactionMult;
+      this.detonateExplosion(enemy.x, enemy.y, blastR, dmg, 'Toxic Detonation', false);
+      this.slashArcs.push({ x: enemy.x, y: enemy.y, angle: 0, radius: blastR, life: 0.28, maxLife: 0.28, color: '#4ade80', fullCircle: true });
+      triggerReactionBanner('☣️💥 劇毒爆燃 DETONATE!', '#4ade80');
+      return;
+    }
+
+    // Otherwise apply the elemental mark
+    if (element === 'FROST') enemy.frostTimer = 4.0;
+    else if (element === 'BURN') enemy.burnTimer = Math.max(enemy.burnTimer, 3.5);
+    else if (element === 'SHOCK') enemy.shockTimer = 4.0;
+    else if (element === 'CORRODE') enemy.corrodeTimer = 4.5;
+  }
+
+  private updateBattlefieldEvents(dt: number) {
+    // 1. Trigger periodic dynamic battlefield events
+    this.nextEventTimer -= dt;
+    if (this.nextEventTimer <= 0) {
+      this.nextEventTimer = 32;
+      const roll = Math.random();
+      if (roll < 0.38 && !this.activeRelay) {
+        // Spawn Energy Relay Capture Tower
+        const ang = Math.random() * Math.PI * 2;
+        const dist = 260 + Math.random() * 280;
+        this.activeRelay = {
+          id: Math.random().toString(),
+          x: this.reactorX + Math.cos(ang) * dist,
+          y: this.reactorY + Math.sin(ang) * dist,
+          radius: 95,
+          progress: 0,
+          timeLeft: 18,
+          maxTime: 18,
+        };
+        this.activeEventAlert = {
+          title: '⚡ 戰術事件：能源中繼塔降臨',
+          subtitle: '進入青色六角力場佔領 3.5 秒，修復核心並觸發全場 EMP 癱瘓！',
+          color: '#22d3ee',
+          timer: 4.5,
+        };
+      } else if (roll < 0.72) {
+        // Spawn Ion Storm telegraphed strike zones
+        const count = 5;
+        for (let k = 0; k < count; k++) {
+          const ang = Math.random() * Math.PI * 2;
+          const dist = 160 + Math.random() * 440;
+          this.ionStrikes.push({
+            id: Math.random().toString(),
+            x: this.reactorX + Math.cos(ang) * dist,
+            y: this.reactorY + Math.sin(ang) * dist,
+            radius: 105,
+            timer: 1.7 + k * 0.25,
+            maxTimer: 1.7 + k * 0.25,
+          });
+        }
+        this.activeEventAlert = {
+          title: '☄️ 戰術事件：軌道離子風暴',
+          subtitle: '敵我皆會受創！將敵群引入紅圈轟炸，或極限閃避觸發子彈時間！',
+          color: '#f43f5e',
+          timer: 4.0,
+        };
+      } else {
+        // Promote an existing non-boss enemy or spawn a Golden Bounty Anomaly
+        const candidates = this.enemies.filter((e) => !e.isBoss && !e.isBounty);
+        if (candidates.length > 0) {
+          const chosen = candidates[Math.floor(Math.random() * candidates.length)];
+          chosen.isBounty = true;
+          chosen.bountyTimer = 16;
+          chosen.maxHp = Math.round(chosen.maxHp * 2.2);
+          chosen.hp = chosen.maxHp;
+          chosen.radius = Math.round(chosen.radius * 1.25);
+          chosen.color = '#facc15';
+          this.activeEventAlert = {
+            title: '💎 戰術事件：金色懸賞核心出現',
+            subtitle: '16 秒內擊破金色標記目標，獲得 +45 零件與 5 秒雙倍過載充能！',
+            color: '#facc15',
+            timer: 4.5,
+          };
+        }
+      }
+    }
+
+    // 2. Update active Energy Relay capture
+    if (this.activeRelay) {
+      const relay = this.activeRelay;
+      relay.timeLeft -= dt;
+      const dist = Math.hypot(this.snakeX - relay.x, this.snakeY - relay.y);
+      if (dist <= relay.radius + SNAKE_HEAD_RADIUS) {
+        relay.progress = Math.min(1, relay.progress + dt / 3.5);
+        if (relay.progress >= 1) {
+          // Relay Captured!
+          this.stats.relaysCaptured = (this.stats.relaysCaptured || 0) + 1;
+          this.reactorHp = Math.min(this.reactorMaxHp, this.reactorHp + 220);
+          this.overdriveGauge = Math.min(100, this.overdriveGauge + 35);
+          this.snakeShield = this.snakeMaxShield;
+          sound.playLoopResonance();
+          this.screenShake = 12;
+          this.slashArcs.push({ x: relay.x, y: relay.y, angle: 0, radius: 520, life: 0.45, maxLife: 0.45, color: '#22d3ee', fullCircle: true });
+          for (const e of this.enemies) {
+            if (!e.isBoss) {
+              e.stunTimer = Math.max(e.stunTimer || 0, 2.2);
+              this.applyElementalStatus(e, 'SHOCK');
+            }
+          }
+          this.actionBanner = { text: '⚡ 中繼塔啟動！全場 EMP 癱瘓 +220 核心修復！', color: '#22d3ee', timer: 1.8, maxTimer: 1.8 };
+          this.activeRelay = null;
+        }
+      } else if (relay.timeLeft <= 0) {
+        this.activeRelay = null;
+      }
+    }
+
+    // 3. Update Ion Storm strikes
+    for (let i = this.ionStrikes.length - 1; i >= 0; i--) {
+      const zone = this.ionStrikes[i];
+      zone.timer -= dt;
+      if (zone.timer <= 0) {
+        // Detonate Ion Strike!
+        this.detonateExplosion(zone.x, zone.y, zone.radius, (260 + this.level * 18) * this.globalDamageMult, 'Orbital Ion Strike', true);
+        this.slashArcs.push({ x: zone.x, y: zone.y, angle: 0, radius: zone.radius, life: 0.3, maxLife: 0.3, color: '#f43f5e', fullCircle: true });
+        if (Math.hypot(this.snakeX - zone.x, this.snakeY - zone.y) <= zone.radius + SNAKE_HEAD_RADIUS) {
+          this.damageSnake(28);
+        }
+        this.ionStrikes.splice(i, 1);
+      }
+    }
+  }
+
   private damageSnake(amount: number) {
-    // 1. Invulnerable during Musou Ultimate
-    if (this.musouActiveTimer > 0) {
+    // 1. Invulnerable during Overdrive Burst
+    if (this.overdriveActiveTimer > 0) {
       return;
     }
 
@@ -2548,9 +3005,8 @@ export class GameEngine {
     if (this.dodgeInvulnTimer > 0) {
       if (this.slowMoTimer <= 0) {
         this.slowMoTimer = 0.45;
-        this.musouGauge = Math.min(100, this.musouGauge + 20);
-        this.addMusouCombo(10);
-        // Perfect Dodge bonus heal (+25 HP)
+        this.overdriveGauge = Math.min(100, this.overdriveGauge + 20 * this.getStanceOverdriveMult());
+        this.addResonanceCombo(10);
         const perfectHeal = 25;
         this.snakeHp = Math.min(this.snakeMaxHp, this.snakeHp + perfectHeal);
         this.actionBanner = { text: '極限閃避！EVADE +25 HP!', color: '#38bdf8', timer: 1.1, maxTimer: 1.1 };
@@ -2562,14 +3018,15 @@ export class GameEngine {
 
     // 3. Block / Perfect Parry (格擋 / 完美格擋)
     if (this.isBlocking) {
-      const effectiveParryWindow = this.PARRY_WINDOW + (this.gachaStats?.parryWindowBonus || 0);
+      const aegisBonus = this.tacticalStance === 'AEGIS' ? 0.1 : 0;
+      const effectiveParryWindow = this.PARRY_WINDOW + aegisBonus + (this.gachaStats?.parryWindowBonus || 0);
       if (this.blockHoldTime <= effectiveParryWindow) {
         // PERFECT PARRY!
         this.hitStopTimer = 0.08;
         this.parryFlashTimer = 0.35;
         this.screenShake = 12;
-        this.musouGauge = Math.min(100, this.musouGauge + 25);
-        this.addMusouCombo(15);
+        this.overdriveGauge = Math.min(100, this.overdriveGauge + 25 * this.getStanceOverdriveMult());
+        this.addResonanceCombo(15);
         this.actionBanner = { text: '完美格擋！PERFECT PARRY!', color: '#facc15', timer: 1.2, maxTimer: 1.2 };
         this.addDamageNumber(this.snakeX, this.snakeY - 40, 'PARRY!', '#facc15');
         sound.playLoopResonance();
@@ -2599,8 +3056,9 @@ export class GameEngine {
           const dy = enemy.y - this.snakeY;
           const d = Math.hypot(dx, dy);
           if (d <= parryRadius + enemy.radius) {
-            this.applyDamageToEnemy(enemy, 360 * this.globalDamageMult, 'Perfect Parry Counter');
+            this.applyDamageToEnemy(enemy, 360 * this.globalDamageMult * this.getStanceDamageMult(), 'Perfect Parry Counter');
             enemy.slowTimer = Math.max(enemy.slowTimer, 2.0);
+            this.applyElementalStatus(enemy, 'SHOCK');
             if (!enemy.isBoss && d > 1) {
               enemy.x += (dx / d) * 85;
               enemy.y += (dy / d) * 85;
@@ -2611,10 +3069,14 @@ export class GameEngine {
       } else {
         // Standard Guard Block (-75% damage)
         amount = amount * 0.25;
-        this.musouGauge = Math.min(100, this.musouGauge + 5);
+        this.overdriveGauge = Math.min(100, this.overdriveGauge + 5 * this.getStanceOverdriveMult());
         this.addDamageNumber(this.snakeX, this.snakeY - 30, '格擋!', '#93c5fd');
       }
     }
+
+    // Apply Tactical Stance incoming damage modifier
+    if (this.tacticalStance === 'AEGIS') amount *= 0.7;
+    else if (this.tacticalStance === 'ASSAULT') amount *= 1.2;
 
     let remaining = amount;
     if (this.snakeShield > 0) {
@@ -2849,8 +3311,8 @@ export class GameEngine {
     const shakeX = (Math.random() - 0.5) * this.screenShake;
     const shakeY = (Math.random() - 0.5) * this.screenShake;
 
-    // Dynamic zoom punch during Musou Rage / Perfect Parry / Slow-Mo
-    const actionZoomBoost = this.musouActiveTimer > 0 ? 1.05 : this.parryFlashTimer > 0 ? 1.07 : this.slowMoTimer > 0 ? 1.04 : 1.0;
+    // Dynamic zoom punch during Overdrive Burst / Perfect Parry / Slow-Mo
+    const actionZoomBoost = this.overdriveActiveTimer > 0 ? 1.05 : this.parryFlashTimer > 0 ? 1.07 : this.slowMoTimer > 0 ? 1.04 : 1.0;
     const effectiveZoom = this.cameraZoom * actionZoomBoost;
 
     // Apply subtle 2.5D depth tilt while preserving rich original artwork
@@ -2884,13 +3346,14 @@ export class GameEngine {
     // 6. Floating Atmospheric Dust Motes & Cosmic Shimmer
     this.environment.drawAtmosphericDust(ctx, bounds.minX, bounds.minY, visW, visH);
 
-    // 7. Active High-Contrast Entities (2.5D Ground Shadows + Elevated Entities + Musou FX)
+    // 7. Active High-Contrast Entities (2.5D Ground Shadows + Battlefield Events + Tactical FX)
     this.drawFloorHazards(ctx);
+    this.drawBattlefieldEvents(ctx);
     this.draw25DShadows(ctx);
     this.drawReactor(ctx);
     this.drawItems(ctx);
     this.drawSnake(ctx);
-    this.drawMusouCombatFX(ctx);
+    this.drawTacticalCombatFX(ctx);
     this.drawDrones(ctx);
     this.drawGeometricEnemies(ctx);
     this.drawProjectiles(ctx);
@@ -2900,10 +3363,10 @@ export class GameEngine {
 
     ctx.restore(); // Restore camera transform
 
-    // 8. Screen Space Depth Vignette, Top Boss Health Bar & Musou Overlay
+    // 8. Screen Space Depth Vignette, Top Boss Health Bar & Tactical Overlay
     this.drawDepthAtmosphere(ctx, width, height, isBossWave);
     this.drawBossScreenHealthBar(ctx, width, height);
-    this.drawMusouOverlay(ctx, width, height);
+    this.drawTacticalOverlay(ctx, width, height);
 
     ctx.restore(); // Restore root canvas state
   }
@@ -2982,8 +3445,120 @@ export class GameEngine {
     ctx.restore();
   }
 
-  private drawMusouCombatFX(ctx: CanvasRenderingContext2D) {
+  private drawBattlefieldEvents(ctx: CanvasRenderingContext2D) {
     ctx.save();
+
+    // 1. Energy Relay Capture Zone
+    if (this.activeRelay) {
+      const r = this.activeRelay;
+      const pulse = 0.8 + Math.sin(performance.now() * 0.008) * 0.2;
+      ctx.save();
+      ctx.translate(r.x, r.y);
+
+      // Outer pulsing ring
+      ctx.strokeStyle = '#22d3ee';
+      ctx.lineWidth = 3;
+      ctx.globalAlpha = 0.75 * pulse;
+      ctx.beginPath();
+      ctx.arc(0, 0, r.radius, 0, Math.PI * 2);
+      ctx.stroke();
+
+      // Fill area
+      ctx.fillStyle = 'rgba(34, 211, 238, 0.12)';
+      ctx.fill();
+
+      // Progress arc
+      if (r.progress > 0) {
+        ctx.strokeStyle = '#facc15';
+        ctx.lineWidth = 6;
+        ctx.globalAlpha = 0.95;
+        ctx.beginPath();
+        ctx.arc(0, 0, r.radius - 6, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * r.progress);
+        ctx.stroke();
+      }
+
+      // Label
+      ctx.globalAlpha = 1;
+      ctx.fillStyle = '#e0f2fe';
+      ctx.font = 'bold 13px "Microsoft JhengHei", sans-serif';
+      ctx.textAlign = 'center';
+      ctx.fillText(`⚡ 能源中繼塔 ${Math.round(r.progress * 100)}% (${Math.ceil(r.timeLeft)}s)`, 0, -r.radius - 10);
+      ctx.restore();
+    }
+
+    // 2. Ion Storm Telegraphed Strike Zones
+    for (const zone of this.ionStrikes) {
+      const progress = 1 - Math.max(0, zone.timer / zone.maxTimer);
+      ctx.save();
+      ctx.translate(zone.x, zone.y);
+      ctx.strokeStyle = '#f43f5e';
+      ctx.lineWidth = 2.5;
+      ctx.setLineDash([8, 6]);
+      ctx.beginPath();
+      ctx.arc(0, 0, zone.radius, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.setLineDash([]);
+
+      // Expanding inner warning fill
+      ctx.fillStyle = 'rgba(244, 63, 94, 0.22)';
+      ctx.beginPath();
+      ctx.arc(0, 0, zone.radius * progress, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+    }
+
+    // 3. Bounty Anomaly & Elemental Status Indicators on Enemies
+    for (const e of this.enemies) {
+      if (e.isBounty) {
+        ctx.save();
+        ctx.strokeStyle = '#facc15';
+        ctx.lineWidth = 3;
+        ctx.beginPath();
+        ctx.arc(e.x, e.y, e.radius + 12 + Math.sin(performance.now() * 0.015) * 4, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.fillStyle = '#fef08a';
+        ctx.font = 'bold 11px "Microsoft JhengHei", sans-serif';
+        ctx.textAlign = 'center';
+        ctx.fillText(`💎 懸賞 ${Math.ceil(e.bountyTimer || 0)}s`, e.x, e.y - e.radius - 16);
+        ctx.restore();
+      }
+      // Elemental marks (small colored orbs above enemy)
+      const marks: string[] = [];
+      if (e.frostTimer && e.frostTimer > 0) marks.push('#38bdf8');
+      if (e.burnTimer > 0) marks.push('#f97316');
+      if (e.shockTimer && e.shockTimer > 0) marks.push('#c084fc');
+      if (e.corrodeTimer && e.corrodeTimer > 0) marks.push('#4ade80');
+      if (e.vulnerableTimer && e.vulnerableTimer > 0) marks.push('#f43f5e');
+      if (marks.length > 0) {
+        const startX = e.x - ((marks.length - 1) * 9) / 2;
+        marks.forEach((col, idx) => {
+          ctx.fillStyle = col;
+          ctx.beginPath();
+          ctx.arc(startX + idx * 9, e.y - e.radius - 6, 3.5, 0, Math.PI * 2);
+          ctx.fill();
+        });
+      }
+    }
+
+    ctx.restore();
+  }
+
+  private drawTacticalCombatFX(ctx: CanvasRenderingContext2D) {
+    ctx.save();
+
+    // 0. Active Tactical Stance Ring Aura around Snake Head
+    const stanceColor = this.tacticalStance === 'ASSAULT' ? '#f43f5e' : this.tacticalStance === 'AEGIS' ? '#38bdf8' : '#c084fc';
+    ctx.save();
+    ctx.translate(this.snakeX, this.snakeY);
+    ctx.strokeStyle = stanceColor;
+    ctx.lineWidth = 2;
+    ctx.globalAlpha = 0.45;
+    ctx.setLineDash([6, 6]);
+    ctx.beginPath();
+    ctx.arc(0, 0, SNAKE_HEAD_RADIUS + 16, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.setLineDash([]);
+    ctx.restore();
 
     // 1. Dodge Afterimages
     for (const img of this.dodgeAfterimages) {
@@ -3000,7 +3575,8 @@ export class GameEngine {
 
     // 2. Block / Perfect Parry Aegis Shield
     if (this.isBlocking || this.parryFlashTimer > 0) {
-      const isParryWindow = this.blockHoldTime <= this.PARRY_WINDOW || this.parryFlashTimer > 0;
+      const aegisBonus = this.tacticalStance === 'AEGIS' ? 0.1 : 0;
+      const isParryWindow = this.blockHoldTime <= this.PARRY_WINDOW + aegisBonus || this.parryFlashTimer > 0;
       ctx.save();
       ctx.translate(this.snakeX, this.snakeY);
       ctx.rotate(this.snakeAngle);
@@ -3022,7 +3598,7 @@ export class GameEngine {
       ctx.restore();
     }
 
-    // 3. Musou Slash Arcs
+    // 3. Arc Slash & Pulse Rings
     for (const arc of this.slashArcs) {
       const t = Math.max(0, arc.life / arc.maxLife);
       ctx.save();
@@ -3042,8 +3618,8 @@ export class GameEngine {
       ctx.restore();
     }
 
-    // 4. Musou Golden Aura when active
-    if (this.musouActiveTimer > 0) {
+    // 4. Overdrive Golden Aura when active
+    if (this.overdriveActiveTimer > 0) {
       ctx.save();
       ctx.translate(this.snakeX, this.snakeY);
       ctx.strokeStyle = '#facc15';
@@ -3058,19 +3634,19 @@ export class GameEngine {
     ctx.restore();
   }
 
-  private drawMusouOverlay(ctx: CanvasRenderingContext2D, width: number, height: number) {
+  private drawTacticalOverlay(ctx: CanvasRenderingContext2D, width: number, height: number) {
     ctx.save();
 
-    // Golden edge vignette during Musou Rage or cyan during Bullet-Time
-    if (this.musouActiveTimer > 0 || this.slowMoTimer > 0) {
+    // Golden edge vignette during Overdrive Burst or cyan during Bullet-Time
+    if (this.overdriveActiveTimer > 0 || this.slowMoTimer > 0) {
       const grad = ctx.createRadialGradient(width / 2, height / 2, Math.min(width, height) * 0.35, width / 2, height / 2, Math.max(width, height) * 0.72);
       grad.addColorStop(0, 'rgba(0,0,0,0)');
-      grad.addColorStop(1, this.musouActiveTimer > 0 ? 'rgba(250, 204, 21, 0.25)' : 'rgba(56, 189, 248, 0.22)');
+      grad.addColorStop(1, this.overdriveActiveTimer > 0 ? 'rgba(250, 204, 21, 0.25)' : 'rgba(56, 189, 248, 0.22)');
       ctx.fillStyle = grad;
       ctx.fillRect(0, 0, width, height);
     }
 
-    // Live Musou Combo Counter (right side)
+    // Live Resonance Chain Counter (right side)
     if (this.comboCount >= 2) {
       ctx.save();
       ctx.textAlign = 'right';
@@ -3082,11 +3658,11 @@ export class GameEngine {
       ctx.font = '700 15px "Microsoft JhengHei", sans-serif';
       ctx.fillStyle = '#e2e8f0';
       ctx.shadowBlur = 0;
-      ctx.fillText(this.comboCount >= 50 ? '無雙連斬！！' : 'MUSOU COMBO', width - 36, height * 0.34 + 24);
+      ctx.fillText(this.comboCount >= 50 ? '極限共振！！' : 'RESONANCE CHAIN', width - 36, height * 0.34 + 24);
       ctx.restore();
     }
 
-    // Center-top Action Banner (PARRY / EVADE / MUSOU RAGE)
+    // Center-top Action Banner (PARRY / EVADE / OVERDRIVE BURST / STANCE)
     if (this.actionBanner && this.actionBanner.timer > 0) {
       const alpha = Math.min(1, this.actionBanner.timer * 2.5);
       ctx.save();

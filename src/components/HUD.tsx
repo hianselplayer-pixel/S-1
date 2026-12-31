@@ -152,6 +152,27 @@ export const HUD: React.FC<HUDProps> = ({ engine, onDash }) => {
               <span>⚠️ 幾何泰坦降臨 · 廣角戰術視野展開 (FOV +35%)</span>
             </div>
           )}
+
+          {/* Dynamic Battlefield Event Alert */}
+          {engine.activeEventAlert && (
+            <div
+              className="bg-slate-950/90 backdrop-blur-md px-4 py-1.5 rounded-xl border text-center shadow-lg max-w-md"
+              style={{ borderColor: `${engine.activeEventAlert.color}99` }}
+            >
+              <div className="text-xs font-black tracking-wide" style={{ color: engine.activeEventAlert.color }}>
+                {engine.activeEventAlert.title}
+              </div>
+              <div className="text-[11px] text-slate-300 mt-0.5">{engine.activeEventAlert.subtitle}</div>
+            </div>
+          )}
+
+          {/* Live Elemental Reaction Feed */}
+          {engine.lastReactionTimer > 0 && engine.lastReactionText && (
+            <div className="bg-fuchsia-950/85 border border-fuchsia-400/60 text-fuchsia-200 px-3 py-1 rounded-full text-[11px] font-bold flex items-center gap-2 shadow-md">
+              <span>⚗️ 元素反應觸發：{engine.lastReactionText}</span>
+              <span className="font-mono text-fuchsia-300">×{engine.stats.elementalReactionsTriggered || 0}</span>
+            </div>
+          )}
         </div>
 
         {/* Right: Level & EXP + Dash */}
@@ -248,90 +269,153 @@ export const HUD: React.FC<HUDProps> = ({ engine, onDash }) => {
         </div>
 
         <div className="flex flex-col items-end gap-2 pointer-events-auto">
-          {/* Combo Rank Badge */}
+          {/* Resonance Chain Rank Badge */}
           {engine.comboCount >= 3 && (
             <div className="flex items-center gap-2 bg-slate-950/90 backdrop-blur-md px-3.5 py-1.5 rounded-xl border border-cyan-400/50 shadow-lg">
-              <span className="text-xs text-slate-400 font-bold">連擊評價</span>
+              <span className="text-xs text-slate-400 font-bold">共振連擊</span>
               <span className={`text-lg font-black italic ${
                 engine.comboCount >= 80 ? 'text-yellow-300' :
                 engine.comboCount >= 40 ? 'text-amber-400' :
                 engine.comboCount >= 20 ? 'text-purple-400' : 'text-cyan-300'
               }`}>
-                {engine.comboCount >= 80 ? 'SSS 無雙' : engine.comboCount >= 40 ? 'SS' : engine.comboCount >= 20 ? 'S' : engine.comboCount >= 10 ? 'A' : 'B'}
+                {engine.comboCount >= 80 ? 'SSS 極限共振' : engine.comboCount >= 40 ? 'SS' : engine.comboCount >= 20 ? 'S' : engine.comboCount >= 10 ? 'A' : 'B'}
               </span>
               <span className="text-xs font-mono text-emerald-400">
-                +{Math.min(100, engine.comboCount * 2)}% 傷害
+                +{Math.min(80, engine.comboCount * 2)}% 傷害
               </span>
             </div>
           )}
 
-          {/* Musou Gauge Bar */}
-          <div className="bg-slate-950/90 backdrop-blur-md px-3.5 py-2 rounded-xl border border-amber-500/50 w-64 shadow-lg shadow-amber-950/30">
+          {/* Tactical 3-Stance Switcher (突擊 / 堡壘 / 奇點) */}
+          <div className="flex items-center gap-1.5 bg-slate-950/90 backdrop-blur-md p-1.5 rounded-xl border border-slate-700/80 shadow-lg">
+            <button
+              onClick={() => engine.setStance('ASSAULT')}
+              className={`px-2.5 py-1 rounded-lg text-[11px] font-bold transition-all cursor-pointer border ${
+                engine.tacticalStance === 'ASSAULT'
+                  ? 'bg-rose-500/25 border-rose-400 text-rose-200 shadow-sm shadow-rose-500/40'
+                  : 'bg-slate-900/70 border-transparent text-slate-400 hover:text-rose-200'
+              }`}
+              title="突擊姿態 [1]：全傷害 +28%、攻速 +20%、斬擊範圍 +15%（承傷 +20%）"
+            >
+              🔴 突擊 <span className="font-mono text-[10px] opacity-75">1</span>
+            </button>
+            <button
+              onClick={() => engine.setStance('AEGIS')}
+              className={`px-2.5 py-1 rounded-lg text-[11px] font-bold transition-all cursor-pointer border ${
+                engine.tacticalStance === 'AEGIS'
+                  ? 'bg-sky-500/25 border-sky-400 text-sky-200 shadow-sm shadow-sky-500/40'
+                  : 'bg-slate-900/70 border-transparent text-slate-400 hover:text-sky-200'
+              }`}
+              title="堡壘姿態 [2]：減傷 -30%、護盾回充 ×2.2、彈反窗口 +0.1s、自動消彈"
+            >
+              🔵 堡壘 <span className="font-mono text-[10px] opacity-75">2</span>
+            </button>
+            <button
+              onClick={() => engine.setStance('SINGULARITY')}
+              className={`px-2.5 py-1 rounded-lg text-[11px] font-bold transition-all cursor-pointer border ${
+                engine.tacticalStance === 'SINGULARITY'
+                  ? 'bg-purple-500/25 border-purple-400 text-purple-200 shadow-sm shadow-purple-500/40'
+                  : 'bg-slate-900/70 border-transparent text-slate-400 hover:text-purple-200'
+              }`}
+              title="奇點姿態 [3]：移速 +18%、過載充能 +45%、元素反應傷 +40%、閃避冷卻 -20%"
+            >
+              🟣 奇點 <span className="font-mono text-[10px] opacity-75">3</span>
+            </button>
+          </div>
+
+          {/* Star-Core Overdrive Gauge Bar */}
+          <div className="bg-slate-950/90 backdrop-blur-md px-3.5 py-2 rounded-xl border border-amber-500/50 w-72 shadow-lg shadow-amber-950/30">
             <div className="flex justify-between items-center text-xs font-bold mb-1.5">
-              <span className={engine.musouGauge >= 100 ? 'text-amber-300 animate-pulse' : 'text-amber-400'}>
-                {engine.musouActiveTimer > 0 ? '⚡ 無雙亂舞發動中！' : engine.musouGauge >= 100 ? '🔥 無雙已滿 [按 E / Q]' : '無雙槽 MUSOU'}
+              <span className={engine.overdriveGauge >= 100 ? 'text-amber-300 animate-pulse' : 'text-amber-400'}>
+                {engine.overdriveActiveTimer > 0
+                  ? '⚡ 星穹過載解放中！'
+                  : engine.overdriveGauge >= 100
+                  ? '🔥 過載已滿 [按 E / Q]'
+                  : engine.overdriveGauge >= 50
+                  ? '🟣 重力脈衝就緒 [R] · 充能中'
+                  : '星核過載槽 OVERDRIVE'}
               </span>
-              <span className="font-mono text-amber-300">{Math.round(engine.musouGauge)}%</span>
+              <span className="font-mono text-amber-300">
+                {engine.doubleOverdriveTimer > 0 ? '2X ' : ''}
+                {Math.round(engine.overdriveGauge)}%
+              </span>
             </div>
-            <div className="w-full h-2.5 bg-slate-800 rounded-full overflow-hidden">
+            <div className="relative w-full h-2.5 bg-slate-800 rounded-full overflow-hidden">
+              {/* 50% threshold tick mark for Gravity Pulse */}
+              <div className="absolute left-1/2 top-0 bottom-0 w-0.5 bg-purple-300/70 z-10" />
               <div
                 className={`h-full transition-all duration-150 ${
-                  engine.musouGauge >= 100 || engine.musouActiveTimer > 0
+                  engine.overdriveGauge >= 100 || engine.overdriveActiveTimer > 0
                     ? 'bg-gradient-to-r from-amber-400 via-yellow-200 to-amber-500'
+                    : engine.overdriveGauge >= 50
+                    ? 'bg-gradient-to-r from-purple-500 to-amber-400'
                     : 'bg-gradient-to-r from-amber-600 to-amber-400'
                 }`}
-                style={{ width: `${Math.min(100, Math.round(engine.musouActiveTimer > 0 ? (engine.musouActiveTimer / 3.5) * 100 : engine.musouGauge))}%` }}
+                style={{ width: `${Math.min(100, Math.round(engine.overdriveActiveTimer > 0 ? (engine.overdriveActiveTimer / 3.8) * 100 : engine.overdriveGauge))}%` }}
               />
             </div>
           </div>
 
-          {/* Interactive Musou Action Buttons */}
-          <div className="flex items-center gap-2">
+          {/* Interactive Tactical Action Buttons */}
+          <div className="flex flex-wrap justify-end items-center gap-1.5">
             <button
               onMouseDown={() => engine.startBlock()}
               onMouseUp={() => engine.stopBlock()}
               onMouseLeave={() => engine.stopBlock()}
-              className={`px-3 py-1.5 rounded-lg border text-xs font-bold transition-all cursor-pointer ${
+              className={`px-2.5 py-1.5 rounded-lg border text-xs font-bold transition-all cursor-pointer ${
                 engine.isBlocking
                   ? 'bg-amber-500/30 border-amber-400 text-amber-200 scale-95 shadow-md shadow-amber-500/30'
                   : 'bg-slate-950/85 border-slate-700 text-slate-200 hover:border-amber-400/70'
               }`}
-              title="按住格擋，受擊前 0.28 秒內觸發完美彈反"
+              title="按住格擋，受擊前 0.28 秒內觸發完美彈反（堡壘姿態 +0.1s）"
             >
-              🛡️ 格擋 <span className="text-[10px] text-amber-400 ml-1">Shift/右鍵</span>
+              🛡️ 格擋 <span className="text-[10px] text-amber-400 ml-0.5">Shift/右鍵</span>
             </button>
 
             <button
               onClick={onDash}
-              className={`px-3 py-1.5 rounded-lg border text-xs font-bold transition-all cursor-pointer ${
+              className={`px-2.5 py-1.5 rounded-lg border text-xs font-bold transition-all cursor-pointer ${
                 dashReady
                   ? 'bg-sky-500/20 border-sky-400 text-sky-200 hover:bg-sky-500/30 shadow-md shadow-sky-500/20'
                   : 'bg-slate-950/70 border-slate-800 text-slate-500'
               }`}
-              title="無敵幀閃避，閃過攻擊觸發子彈時間"
+              title="無敵幀閃避，閃過攻擊觸發子彈時間與回血"
             >
-              💨 閃避 <span className="text-[10px] text-sky-300 ml-1">{dashReady ? 'Space' : `${engine.dashCooldown.toFixed(1)}s`}</span>
+              💨 閃避 <span className="text-[10px] text-sky-300 ml-0.5">{dashReady ? 'Space' : `${engine.dashCooldown.toFixed(1)}s`}</span>
             </button>
 
             <button
-              onClick={() => engine.triggerMusouSlash()}
-              className="px-3 py-1.5 rounded-lg border bg-cyan-500/20 border-cyan-400 text-cyan-200 hover:bg-cyan-500/30 text-xs font-bold transition-all cursor-pointer"
-              title="大範圍無雙新月斬"
+              onClick={() => engine.triggerArcSlash()}
+              className="px-2.5 py-1.5 rounded-lg border bg-cyan-500/20 border-cyan-400 text-cyan-200 hover:bg-cyan-500/30 text-xs font-bold transition-all cursor-pointer"
+              title="三段弧光脈衝斬（第三段為 360° 裂星迴旋斬）"
             >
-              ⚔️ 斬擊 <span className="text-[10px] text-cyan-300 ml-1">左鍵/F</span>
+              ⚔️ 弧光斬 <span className="text-[10px] text-cyan-300 ml-0.5">左鍵/F</span>
             </button>
 
             <button
-              onClick={() => engine.triggerMusouUltimate()}
-              disabled={engine.musouGauge < 100}
-              className={`px-3 py-1.5 rounded-lg border text-xs font-bold transition-all ${
-                engine.musouGauge >= 100
+              onClick={() => engine.triggerGravityPulse()}
+              disabled={engine.overdriveGauge < 50 || engine.gravityPulseCooldown > 0}
+              className={`px-2.5 py-1.5 rounded-lg border text-xs font-bold transition-all ${
+                engine.overdriveGauge >= 50 && engine.gravityPulseCooldown <= 0
+                  ? 'bg-purple-500/25 border-purple-400 text-purple-200 hover:bg-purple-500/35 cursor-pointer shadow-md shadow-purple-500/30'
+                  : 'bg-slate-950/70 border-slate-800 text-slate-500 cursor-not-allowed'
+              }`}
+              title="消耗 50% 過載槽：發射奇點重力場聚怪並觸發冰雷超導脆化"
+            >
+              🟣 重力 <span className="text-[10px] ml-0.5">{engine.gravityPulseCooldown > 0 ? `${engine.gravityPulseCooldown.toFixed(1)}s` : 'R'}</span>
+            </button>
+
+            <button
+              onClick={() => engine.triggerOverdriveBurst()}
+              disabled={engine.overdriveGauge < 100}
+              className={`px-2.5 py-1.5 rounded-lg border text-xs font-bold transition-all ${
+                engine.overdriveGauge >= 100
                   ? 'bg-gradient-to-r from-amber-500 to-yellow-400 border-yellow-200 text-slate-950 animate-pulse cursor-pointer shadow-lg shadow-amber-500/40'
                   : 'bg-slate-950/70 border-slate-800 text-slate-500 cursor-not-allowed'
               }`}
-              title="無雙槽 100% 時發動無雙亂舞"
+              title="過載槽 100% 時發動星穹過載解放（無敵風暴 + 清彈幕）"
             >
-              🔥 無雙 <span className="text-[10px] ml-1">E/Q</span>
+              ⚡ 過載 <span className="text-[10px] ml-0.5">E/Q</span>
             </button>
           </div>
         </div>

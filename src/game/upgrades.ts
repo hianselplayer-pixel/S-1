@@ -175,6 +175,65 @@ export function generateUpgradeOptions(engine: GameEngine): UpgradeOption[] {
     },
   });
 
+  // 11. Elemental Catalyst Core (元素反應流)
+  candidates.push({
+    id: `elemental_catalyst_${Math.random()}`,
+    title: '元素催化共振核心',
+    subtitle: 'Elemental Catalyst Matrix',
+    description: '熱震碎裂、超導脆化、電漿超載與劇毒爆燃傷害 +45%，爆發半徑擴大 30%！',
+    rarity: 'epic',
+    category: 'relic',
+    icon: 'Zap',
+    apply: () => {
+      engine.elementalDamageMult += 0.45;
+      engine.elementalRadiusMult += 0.3;
+    },
+  });
+
+  // 12. Tri-Stance Overclock Converter (三態切換流)
+  candidates.push({
+    id: `stance_converter_${Math.random()}`,
+    title: '三態超頻轉換器',
+    subtitle: 'Tri-Stance Shift Capacitor',
+    description: '切換突擊／堡壘／奇點姿態時，脈衝衝擊波威力翻倍並立即回復 +35 點共振護盾！',
+    rarity: 'rare',
+    category: 'snake_hull',
+    icon: 'ShieldAlert',
+    apply: () => {
+      engine.stanceShiftBonusShield += 35;
+    },
+  });
+
+  // 13. Singularity Gravity Capacitor (奇點過載流)
+  candidates.push({
+    id: `singularity_cap_${Math.random()}`,
+    title: '奇點重力擴容電容',
+    subtitle: 'Singularity Gravity Capacitor',
+    description: '星核過載充能速度 +30%，奇點重力脈衝 [R] 冷卻縮短並額外施加劇毒腐蝕！',
+    rarity: 'epic',
+    category: 'relic',
+    icon: 'Radio',
+    apply: () => {
+      engine.overdriveGainBonus += 0.3;
+      engine.gravityPulseCorrode = true;
+    },
+  });
+
+  // 14. Reactor Sync Aegis Pulse (反應爐協防流)
+  candidates.push({
+    id: `reactor_sync_pulse_${Math.random()}`,
+    title: '反應爐同步護盾脈衝',
+    subtitle: 'Prometheus Sync Aegis',
+    description: '中央反應爐定期釋放防衛電漿波震退周邊敵軍，並同步為巨蛇補充共振護盾！',
+    rarity: 'rare',
+    category: 'core_defense',
+    icon: 'Wrench',
+    apply: () => {
+      engine.reactorAutoShieldLevel += 1;
+      engine.reactorAutoPulseTimer = 1.5;
+    },
+  });
+
   const shuffled = [...candidates].sort(() => Math.random() - 0.5);
   return shuffled.slice(0, 3);
 }

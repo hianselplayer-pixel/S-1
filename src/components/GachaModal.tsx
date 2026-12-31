@@ -508,7 +508,7 @@ export const GachaModal: React.FC<GachaModalProps> = ({
                   { key: 'def', label: '防禦', val: hex.def },
                   { key: 'spd', label: '機動', val: hex.spd },
                   { key: 'crit', label: '暴擊', val: hex.crit },
-                  { key: 'musou', label: '無雙', val: hex.musou },
+                  { key: 'overdrive', label: '過載', val: hex.overdrive },
                   { key: 'regen', label: '回復', val: hex.regen },
                 ];
                 const cx = 90;
