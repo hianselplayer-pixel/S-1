@@ -18,6 +18,7 @@ import { TitleMenu } from './components/TitleMenu';
 import { VirtualControls } from './components/VirtualControls';
 import { GachaModal } from './components/GachaModal';
 import { SaveModal } from './components/SaveModal';
+import { WorldMapModal } from './components/WorldMapModal';
 import { GachaInventory } from './types/gacha';
 import {
   DEFAULT_INVENTORY,
@@ -52,6 +53,7 @@ export default function App() {
   const [isMuted, setIsMuted] = useState<boolean>(sound.getMuted());
   const [isPaused, setIsPaused] = useState<boolean>(false);
   const [showSaveModal, setShowSaveModal] = useState<boolean>(false);
+  const [showWorldMap, setShowWorldMap] = useState<boolean>(false);
   const [lastSavedAt, setLastSavedAt] = useState<string>(initialSave.current.savedAt);
   const [saveSlots, setSaveSlots] = useState<SaveSlotSummary[]>(() => listSaveSlots());
 
@@ -220,6 +222,16 @@ export default function App() {
       }
       engine.onLevelUp = handleLevelUp;
       engine.onGameOver = handleGameOver;
+      engine.onToggleWorldMap = () => {
+        setShowWorldMap((prev) => {
+          const next = !prev;
+          if (engineRef.current) {
+            engineRef.current.isPaused = next;
+            setIsPaused(next);
+          }
+          return next;
+        });
+      };
       engine.onFloorChange = (newFloor: number) => {
         setUnlockedStage((prev) => Math.max(prev, newFloor));
         setSelectedStage(newFloor);
@@ -378,6 +390,13 @@ export default function App() {
           <HUD
             engine={engineRef.current}
             onDash={() => engineRef.current?.triggerDash()}
+            onOpenWorldMap={() => {
+              if (engineRef.current) {
+                engineRef.current.isPaused = true;
+                setIsPaused(true);
+              }
+              setShowWorldMap(true);
+            }}
           />
         )}
 
@@ -462,6 +481,28 @@ export default function App() {
             scrapsEarned={scrapsEarnedInRun}
             onRestart={() => startRun(null)}
             onOpenHangar={() => setGameState('HANGAR')}
+          />
+        )}
+
+        {/* Fullscreen Interactive RPG World Map Modal */}
+        {showWorldMap && engineRef.current && (
+          <WorldMapModal
+            engine={engineRef.current}
+            onFastTravel={(x, y, label) => {
+              engineRef.current?.fastTravelTo(x, y, label);
+              setShowWorldMap(false);
+              if (engineRef.current) {
+                engineRef.current.isPaused = false;
+                setIsPaused(false);
+              }
+            }}
+            onClose={() => {
+              setShowWorldMap(false);
+              if (engineRef.current) {
+                engineRef.current.isPaused = false;
+                setIsPaused(false);
+              }
+            }}
           />
         )}
 

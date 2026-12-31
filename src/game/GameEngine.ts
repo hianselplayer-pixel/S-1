@@ -47,6 +47,10 @@ import {
   TacticalStance,
   TurretType,
   VenomPuddle,
+  WildMobPack,
+  WorldChest,
+  WorldShrine,
+  WorldWaypoint,
 } from '../types/game';
 import { sound } from '../utils/audio';
 import { BattlefieldEnvironment } from './BattlefieldEnvironment';
@@ -96,7 +100,20 @@ export class GameEngine {
   public bossLairPos: { x: number; y: number } = { x: ARENA_WIDTH / 2, y: ARENA_HEIGHT / 2 - 4100 };
   public abyssPortal: AbyssPortal | null = null;
   public inSanctuary: boolean = true;
-  public abyssDamageBonus: number = 0; // Permanent floor blessings from relays/camps
+  public abyssDamageBonus: number = 0; // Permanent floor blessings from relays/camps/shrines
+  public lifestealBonus: number = 0;
+  public shrineSpeedBonus: number = 0;
+
+  // RPG Open-World Exploration Elements (Waypoints, Chests, Shrines, Wild Mob Habitats, Field Bosses, Fog of War)
+  public waypoints: WorldWaypoint[] = [];
+  public chests: WorldChest[] = [];
+  public shrines: WorldShrine[] = [];
+  public wildPacks: WildMobPack[] = [];
+  public readonly fogGridSize: number = 24;
+  public exploredCells: boolean[] = [];
+  public explorationPercent: number = 0;
+  public customPin: { x: number; y: number; label: string } | null = null;
+  public onToggleWorldMap?: () => void;
 
   // Snake
   public snakeX: number = ARENA_WIDTH / 2;
@@ -369,6 +386,9 @@ export class GameEngine {
       }
       if (k === 'e' || k === 'q') {
         this.triggerOverdriveBurst();
+      }
+      if (k === 'm') {
+        if (this.onToggleWorldMap) this.onToggleWorldMap();
       }
       if (k === '1') {
         this.setStance('ASSAULT');
@@ -741,12 +761,187 @@ export class GameEngine {
       y: this.originY + Math.sin(bossAng) * 4120,
     };
 
+    // Reset Fog-of-War exploration grid (24x24)
+    this.exploredCells = new Array(this.fogGridSize * this.fogGridSize).fill(false);
+    this.explorationPercent = 0;
+    this.customPin = null;
+
+    // 1. Generate 6 Unlockable Fast-Travel Waypoints across zones
+    this.waypoints = [];
+    const wpDefs = [
+      { dist: 720, zone: 1, name: '星港北哨傳送點' },
+      { dist: 1450, zone: 2, name: '裂隙荒原錨點' },
+      { dist: 2150, zone: 3, name: '熔核礦脈中繼點' },
+      { dist: 2750, zone: 3, name: '赤焰峽谷傳送點' },
+      { dist: 3450, zone: 4, name: '虛空迴廊錨點' },
+      { dist: 3980, zone: 5, name: '深淵底層前哨點' },
+    ];
+    wpDefs.forEach((wp, idx) => {
+      const ang = (idx / wpDefs.length) * Math.PI * 2 + 0.35;
+      const z = ABYSS_ZONES[wp.zone - 1];
+      this.waypoints.push({
+        id: `wp_${this.abyssFloor}_${idx}`,
+        name: wp.name,
+        x: this.originX + Math.cos(ang) * wp.dist,
+        y: this.originY + Math.sin(ang) * wp.dist,
+        zoneIndex: wp.zone,
+        unlocked: false,
+        color: z.color,
+      });
+    });
+
+    // 2. Generate 12 Open-World Treasure Chests (Common / Epic / Legendary)
+    this.chests = [];
+    for (let i = 0; i < 12; i++) {
+      const ang = (i / 12) * Math.PI * 2 + (Math.random() - 0.5) * 0.35;
+      const dist = 520 + (i / 11) * 3700 + (Math.random() - 0.5) * 180;
+      const clampedDist = Math.max(420, Math.min(WORLD_RADIUS - 180, dist));
+      const zone = getAbyssZoneByDist(clampedDist);
+      const rarity: 'common' | 'epic' | 'legendary' =
+        zone.index >= 4 ? 'legendary' : zone.index >= 2 ? 'epic' : 'common';
+      this.chests.push({
+        id: `chest_${this.abyssFloor}_${i}`,
+        x: this.originX + Math.cos(ang) * clampedDist,
+        y: this.originY + Math.sin(ang) * clampedDist,
+        rarity,
+        zoneIndex: zone.index,
+        opened: false,
+        scrapReward: (rarity === 'legendary' ? 65 : rarity === 'epic' ? 35 : 18) + this.abyssFloor * 10,
+        expReward: (rarity === 'legendary' ? 280 : rarity === 'epic' ? 140 : 75) + zone.index * 35,
+      });
+    }
+
+    // 3. Generate 4 Ancient Shrines (Permanent Floor RPG Buffs)
+    const shrineDefs: { name: string; buffType: 'atk' | 'spd' | 'crit' | 'lifesteal'; desc: string; color: string; dist: number }[] = [
+      { name: '狂戰方尖碑', buffType: 'atk', desc: '全武器傷害永久 +25%', color: '#f43f5e', dist: 1550 },
+      { name: '疾風星碑', buffType: 'spd', desc: '機體巡航移速 +20%', color: '#38bdf8', dist: 1850 },
+      { name: '星蝕暴擊壇', buffType: 'crit', desc: '暴擊機率永久 +18%', color: '#facc15', dist: 2650 },
+      { name: '噬魂吸血神龕', buffType: 'lifesteal', desc: '每次擊殺回復 +12 HP', color: '#c084fc', dist: 3250 },
+    ];
+    this.shrines = shrineDefs.map((s, idx) => {
+      const ang = (idx / 4) * Math.PI * 2 + 0.9;
+      return {
+        id: `shrine_${this.abyssFloor}_${idx}`,
+        name: s.name,
+        buffType: s.buffType,
+        desc: s.desc,
+        x: this.originX + Math.cos(ang) * s.dist,
+        y: this.originY + Math.sin(ang) * s.dist,
+        activated: false,
+        color: s.color,
+      };
+    });
+
+    // 4. Generate 20 Persistent Wild Monster Habitats + 3 Zone Field Mini-Bosses
+    this.wildPacks = [];
+    for (let i = 0; i < 20; i++) {
+      const ang = (i / 20) * Math.PI * 2 + (Math.random() - 0.5) * 0.2;
+      const dist = 460 + (i % 5) * 780 + Math.random() * 260;
+      const clampedDist = Math.max(380, Math.min(WORLD_RADIUS - 220, dist));
+      const wx = this.originX + Math.cos(ang) * clampedDist;
+      const wy = this.originY + Math.sin(ang) * clampedDist;
+      const z = getAbyssZoneByDist(clampedDist);
+      this.wildPacks.push({
+        id: `wild_${this.abyssFloor}_${i}`,
+        x: wx,
+        y: wy,
+        zoneIndex: z.index,
+        level: this.getLevelAtPosition(wx, wy),
+        respawnTimer: 0,
+        spawned: false,
+      });
+    }
+    const fieldBosses = [
+      { dist: 1500, zone: 2, name: '裂隙暴君・野外頭目' },
+      { dist: 2550, zone: 3, name: '熔核巨像・野外頭目' },
+      { dist: 3500, zone: 4, name: '虛空審判者・野外頭目' },
+    ];
+    fieldBosses.forEach((fb, idx) => {
+      const ang = (idx / 3) * Math.PI * 2 + 1.4;
+      const fx = this.originX + Math.cos(ang) * fb.dist;
+      const fy = this.originY + Math.sin(ang) * fb.dist;
+      this.wildPacks.push({
+        id: `fieldboss_${this.abyssFloor}_${idx}`,
+        x: fx,
+        y: fy,
+        zoneIndex: fb.zone,
+        level: this.getLevelAtPosition(fx, fy) + 4,
+        respawnTimer: 0,
+        spawned: false,
+        isFieldBoss: true,
+        bossName: fb.name,
+      });
+    });
+
+    this.revealFogAt(this.originX, this.originY);
+
     this.actionBanner = {
-      text: `🌌 進入深淵第 ${this.abyssFloor} 層 · 開放世界探索開始`,
+      text: `🌌 進入深淵第 ${this.abyssFloor} 層 · 開放世界探索開始 [按 M 開啟大地圖]`,
       color: '#38bdf8',
-      timer: 2.2,
-      maxTimer: 2.2,
+      timer: 2.4,
+      maxTimer: 2.4,
     };
+  }
+
+  public fastTravelTo(x: number, y: number, label: string) {
+    this.snakeX = x;
+    this.snakeY = y;
+    for (let i = 0; i < this.segments.length; i++) {
+      this.segments[i].x = x;
+      this.segments[i].y = y + (i + 1) * SEGMENT_DISTANCE;
+    }
+    this.projectiles = [];
+    this.revealFogAt(x, y);
+    sound.playLoopResonance();
+    this.slashArcs.push({ x, y, angle: 0, radius: 220, life: 0.4, maxLife: 0.4, color: '#22d3ee', fullCircle: true });
+    this.actionBanner = { text: `🌀 快速傳送至：${label}`, color: '#22d3ee', timer: 1.6, maxTimer: 1.6 };
+  }
+
+  public setCustomPin(x: number, y: number, label: string = '自訂目標點') {
+    this.customPin = { x, y, label };
+  }
+
+  public clearCustomPin() {
+    this.customPin = null;
+  }
+
+  private revealFogAt(wx: number, wy: number) {
+    const N = this.fogGridSize;
+    if (this.exploredCells.length !== N * N) return;
+    const minCoord = this.originX - WORLD_RADIUS;
+    const span = WORLD_RADIUS * 2;
+    const cx = Math.floor(((wx - minCoord) / span) * N);
+    const cy = Math.floor(((wy - minCoord) / span) * N);
+    let changed = false;
+    for (let dy = -2; dy <= 2; dy++) {
+      for (let dx = -2; dx <= 2; dx++) {
+        if (dx * dx + dy * dy > 5) continue;
+        const gx = cx + dx;
+        const gy = cy + dy;
+        if (gx >= 0 && gx < N && gy >= 0 && gy < N) {
+          const idx = gy * N + gx;
+          if (!this.exploredCells[idx]) {
+            this.exploredCells[idx] = true;
+            changed = true;
+          }
+        }
+      }
+    }
+    if (changed) {
+      let totalInCircle = 0;
+      let exploredCount = 0;
+      for (let gy = 0; gy < N; gy++) {
+        for (let gx = 0; gx < N; gx++) {
+          const nx = (gx + 0.5) / N * 2 - 1;
+          const ny = (gy + 0.5) / N * 2 - 1;
+          if (nx * nx + ny * ny <= 1.05) {
+            totalInCircle++;
+            if (this.exploredCells[gy * N + gx]) exploredCount++;
+          }
+        }
+      }
+      this.explorationPercent = Math.min(100, Math.round((exploredCount / Math.max(1, totalInCircle)) * 100));
+    }
   }
 
   public descendToNextFloor() {
@@ -1162,7 +1357,9 @@ export class GameEngine {
   public waveKills: number = 0;
 
   private updateAbyssWorld(dt: number) {
-    // 1. Live Depth & Zone Detection
+    // 1. Live Depth, Fog-of-War & Zone Detection
+    this.revealFogAt(this.snakeX, this.snakeY);
+    this.updateRpgWorldObjects(dt);
     const depth = Math.round(Math.hypot(this.snakeX - this.originX, this.snakeY - this.originY));
     this.currentDepthMeters = depth;
     if (depth > this.maxDepthMeters) {
@@ -1215,21 +1412,135 @@ export class GameEngine {
       }
     }
 
-    // 5. Dynamic Open-World Despawn (clean up far-away unaggroed mobs to keep 60fps)
+    // 5. Dynamic Open-World Despawn (only despawn far-away roaming mobs, keep bosses/camps/field-bosses)
     for (let i = this.enemies.length - 1; i >= 0; i--) {
       const e = this.enemies[i];
-      if (e.isBoss || e.campId) continue;
+      if (e.isBoss || e.campId || e.isFieldBoss) continue;
       if (Math.hypot(e.x - this.snakeX, e.y - this.snakeY) > 1550) {
+        if (e.packId) {
+          const pack = this.wildPacks.find((p) => p.id === e.packId);
+          if (pack) pack.spawned = false;
+        }
         this.enemies.splice(i, 1);
       }
     }
 
-    // 6. Dynamic Open-World Ambient Pack Spawning ahead of/around the player
+    // 6. Occasional ambient roaming patrol (Wild Packs handle primary RPG ecology)
     this.enemySpawnTimer += dt;
-    const spawnInterval = Math.max(1.2, 2.8 - this.currentZone.index * 0.25);
+    const spawnInterval = Math.max(2.6, 4.8 - this.currentZone.index * 0.35);
     if (this.enemySpawnTimer >= spawnInterval) {
       this.enemySpawnTimer = 0;
       this.spawnEnemyPack();
+    }
+  }
+
+  private updateRpgWorldObjects(dt: number) {
+    // 1. Clear custom pin if player arrives
+    if (this.customPin && Math.hypot(this.snakeX - this.customPin.x, this.snakeY - this.customPin.y) < 120) {
+      this.addDamageNumber(this.snakeX, this.snakeY - 36, `📍 已抵達：${this.customPin.label}`, '#facc15');
+      this.customPin = null;
+    }
+
+    // 2. Waypoints: unlock when nearby for Fast Travel
+    for (const wp of this.waypoints) {
+      if (wp.unlocked) continue;
+      if (Math.hypot(this.snakeX - wp.x, this.snakeY - wp.y) <= 125) {
+        wp.unlocked = true;
+        this.overdriveGauge = Math.min(100, this.overdriveGauge + 20);
+        this.snakeShield = this.snakeMaxShield;
+        sound.playLevelUp();
+        this.slashArcs.push({ x: wp.x, y: wp.y, angle: 0, radius: 180, life: 0.4, maxLife: 0.4, color: wp.color, fullCircle: true });
+        this.actionBanner = { text: `🌀 傳送錨點解鎖：${wp.name}（按 M 快速傳送）`, color: '#22d3ee', timer: 2.2, maxTimer: 2.2 };
+      }
+    }
+
+    // 3. Treasure Chests: auto-open on approach!
+    for (const chest of this.chests) {
+      if (chest.opened) continue;
+      if (Math.hypot(this.snakeX - chest.x, this.snakeY - chest.y) <= 82) {
+        chest.opened = true;
+        this.scrap += chest.scrapReward;
+        this.stats.scrapsGained += chest.scrapReward;
+        this.addExp(chest.expReward);
+        this.snakeHp = Math.min(this.snakeMaxHp, this.snakeHp + Math.round(this.snakeMaxHp * 0.25));
+        sound.playLevelUp();
+        const col = chest.rarity === 'legendary' ? '#facc15' : chest.rarity === 'epic' ? '#c084fc' : '#38bdf8';
+        this.slashArcs.push({ x: chest.x, y: chest.y, angle: 0, radius: 130, life: 0.35, maxLife: 0.35, color: col, fullCircle: true });
+        const label = chest.rarity === 'legendary' ? '傳說金箱' : chest.rarity === 'epic' ? '稀有紫箱' : '深淵寶箱';
+        this.actionBanner = {
+          text: `📦 開啟${label}！+${chest.scrapReward} 零件 · +${chest.expReward} EXP`,
+          color: col,
+          timer: 2.0,
+          maxTimer: 2.0,
+        };
+      }
+    }
+
+    // 4. Ancient Shrines: activate permanent floor RPG buffs!
+    for (const shrine of this.shrines) {
+      if (shrine.activated) continue;
+      if (Math.hypot(this.snakeX - shrine.x, this.snakeY - shrine.y) <= 105) {
+        shrine.activated = true;
+        if (shrine.buffType === 'atk') this.abyssDamageBonus += 0.25;
+        else if (shrine.buffType === 'spd') this.shrineSpeedBonus += 0.2;
+        else if (shrine.buffType === 'crit') this.critChance += 0.18;
+        else if (shrine.buffType === 'lifesteal') this.lifestealBonus += 12;
+        sound.playLoopResonance();
+        this.slashArcs.push({ x: shrine.x, y: shrine.y, angle: 0, radius: 220, life: 0.45, maxLife: 0.45, color: shrine.color, fullCircle: true });
+        this.actionBanner = {
+          text: `🗿 遠古神龕祝福：${shrine.name}（${shrine.desc}）`,
+          color: shrine.color,
+          timer: 2.5,
+          maxTimer: 2.5,
+        };
+      }
+    }
+
+    // 5. Persistent Wild Monster Habitats & Zone Field Mini-Bosses
+    for (const pack of this.wildPacks) {
+      if (pack.respawnTimer > 0) {
+        pack.respawnTimer = Math.max(0, pack.respawnTimer - dt);
+        continue;
+      }
+      if (pack.spawned) continue;
+      const dist = Math.hypot(this.snakeX - pack.x, this.snakeY - pack.y);
+      if (dist <= 920) {
+        pack.spawned = true;
+        const pool = this.getZoneEnemyPool(pack.zoneIndex);
+        if (pack.isFieldBoss) {
+          const fb = this.createGeometricEnemy(pool[0], pack.x, pack.y, pack.level, true);
+          fb.packId = pack.id;
+          fb.isFieldBoss = true;
+          fb.displayName = pack.bossName || '野外頭目';
+          fb.homeX = pack.x;
+          fb.homeY = pack.y;
+          fb.radius = Math.round(fb.radius * 1.9);
+          fb.maxHp = Math.round(fb.maxHp * 4.2);
+          fb.hp = fb.maxHp;
+          fb.color = '#f43f5e';
+          fb.scrapValue = 42 + pack.zoneIndex * 16 + this.abyssFloor * 12;
+          fb.expValue = 380 + pack.level * 28;
+          this.actionBanner = {
+            text: `⚔️ 遭遇野外頭目：Lv.${pack.level} ${fb.displayName}！`,
+            color: '#f43f5e',
+            timer: 2.2,
+            maxTimer: 2.2,
+          };
+        } else {
+          const mobNames = ['荒原三角獸', '裂隙晶簇', '熔核甲蟲', '虛空幽影', '深淵魔方'];
+          const count = 3 + Math.min(3, pack.zoneIndex);
+          for (let i = 0; i < count; i++) {
+            const a = (i / count) * Math.PI * 2;
+            const mx = pack.x + Math.cos(a) * (40 + Math.random() * 45);
+            const my = pack.y + Math.sin(a) * (40 + Math.random() * 45);
+            const m = this.createGeometricEnemy(pool[i % pool.length], mx, my, pack.level, i === 0 && pack.zoneIndex >= 3);
+            m.packId = pack.id;
+            m.homeX = pack.x;
+            m.homeY = pack.y;
+            m.displayName = mobNames[(pack.zoneIndex - 1) % mobNames.length];
+          }
+        }
+      }
     }
   }
 
@@ -1601,8 +1912,8 @@ export class GameEngine {
     const turnSpeed = this.isDashing ? 8.5 : 6.2;
     this.snakeAngle += diff * Math.min(1, turnSpeed * dt);
 
-    // Current speed (scaled by Tactical Stance)
-    const currentSpeed = this.snakeSpeed * this.getStanceSpeedMult() * (this.isDashing ? DASH_SPEED_MULTIPLIER : 1.0);
+    // Current speed (scaled by Tactical Stance + Shrine Speed Blessing)
+    const currentSpeed = this.snakeSpeed * (this.getStanceSpeedMult() + this.shrineSpeedBonus) * (this.isDashing ? DASH_SPEED_MULTIPLIER : 1.0);
     this.snakeX += Math.cos(this.snakeAngle) * currentSpeed * dt;
     this.snakeY += Math.sin(this.snakeAngle) * currentSpeed * dt;
 
@@ -2303,11 +2614,20 @@ export class GameEngine {
       enemy.isCharging = isChargingPhase;
       enemy.chargeProgress = chargeProgress;
 
-      // Open-World Aggro AI: Enemies patrol near home until player enters aggro range, then pursue player!
+      // Open-World RPG Aggro & Leash AI: Patrol near home, aggro when player approaches, leash back if pulled too far!
       const distToSnake = Math.hypot(this.snakeX - enemy.x, this.snakeY - enemy.y);
-      const aggroRange = enemy.isBoss ? 1100 : enemy.isElite ? 760 : 620;
+      const distFromHome = enemy.homeX !== undefined && enemy.homeY !== undefined
+        ? Math.hypot(enemy.x - enemy.homeX, enemy.y - enemy.homeY)
+        : 0;
+      const aggroRange = enemy.isBoss ? 1100 : enemy.isFieldBoss ? 860 : enemy.isElite ? 720 : 580;
+
       if (distToSnake <= aggroRange || enemy.hp < enemy.maxHp) {
         enemy.aggroed = true;
+      }
+      // RPG Leash: non-boss wild mobs disengage if pulled > 950px from their territory
+      if (!enemy.isBoss && enemy.aggroed && distFromHome > 950 && distToSnake > 650) {
+        enemy.aggroed = false;
+        enemy.hp = Math.min(enemy.maxHp, enemy.hp + enemy.maxHp * 0.15);
       }
 
       let targetX = this.snakeX;
@@ -2941,6 +3261,32 @@ export class GameEngine {
         value: Math.round(enemy.scrapValue * rewardMult),
         radius: 8,
       });
+    }
+
+    // Shrine Lifesteal on Kill
+    if (this.lifestealBonus > 0 && this.snakeHp < this.snakeMaxHp) {
+      this.snakeHp = Math.min(this.snakeMaxHp, this.snakeHp + this.lifestealBonus);
+    }
+
+    // Wild Monster Pack / Field Boss Respawn & Reward Tracking
+    if (enemy.packId) {
+      const stillAlive = this.enemies.some((e) => e.packId === enemy.packId);
+      if (!stillAlive) {
+        const pack = this.wildPacks.find((p) => p.id === enemy.packId);
+        if (pack) {
+          pack.spawned = false;
+          pack.respawnTimer = pack.isFieldBoss ? 90 : 42;
+          if (pack.isFieldBoss) {
+            this.overdriveGauge = Math.min(100, this.overdriveGauge + 40);
+            this.actionBanner = {
+              text: `👑 野外頭目討伐！${pack.bossName || ''} 掉落大量零件與經驗！`,
+              color: '#facc15',
+              timer: 2.2,
+              maxTimer: 2.2,
+            };
+          }
+        }
+      }
     }
 
     // Check if this enemy belonged to an Elite Camp — if last survivor, award Abyss Chest!
@@ -4318,8 +4664,88 @@ export class GameEngine {
       ctx.restore();
     }
 
-    // 4. Compass Waypoint Arrow around Snake pointing toward Boss Lair or Descent Portal
-    const target = this.abyssPortal || this.bossLairPos;
+    // 1.5 RPG Open-World Waypoints, Treasure Chests & Ancient Shrines
+    for (const wp of this.waypoints) {
+      ctx.save();
+      ctx.translate(wp.x, wp.y);
+      ctx.strokeStyle = wp.unlocked ? '#22d3ee' : '#64748b';
+      ctx.lineWidth = wp.unlocked ? 3 : 2;
+      ctx.beginPath();
+      ctx.arc(0, 0, 42, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.fillStyle = wp.unlocked ? 'rgba(34, 211, 238, 0.16)' : 'rgba(100, 116, 139, 0.12)';
+      ctx.fill();
+      ctx.fillStyle = wp.unlocked ? '#67e8f9' : '#94a3b8';
+      ctx.font = 'bold 11px "Microsoft JhengHei", sans-serif';
+      ctx.textAlign = 'center';
+      ctx.fillText(wp.unlocked ? `🌀 ${wp.name} (已啟動)` : `🌀 ${wp.name} (靠近解鎖)`, 0, -50);
+      ctx.restore();
+    }
+
+    for (const chest of this.chests) {
+      if (chest.opened) continue;
+      const col = chest.rarity === 'legendary' ? '#facc15' : chest.rarity === 'epic' ? '#c084fc' : '#38bdf8';
+      ctx.save();
+      ctx.translate(chest.x, chest.y);
+      ctx.fillStyle = `${col}33`;
+      ctx.strokeStyle = col;
+      ctx.lineWidth = 2.5;
+      ctx.beginPath();
+      ctx.arc(0, 0, 26 + Math.sin(time * 4) * 3, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+      // Chest box icon
+      ctx.fillStyle = col;
+      ctx.fillRect(-10, -8, 20, 16);
+      ctx.strokeStyle = '#0f172a';
+      ctx.lineWidth = 2;
+      ctx.strokeRect(-10, -8, 20, 16);
+      ctx.fillStyle = '#f8fafc';
+      ctx.font = 'bold 10px "Microsoft JhengHei", sans-serif';
+      ctx.textAlign = 'center';
+      ctx.fillText(chest.rarity === 'legendary' ? '📦 傳說寶箱' : chest.rarity === 'epic' ? '📦 稀有寶箱' : '📦 寶箱', 0, -32);
+      ctx.restore();
+    }
+
+    for (const shrine of this.shrines) {
+      if (shrine.activated) continue;
+      ctx.save();
+      ctx.translate(shrine.x, shrine.y);
+      ctx.strokeStyle = shrine.color;
+      ctx.lineWidth = 3;
+      ctx.beginPath();
+      ctx.moveTo(0, -28);
+      ctx.lineTo(20, 0);
+      ctx.lineTo(0, 28);
+      ctx.lineTo(-20, 0);
+      ctx.closePath();
+      ctx.fillStyle = `${shrine.color}28`;
+      ctx.fill();
+      ctx.stroke();
+      ctx.fillStyle = shrine.color;
+      ctx.font = 'bold 11px "Microsoft JhengHei", sans-serif';
+      ctx.textAlign = 'center';
+      ctx.fillText(`🗿 ${shrine.name}`, 0, -36);
+      ctx.restore();
+    }
+
+    if (this.customPin) {
+      ctx.save();
+      ctx.translate(this.customPin.x, this.customPin.y);
+      ctx.strokeStyle = '#facc15';
+      ctx.lineWidth = 3;
+      ctx.beginPath();
+      ctx.arc(0, 0, 34 + Math.sin(time * 6) * 6, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.fillStyle = '#fef08a';
+      ctx.font = 'bold 12px "Microsoft JhengHei", sans-serif';
+      ctx.textAlign = 'center';
+      ctx.fillText(`📍 ${this.customPin.label}`, 0, -44);
+      ctx.restore();
+    }
+
+    // 4. Compass Waypoint Arrow around Snake (Priority: Custom Pin > Descent Portal > Boss Lair)
+    const target = this.customPin || this.abyssPortal || this.bossLairPos;
     const dx = target.x - this.snakeX;
     const dy = target.y - this.snakeY;
     const distToTarget = Math.hypot(dx, dy);
@@ -4331,7 +4757,7 @@ export class GameEngine {
       ctx.save();
       ctx.translate(ax, ay);
       ctx.rotate(ang);
-      ctx.fillStyle = this.abyssPortal ? '#22d3ee' : '#ef4444';
+      ctx.fillStyle = this.customPin ? '#facc15' : this.abyssPortal ? '#22d3ee' : '#ef4444';
       ctx.beginPath();
       ctx.moveTo(12, 0);
       ctx.lineTo(-6, -7);
@@ -5068,11 +5494,13 @@ export class GameEngine {
       ctx.textAlign = 'center';
       const lvlText = enemy.isBoss
         ? `👑 Lv.${eLvl} 深淵層主 · ${Math.round(enemy.hp)}/${enemy.maxHp}`
+        : enemy.isFieldBoss
+        ? `⚔️ Lv.${eLvl} ${enemy.displayName || '野外頭目'}`
         : lvlDiff >= 7
-        ? `💀 Lv.${eLvl}`
+        ? `💀 Lv.${eLvl} ${enemy.displayName || ''}`
         : enemy.isElite
-        ? `★ Lv.${eLvl}`
-        : `Lv.${eLvl}`;
+        ? `★ Lv.${eLvl} ${enemy.displayName || ''}`
+        : `Lv.${eLvl} ${enemy.displayName || ''}`;
       ctx.fillText(lvlText, enemy.x, enemy.y - yOffset - 4);
     }
   }

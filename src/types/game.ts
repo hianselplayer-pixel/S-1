@@ -50,6 +50,50 @@ export interface AbyssPortal {
   chargeProgress: number; // 0 to 1 when player hovers inside
 }
 
+export interface WorldWaypoint {
+  id: string;
+  name: string;
+  x: number;
+  y: number;
+  zoneIndex: number;
+  unlocked: boolean;
+  color: string;
+}
+
+export interface WorldChest {
+  id: string;
+  x: number;
+  y: number;
+  rarity: 'common' | 'epic' | 'legendary';
+  zoneIndex: number;
+  opened: boolean;
+  scrapReward: number;
+  expReward: number;
+}
+
+export interface WorldShrine {
+  id: string;
+  name: string;
+  buffType: 'atk' | 'spd' | 'crit' | 'lifesteal';
+  desc: string;
+  x: number;
+  y: number;
+  activated: boolean;
+  color: string;
+}
+
+export interface WildMobPack {
+  id: string;
+  x: number;
+  y: number;
+  zoneIndex: number;
+  level: number;
+  respawnTimer: number; // 0 = alive/ready
+  spawned: boolean;
+  isFieldBoss?: boolean;
+  bossName?: string;
+}
+
 export type TurretType = 
   | 'GATLING'      // Rapid kinetic fire
   | 'PLASMA'       // Explosive AOE projectile
@@ -141,6 +185,9 @@ export interface Enemy {
   homeY?: number;
   aggroed?: boolean;
   campId?: string;
+  packId?: string;
+  isFieldBoss?: boolean;
+  displayName?: string;
   slowTimer: number;
   burnTimer: number;
   burnDps: number;

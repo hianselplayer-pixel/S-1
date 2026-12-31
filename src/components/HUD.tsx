@@ -4,7 +4,7 @@
  */
 
 import React from 'react';
-import { Shield, Zap, Flame, Disc, Bomb, Droplets, Crosshair, Radio, Activity, Snowflake, Swords } from 'lucide-react';
+import { Shield, Zap, Flame, Disc, Bomb, Droplets, Crosshair, Radio, Activity, Snowflake, Swords, Map } from 'lucide-react';
 import { GameEngine } from '../game/GameEngine';
 import { TurretType } from '../types/game';
 import { TURRET_CATALOG, WORLD_RADIUS } from '../game/constants';
@@ -13,9 +13,10 @@ import { Minimap } from './Minimap';
 interface HUDProps {
   engine: GameEngine | null;
   onDash: () => void;
+  onOpenWorldMap?: () => void;
 }
 
-export const HUD: React.FC<HUDProps> = ({ engine, onDash }) => {
+export const HUD: React.FC<HUDProps> = ({ engine, onDash, onOpenWorldMap }) => {
   if (!engine) return null;
 
   const totalSurvived = Math.floor(engine.stats.timeSurvived);
@@ -120,15 +121,23 @@ export const HUD: React.FC<HUDProps> = ({ engine, onDash }) => {
             </div>
           </div>
 
-          {/* Core Anchor & Body Deflector Telemetry */}
-          <div className="bg-slate-950/80 backdrop-blur-md px-2.5 py-1.5 rounded-lg border border-cyan-500/30 text-[10px] flex items-center justify-between font-mono">
-            <span className="text-cyan-400 flex items-center gap-1">
-              <span className="w-1.5 h-1.5 rounded-full bg-cyan-400 animate-ping" />
-              蛇身節數: {engine.segments.length + 1} 節
-            </span>
-            <span className="text-slate-300 font-bold tabular-nums">
-              自由巡航 · 衝刺吞噬秒殺
-            </span>
+          {/* RPG Exploration Log & World Map Button */}
+          <div className="bg-slate-950/80 backdrop-blur-md p-2 rounded-lg border border-cyan-500/30 text-[10px] font-mono flex flex-col gap-1.5">
+            <div className="flex items-center justify-between text-cyan-300 font-bold">
+              <span>🗺️ 探索 {engine.explorationPercent}%</span>
+              <span>📦 {engine.chests.filter((c) => c.opened).length}/{engine.chests.length}</span>
+              <span>🗿 {engine.shrines.filter((s) => s.activated).length}/{engine.shrines.length}</span>
+              <span>🌀 {engine.waypoints.filter((w) => w.unlocked).length}/{engine.waypoints.length}</span>
+            </div>
+            {onOpenWorldMap && (
+              <button
+                onClick={onOpenWorldMap}
+                className="pointer-events-auto w-full py-1 px-2 rounded bg-cyan-500/20 hover:bg-cyan-500/30 border border-cyan-400/50 text-cyan-200 font-bold flex items-center justify-center gap-1.5 cursor-pointer transition-colors"
+              >
+                <Map className="w-3 h-3" />
+                <span>開啟世界大地圖 / 快速傳送 [M]</span>
+              </button>
+            )}
           </div>
         </div>
 
