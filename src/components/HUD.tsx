@@ -131,7 +131,7 @@ export const HUD: React.FC<HUDProps> = ({ engine, onDash }) => {
               <span className="text-cyan-400 font-mono font-bold">波次 {engine.wave}/5</span>
               <span className="text-slate-600">·</span>
               <span className="text-slate-400">
-                {engine.wave === 3 ? '幾何巨擘中繼戰' : engine.wave === 5 ? '終焉原初決戰' : '狂潮防禦戰'}
+                {engine.wave === 5 ? '最終首領決戰 (BOSS)' : '小菁英防禦戰'}
               </span>
             </div>
             <div className="text-2xl sm:text-3xl font-extrabold font-mono tabular-nums text-slate-100 tracking-tight flex items-center gap-2">

@@ -170,10 +170,12 @@ export class GameEngine {
   public damageNumbers: DamageNumber[] = [];
   public muzzleFlashes: MuzzleFlash[] = [];
 
-  // Boss Health HUD tracking (10 layers)
+  // Boss Health HUD tracking (10 layers) — strictly 1 Boss per stage on final wave
   public currentBoss: Enemy | null = null;
   public lastBossLayer: number = 10;
   public bossLayerBreakTimer: number = 0;
+  private bossSpawnedInStage: boolean = false;
+  private wave1EliteSpawned: boolean = false;
 
   // Gacha & Gear modifiers
   public gachaStats?: CombinedGachaStats;
@@ -974,9 +976,16 @@ export class GameEngine {
     // 正常倒數波次計時
     this.waveTimer -= dt;
 
-    // 波次前進條件：倒數結束 (或波次擊殺數達標)，且非 Boss 波次 (或 Boss 已被擊殺)
+    // 第 1 波中途登場 1 隻小菁英
+    if (this.wave === 1 && !this.wave1EliteSpawned && this.waveTimer <= WAVE_DURATION - 8) {
+      this.wave1EliteSpawned = true;
+      this.spawnMiniElite(1);
+    }
+
+    // 波次前進條件：僅最後一波 (Wave 5) 需擊殺唯一首領，其餘波次皆為小菁英與一般敵群
     const hasBoss = this.enemies.some((e) => e.isBoss);
-    const waveQuotaMet = this.wave === 3 || this.wave === 5
+    const isFinalWave = this.wave >= TOTAL_WAVES;
+    const waveQuotaMet = isFinalWave
       ? !hasBoss && this.waveTimer <= 0
       : (this.waveTimer <= 0 || this.waveKills >= 22);
 
@@ -987,15 +996,20 @@ export class GameEngine {
         this.waveTimer = WAVE_DURATION;
         this.stats.wavesCleared += 1;
         sound.playLevelUp();
-        this.addDamageNumber(this.snakeX, this.snakeY - 50, `✨ 第 ${this.wave - 1} 關突破！進入第 ${this.wave} 關`, '#38bdf8');
+        this.addDamageNumber(this.snakeX, this.snakeY - 50, `✨ 第 ${this.wave - 1} 波突破！進入第 ${this.wave} 波`, '#38bdf8');
 
         if (this.onWaveChange) {
           this.onWaveChange(this.wave);
         }
 
-        if (this.wave === 3 || this.wave === 5 || this.wave % 5 === 0) {
+        if (this.wave === TOTAL_WAVES && !this.bossSpawnedInStage) {
+          // 每關卡唯一 1 隻 Boss，固定於最後一波降臨
+          this.bossSpawnedInStage = true;
           sound.playBossAlarm();
           this.spawnBoss();
+        } else if (this.wave < TOTAL_WAVES) {
+          // 其他波次不出現 Boss，改派小菁英領軍
+          this.spawnMiniElite(this.wave);
         }
       } else {
         this.gameOver(true);
@@ -1240,6 +1254,44 @@ export class GameEngine {
 
     this.enemies.push(enemy);
     return enemy;
+  }
+
+  /**
+   * Spawns Mini-Elite vanguard(s) for non-final waves (Wave 1~4).
+   * 每關卡前四波改由「小菁英」領軍，不出現 Boss。
+   */
+  private spawnMiniElite(waveNum: number) {
+    const sc = this.stageConfig;
+    const pool = sc.enemyPool.length > 0 ? sc.enemyPool : (['geo_octagon', 'geo_cube_sentinel'] as EnemyType[]);
+    const eliteCount = waveNum >= 3 ? 2 : 1;
+    const spawnDist = ARENA_RADIUS + 70;
+
+    for (let k = 0; k < eliteCount; k++) {
+      const angle = Math.random() * Math.PI * 2;
+      const x = this.reactorX + Math.cos(angle) * spawnDist;
+      const y = this.reactorY + Math.sin(angle) * spawnDist;
+      const chosenType = pool[(waveNum + k) % pool.length];
+      const elite = this.createGeometricEnemy(chosenType, x, y);
+      elite.isElite = true;
+      elite.isBoss = false;
+      elite.maxHp = Math.round(elite.maxHp * sc.hpScale * (2.8 + waveNum * 0.45));
+      elite.hp = elite.maxHp;
+      elite.radius = Math.round(elite.radius * 1.45);
+      elite.damage = Math.round(elite.damage * 1.35);
+      elite.speed = elite.speed * sc.speedScale * 1.05;
+      elite.color = '#f59e0b';
+      elite.scoreValue = Math.round(elite.scoreValue * 4);
+      elite.scrapValue = Math.max(12, Math.round(elite.scrapValue * 3.5));
+      elite.expValue = Math.round(elite.expValue * 3);
+      elite.formationName = '小菁英先鋒';
+    }
+
+    this.actionBanner = {
+      text: eliteCount > 1 ? `⚔️ 第 ${waveNum} 波・雙重小菁英強襲！` : `⚔️ 第 ${waveNum} 波・小菁英先鋒登場！`,
+      color: '#f59e0b',
+      timer: 1.8,
+      maxTimer: 1.8,
+    };
   }
 
   private spawnBoss() {
