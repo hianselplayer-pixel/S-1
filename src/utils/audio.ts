@@ -180,21 +180,8 @@ class SoundEngine {
   }
 
   public playSynchronizedSalvo() {
-    if (this.isMuted) return;
-    this.init();
-    if (!this.ctx || !this.sfxGain) return;
-    const t = this.ctx.currentTime;
-    const osc = this.ctx.createOscillator();
-    const gain = this.ctx.createGain();
-    osc.type = 'sawtooth';
-    osc.frequency.setValueAtTime(280, t);
-    osc.frequency.exponentialRampToValueAtTime(70, t + 0.16);
-    gain.gain.setValueAtTime(0.22, t);
-    gain.gain.exponentialRampToValueAtTime(0.01, t + 0.16);
-    osc.connect(gain);
-    gain.connect(this.sfxGain);
-    osc.start(t);
-    osc.stop(t + 0.16);
+    // Silenced to prevent repetitive alarm-like beeping every salvo cycle!
+    return;
   }
 
   public playPickup() {
@@ -281,25 +268,23 @@ class SoundEngine {
   }
 
   public playBossAlarm() {
+    // Replaced harsh siren with a single deep cinematic sub-bass thump
     if (this.isMuted) return;
     this.init();
     if (!this.ctx || !this.sfxGain) return;
 
     const t = this.ctx.currentTime;
-    for (let i = 0; i < 3; i++) {
-      const startT = t + i * 0.25;
-      const osc = this.ctx.createOscillator();
-      const gain = this.ctx.createGain();
-      osc.type = 'sawtooth';
-      osc.frequency.setValueAtTime(700, startT);
-      osc.frequency.setValueAtTime(450, startT + 0.12);
-      gain.gain.setValueAtTime(0.35, startT);
-      gain.gain.exponentialRampToValueAtTime(0.01, startT + 0.22);
-      osc.connect(gain);
-      gain.connect(this.sfxGain);
-      osc.start(startT);
-      osc.stop(startT + 0.22);
-    }
+    const osc = this.ctx.createOscillator();
+    const gain = this.ctx.createGain();
+    osc.type = 'sine';
+    osc.frequency.setValueAtTime(105, t);
+    osc.frequency.exponentialRampToValueAtTime(38, t + 0.45);
+    gain.gain.setValueAtTime(0.32, t);
+    gain.gain.exponentialRampToValueAtTime(0.005, t + 0.45);
+    osc.connect(gain);
+    gain.connect(this.sfxGain);
+    osc.start(t);
+    osc.stop(t + 0.45);
   }
 
   public playBossDeath() {

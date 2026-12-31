@@ -167,10 +167,13 @@ export class GameEngine {
   public readonly ammoReloadTime: number = 1.1;
   public primaryAttackCooldown: number = 0;
 
-  // Brawl-Stars Out-of-Combat Auto-Heal (沒受傷自動回血)
+  // Brawl-Stars Out-of-Combat Auto-Heal (沒受傷自動回血) & Damage Feedback Flash
   public timeSinceLastDamage: number = 99;
   public isAutoHealing: boolean = false;
+  public playerHitFlashTimer: number = 0;
   private autoHealTickTimer: number = 0;
+  private loopTriggerCooldown: number = 0;
+  public encircleFlash: { points: { x: number; y: number }[]; life: number; maxLife: number } | null = null;
 
   // Active Black Hole Vortexes spawned by Gravity Cards!
   public blackHoles: { x: number; y: number; radius: number; life: number; maxLife: number; damage: number; tickTimer: number }[] = [];
@@ -1652,6 +1655,12 @@ export class GameEngine {
     }
 
     // Tactical combat timers
+    if (this.playerHitFlashTimer > 0) this.playerHitFlashTimer = Math.max(0, this.playerHitFlashTimer - rawDt);
+    if (this.loopTriggerCooldown > 0) this.loopTriggerCooldown = Math.max(0, this.loopTriggerCooldown - rawDt);
+    if (this.encircleFlash) {
+      this.encircleFlash.life -= rawDt;
+      if (this.encircleFlash.life <= 0) this.encircleFlash = null;
+    }
     if (this.isBlocking) this.blockHoldTime += rawDt;
     if (this.parryFlashTimer > 0) this.parryFlashTimer = Math.max(0, this.parryFlashTimer - rawDt);
     if (this.dodgeInvulnTimer > 0) this.dodgeInvulnTimer = Math.max(0, this.dodgeInvulnTimer - rawDt);
@@ -2642,6 +2651,37 @@ export class GameEngine {
 
       leaderX = seg.x;
       leaderY = seg.y;
+    }
+
+    // Non-Clipping Self-Separation Constraint (蛇身圈起來不穿模！)
+    const minSegDist = SNAKE_BODY_RADIUS * 2.05;
+    for (let i = 0; i < N; i++) {
+      for (let j = i + 2; j < N; j++) {
+        const dx = this.segments[j].x - this.segments[i].x;
+        const dy = this.segments[j].y - this.segments[i].y;
+        const d = Math.hypot(dx, dy);
+        if (d < minSegDist && d > 0.01) {
+          const push = (minSegDist - d) * 0.5;
+          const nx = dx / d;
+          const ny = dy / d;
+          this.segments[i].x -= nx * push;
+          this.segments[i].y -= ny * push;
+          this.segments[j].x += nx * push;
+          this.segments[j].y += ny * push;
+        }
+      }
+      // Keep snake head from clipping into non-neck body segments (i >= 4)
+      if (i >= 4) {
+        const hdx = this.snakeX - this.segments[i].x;
+        const hdy = this.snakeY - this.segments[i].y;
+        const hd = Math.hypot(hdx, hdy);
+        const minHeadSeg = SNAKE_HEAD_RADIUS + SNAKE_BODY_RADIUS - 2;
+        if (hd < minHeadSeg && hd > 0.01) {
+          const push = (minHeadSeg - hd) * 0.65;
+          this.segments[i].x -= (hdx / hd) * push;
+          this.segments[i].y -= (hdy / hd) * push;
+        }
+      }
     }
   }
 
@@ -4414,6 +4454,8 @@ export class GameEngine {
     if (amount > 0) {
       this.timeSinceLastDamage = 0;
       this.isAutoHealing = false;
+      this.playerHitFlashTimer = 0.35;
+      this.addDamageNumber(this.snakeX, this.snakeY - 40, `-${Math.round(amount)} HP`, '#ef4444');
     }
 
     let remaining = amount;
@@ -4428,51 +4470,80 @@ export class GameEngine {
     this.screenShake = 4;
   }
 
-  private checkResonantLoop() {
-    if (this.segments.length < 8) return;
+  private isPointInPolygon(px: number, py: number, poly: { x: number; y: number }[]): boolean {
+    let inside = false;
+    for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) {
+      const xi = poly[i].x, yi = poly[i].y;
+      const xj = poly[j].x, yj = poly[j].y;
+      const intersect = ((yi > py) !== (yj > py)) && (px < ((xj - xi) * (py - yi)) / (yj - yi + 1e-9) + xi);
+      if (intersect) inside = !inside;
+    }
+    return inside;
+  }
 
-    for (let i = 7; i < this.segments.length; i++) {
+  private checkResonantLoop() {
+    if (this.segments.length < 6 || this.loopTriggerCooldown > 0) return;
+
+    // Detect closed coil where snake head approaches any segment i >= 5
+    const closeThreshold = SNAKE_HEAD_RADIUS + SNAKE_BODY_RADIUS + 38;
+    for (let i = 5; i < this.segments.length; i++) {
       const seg = this.segments[i];
       const dist = Math.hypot(this.snakeX - seg.x, this.snakeY - seg.y);
 
-      if (dist < 55) {
-        this.stats.resonantLoopsTriggered += 1;
-        sound.playLoopResonance();
-        this.screenShake = 10;
-
+      if (dist < closeThreshold) {
+        // Build the exact closed polygon formed by the snake's coiled body
+        const poly: { x: number; y: number }[] = [{ x: this.snakeX, y: this.snakeY }];
         let sumX = this.snakeX;
         let sumY = this.snakeY;
         for (let j = 0; j <= i; j++) {
+          poly.push({ x: this.segments[j].x, y: this.segments[j].y });
           sumX += this.segments[j].x;
           sumY += this.segments[j].y;
         }
-        const centroidX = sumX / (i + 2);
-        const centroidY = sumY / (i + 2);
-        const loopRadius = Math.max(90, Math.hypot(this.snakeX - centroidX, this.snakeY - centroidY) * 1.4);
-        this.environment.impartImpulse(centroidX, centroidY, loopRadius * 1.6, 95);
+        const centroidX = sumX / poly.length;
+        const centroidY = sumY / poly.length;
 
-        for (const enemy of this.enemies) {
-          const d = Math.hypot(enemy.x - centroidX, enemy.y - centroidY);
-          if (d < loopRadius) {
-            this.applyDamageToEnemy(enemy, 220 * this.globalDamageMult, 'Resonant Loop Nova');
-            this.addLightningEffect(centroidX, centroidY, enemy.x, enemy.y, '#38bdf8');
-          }
+        // Find every enemy encircled INSIDE the polygon!
+        const trapped = this.enemies.filter((e) => this.isPointInPolygon(e.x, e.y, poly));
+        if (trapped.length === 0) continue;
+
+        this.loopTriggerCooldown = 1.4;
+        this.stats.resonantLoopsTriggered += 1;
+        sound.playLoopResonance();
+        this.screenShake = 14;
+        this.hitStopTimer = 0.04;
+        this.encircleFlash = { points: poly, life: 0.55, maxLife: 0.55 };
+
+        const loopDamage = (1850 + this.level * 185) * this.globalDamageMult * (1 + this.segments.length * 0.08);
+        let totalDealt = 0;
+        for (const enemy of trapped) {
+          this.applyDamageToEnemy(enemy, loopDamage, '蛇環包圍絞殺');
+          totalDealt += Math.round(loopDamage);
+          this.addLightningEffect(centroidX, centroidY, enemy.x, enemy.y, '#facc15');
+          this.applyElementalStatus(enemy, 'SHOCK');
         }
+
+        this.overdriveGauge = Math.min(100, this.overdriveGauge + 25);
+        this.snakeHp = Math.min(this.snakeMaxHp, this.snakeHp + Math.round(this.snakeMaxHp * 0.15));
+        this.actionBanner = {
+          text: `🌀 蛇環包圍絞殺！圈內 ${trapped.length} 敵人遭受 ${totalDealt.toLocaleString()} 高額傷害！`,
+          color: '#facc15',
+          timer: 1.8,
+          maxTimer: 1.8,
+        };
 
         for (let a = 0; a < Math.PI * 2; a += 0.25) {
           this.addParticle(
-            centroidX + Math.cos(a) * loopRadius * 0.7,
-            centroidY + Math.sin(a) * loopRadius * 0.7,
-            Math.cos(a) * 140,
-            Math.sin(a) * 140,
-            '#06b6d4',
-            0.4,
+            centroidX + Math.cos(a) * 80,
+            centroidY + Math.sin(a) * 80,
+            Math.cos(a) * 160,
+            Math.sin(a) * 160,
+            '#facc15',
+            0.45,
             6,
             'square'
           );
         }
-
-        this.addDamageNumber(centroidX, centroidY, '⚡ 超導幾何共振環爆！', '#38bdf8');
         break;
       }
     }
@@ -4920,6 +4991,24 @@ export class GameEngine {
     }
     ctx.restore();
 
+    // 0.25 Encirclement Ring Filled Energy Polygon Flash!
+    if (this.encircleFlash && this.encircleFlash.points.length >= 3) {
+      const t = Math.max(0, this.encircleFlash.life / this.encircleFlash.maxLife);
+      ctx.save();
+      ctx.beginPath();
+      this.encircleFlash.points.forEach((pt, idx) => {
+        if (idx === 0) ctx.moveTo(pt.x, pt.y);
+        else ctx.lineTo(pt.x, pt.y);
+      });
+      ctx.closePath();
+      ctx.fillStyle = `rgba(250, 204, 21, ${0.34 * t})`;
+      ctx.fill();
+      ctx.strokeStyle = `rgba(34, 211, 238, ${0.95 * t})`;
+      ctx.lineWidth = 6 * t + 2;
+      ctx.stroke();
+      ctx.restore();
+    }
+
     // 0.3 Active Black Hole Vortex Visuals
     for (const bh of this.blackHoles) {
       const t = Math.max(0, bh.life / bh.maxLife);
@@ -5034,6 +5123,16 @@ export class GameEngine {
 
   private drawTacticalOverlay(ctx: CanvasRenderingContext2D, width: number, height: number) {
     ctx.save();
+
+    // Red Damage Alert Vignette when Player Takes Damage!
+    if (this.playerHitFlashTimer > 0) {
+      const alpha = Math.min(0.42, (this.playerHitFlashTimer / 0.35) * 0.42);
+      const hitGrad = ctx.createRadialGradient(width / 2, height / 2, Math.min(width, height) * 0.28, width / 2, height / 2, Math.max(width, height) * 0.72);
+      hitGrad.addColorStop(0, 'rgba(0,0,0,0)');
+      hitGrad.addColorStop(1, `rgba(239, 68, 68, ${alpha})`);
+      ctx.fillStyle = hitGrad;
+      ctx.fillRect(0, 0, width, height);
+    }
 
     // Golden edge vignette during Overdrive Burst or cyan during Bullet-Time
     if (this.overdriveActiveTimer > 0 || this.slowMoTimer > 0) {
@@ -7133,12 +7232,17 @@ export class GameEngine {
 
   private drawDamageNumbers(ctx: CanvasRenderingContext2D) {
     ctx.save();
-    ctx.font = 'bold 14px monospace';
     ctx.textAlign = 'center';
+    ctx.lineJoin = 'round';
     for (const dn of this.damageNumbers) {
       const alpha = Math.max(0, dn.life / dn.maxLife);
-      ctx.fillStyle = dn.color;
+      const isBig = dn.color === '#f59e0b' || dn.color === '#facc15' || dn.color === '#ef4444' || dn.text.length > 5;
+      ctx.font = isBig ? '900 18px "Segoe UI", "Microsoft JhengHei", sans-serif' : '800 15px "Segoe UI", monospace';
       ctx.globalAlpha = alpha;
+      ctx.lineWidth = 3.5;
+      ctx.strokeStyle = 'rgba(2, 6, 23, 0.9)';
+      ctx.strokeText(dn.text, dn.x, dn.y);
+      ctx.fillStyle = dn.color;
       ctx.fillText(dn.text, dn.x, dn.y);
     }
     ctx.restore();
