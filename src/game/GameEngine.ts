@@ -167,8 +167,14 @@ export class GameEngine {
   public readonly ammoReloadTime: number = 1.1;
   public primaryAttackCooldown: number = 0;
 
-  // Tactical Card Hand, Merge/Combo Crafting & Timed Burst Overload Window
+  // Brawl-Stars Out-of-Combat Auto-Heal (沒受傷自動回血)
+  public timeSinceLastDamage: number = 99;
+  public isAutoHealing: boolean = false;
+  private autoHealTickTimer: number = 0;
+
+  // Tactical Card Hand, Armed Card (打出後點擊發射), Merge/Combo Crafting & Timed Burst Window
   public hand: TacticalCard[] = [];
+  public armedCard: TacticalCard | null = null;
   public readonly maxHandSize: number = 5;
   public cardDrawTimer: number = 2.6;
   public cardDrawInterval: number = 2.6;
@@ -616,6 +622,15 @@ export class GameEngine {
 
   public triggerPrimaryAttack() {
     if (!this.isRunning || this.isPaused) return;
+
+    // If a Tactical Card is ARMED in the Play Zone, Left-Click / F fires it! (打出後點擊發射)
+    if (this.armedCard) {
+      const cardToFire = this.armedCard;
+      this.armedCard = null;
+      this.executeCardEffect(cardToFire);
+      return;
+    }
+
     if (this.primaryAttackCooldown > 0 || this.ammo < 1) {
       if (this.ammo < 1) {
         this.addDamageNumber(this.snakeX, this.snakeY - 34, '彈藥回充中...', '#94a3b8');
@@ -666,15 +681,42 @@ export class GameEngine {
     this.screenShake = Math.max(this.screenShake, 3.5);
   }
 
+  /**
+   * Plays a card from hand into the Play Zone -> consumes it from hand and ARMS it so the player clicks to fire!
+   */
   public playCard(cardId: string): boolean {
     if (!this.isRunning || this.isPaused) return false;
     const idx = this.hand.findIndex((c) => c.id === cardId);
     if (idx === -1) return false;
 
-    const card = this.hand[idx];
-    // Consume card immediately ("用了就沒")!
-    this.hand.splice(idx, 1);
+    // If another card was already armed, fire it immediately so nothing is wasted
+    if (this.armedCard) {
+      const prev = this.armedCard;
+      this.armedCard = null;
+      this.executeCardEffect(prev);
+    }
 
+    const card = this.hand[idx];
+    // Consume card immediately ("用了就沒") and arm it for aimed click-to-fire!
+    this.hand.splice(idx, 1);
+    this.armedCard = card;
+
+    // Refresh/start burst timer while armed so player has time to aim and fire
+    if (this.cardBurstTimer > 0) {
+      this.cardBurstTimer = Math.max(this.cardBurstTimer, 4.0);
+    }
+
+    sound.playPickup();
+    this.actionBanner = {
+      text: `🎯 已打出【${card.tier > 1 ? `★${card.tier} ` : ''}${card.name}】· 點擊戰場瞄準發射！`,
+      color: card.color,
+      timer: 1.6,
+      maxTimer: 1.6,
+    };
+    return true;
+  }
+
+  private executeCardEffect(card: TacticalCard) {
     // Activate / stack Timed Burst Damage Window ("在一定時間內更大傷害直到卡用完")
     this.cardBurstTimer = this.cardBurstDuration;
     this.cardBurstStacks = Math.min(4, this.cardBurstStacks + 1);
@@ -690,7 +732,7 @@ export class GameEngine {
     this.overdriveGauge = Math.min(100, this.overdriveGauge + (12 + card.tier * 5) * this.getStanceOverdriveMult());
 
     this.actionBanner = {
-      text: `${card.icon} 出牌：${card.tier > 1 ? `★${card.tier} ` : ''}${card.name}！【連攜傷害 ×${burstMult.toFixed(2)}】`,
+      text: `${card.icon} 發射：${card.tier > 1 ? `★${card.tier} ` : ''}${card.name}！【連攜傷害 ×${burstMult.toFixed(2)}】`,
       color: card.color,
       timer: 1.5,
       maxTimer: 1.5,
@@ -880,7 +922,6 @@ export class GameEngine {
         break;
       }
     }
-    return true;
   }
 
   public getStanceDamageMult(): number {
@@ -1477,6 +1518,21 @@ export class GameEngine {
 
     if (this.screenShake > 0) {
       this.screenShake = Math.max(0, this.screenShake - dt * 20);
+    }
+
+    // Out-of-Combat Auto-Heal (3.5s without taking damage -> Brawl-Stars style smooth HP regeneration!)
+    this.timeSinceLastDamage += rawDt;
+    if (this.timeSinceLastDamage >= 3.5 && this.snakeHp > 0 && this.snakeHp < this.snakeMaxHp) {
+      this.isAutoHealing = true;
+      const healPerSec = Math.max(22, this.snakeMaxHp * 0.12);
+      this.snakeHp = Math.min(this.snakeMaxHp, this.snakeHp + healPerSec * rawDt);
+      this.autoHealTickTimer -= rawDt;
+      if (this.autoHealTickTimer <= 0) {
+        this.autoHealTickTimer = 0.75;
+        this.addDamageNumber(this.snakeX, this.snakeY - 38, `💚 +${Math.round(healPerSec * 0.75)}`, '#4ade80');
+      }
+    } else {
+      this.isAutoHealing = false;
     }
 
     // Brawl-Stars Ammo Reload & Card Deck Draw / Burst Window Timers
@@ -4252,6 +4308,11 @@ export class GameEngine {
     if (this.tacticalStance === 'AEGIS') amount *= 0.7;
     else if (this.tacticalStance === 'ASSAULT') amount *= 1.2;
 
+    if (amount > 0) {
+      this.timeSinceLastDamage = 0;
+      this.isAutoHealing = false;
+    }
+
     let remaining = amount;
     if (this.snakeShield > 0) {
       const absorbed = Math.min(this.snakeShield, remaining);
@@ -4696,22 +4757,50 @@ export class GameEngine {
   private drawTacticalCombatFX(ctx: CanvasRenderingContext2D) {
     ctx.save();
 
-    // 0. Brawl-Stars Style Directional Aim Guide & 3-Bar Ammo Arc under Snake Head!
+    // 0. Brawl-Stars Style Directional Aim Guide & Armed Card Reticle + 3-Bar Ammo Arc!
     ctx.save();
     ctx.translate(this.snakeX, this.snakeY);
-    // Faint aim cone toward cursor
     ctx.save();
     ctx.rotate(this.aimAngle);
-    const aimGrad = ctx.createLinearGradient(28, 0, 210, 0);
-    aimGrad.addColorStop(0, this.cardBurstTimer > 0 ? 'rgba(250, 204, 21, 0.28)' : 'rgba(56, 189, 248, 0.24)');
+    const armed = this.armedCard;
+    const coneLen = armed ? 270 : 210;
+    const coneSpread = armed ? 0.28 : 0.18;
+    const aimGrad = ctx.createLinearGradient(28, 0, coneLen, 0);
+    aimGrad.addColorStop(0, armed ? `${armed.color}66` : this.cardBurstTimer > 0 ? 'rgba(250, 204, 21, 0.28)' : 'rgba(56, 189, 248, 0.24)');
     aimGrad.addColorStop(1, 'rgba(56, 189, 248, 0)');
     ctx.fillStyle = aimGrad;
     ctx.beginPath();
     ctx.moveTo(28, 0);
-    ctx.arc(0, 0, 210, -0.18, 0.18);
+    ctx.arc(0, 0, coneLen, -coneSpread, coneSpread);
     ctx.closePath();
     ctx.fill();
+    if (armed) {
+      ctx.strokeStyle = armed.color;
+      ctx.lineWidth = 2;
+      ctx.setLineDash([8, 6]);
+      ctx.beginPath();
+      ctx.moveTo(32, 0);
+      ctx.lineTo(coneLen, 0);
+      ctx.stroke();
+      ctx.setLineDash([]);
+    }
     ctx.restore();
+
+    if (armed) {
+      ctx.fillStyle = armed.color;
+      ctx.font = 'bold 11px "Microsoft JhengHei", sans-serif';
+      ctx.textAlign = 'center';
+      ctx.fillText(`🎯 ${armed.icon} ${armed.name}（點擊發射！）`, 0, -SNAKE_HEAD_RADIUS - 16);
+    }
+
+    // Subtle green healing pulse ring while out-of-combat auto-healing
+    if (this.isAutoHealing) {
+      ctx.strokeStyle = 'rgba(74, 222, 128, 0.65)';
+      ctx.lineWidth = 2.5;
+      ctx.beginPath();
+      ctx.arc(0, 0, SNAKE_HEAD_RADIUS + 10 + Math.sin(performance.now() * 0.01) * 4, 0, Math.PI * 2);
+      ctx.stroke();
+    }
 
     // 3-Bar Brawl-Stars Ammo Meter right below snake head!
     const barW = 16;
