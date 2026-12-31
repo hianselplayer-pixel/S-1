@@ -342,19 +342,19 @@ export interface CombinedGachaStats {
   bossDamageBonus: number;
   regenHpPerSec: number;
   specialDesc: string;
-  musouGainMult: number;
+  overdriveGainMult: number;
   parryWindowBonus: number;
   dodgeHealBonus: number;
   activeCombos: TalismanCombo[];
 }
 
 export interface HexStats {
-  atk: number;   // 攻擊
-  def: number;   // 防禦/血量
-  spd: number;   // 機動/冷卻
-  crit: number;  // 暴擊
-  musou: number; // 無雙充能
-  regen: number; // 回復/磁吸
+  atk: number;       // 攻擊
+  def: number;       // 防禦/血量
+  spd: number;       // 機動/冷卻
+  crit: number;      // 暴擊
+  overdrive: number; // 過載充能
+  regen: number;     // 回復/磁吸
 }
 
 export type TalismanTag = '虛空' | '星蝕' | '雷霆' | '疾風' | '鐵壁';
@@ -376,7 +376,7 @@ export interface TalismanCombo {
 export function getTalismanProfile(talismanId: string): TalismanProfile {
   const t = TALISMANS[talismanId];
   if (!t) {
-    return { tag: '虛空', affixes: [], hex: { atk: 20, def: 20, spd: 20, crit: 20, musou: 20, regen: 20 } };
+    return { tag: '虛空', affixes: [], hex: { atk: 20, def: 20, spd: 20, crit: 20, overdrive: 20, regen: 20 } };
   }
   const s = t.stats;
   const rarityBase = t.rarity === 'UR' ? 42 : t.rarity === 'SSR' ? 32 : t.rarity === 'SR' ? 22 : 14;
@@ -398,14 +398,14 @@ export function getTalismanProfile(talismanId: string): TalismanProfile {
   if (s.magnetBonus) affixes.push(`【引力】磁吸 +${s.magnetBonus}`);
   if (s.regenHpPerSec) affixes.push(`【再生】回血 +${s.regenHpPerSec}/s`);
   if (s.ramDamageMult) affixes.push(`【破城】衝撞 +${Math.round(s.ramDamageMult * 100)}%`);
-  if (affixes.length === 0) affixes.push('【共振】無雙充能 +15%');
+  if (affixes.length === 0) affixes.push('【共振】過載充能 +15%');
 
   const hex: HexStats = {
     atk: Math.min(100, Math.round(rarityBase + (s.damageMult || 0) * 140 + (s.bossDamageBonus || 0) * 90)),
     def: Math.min(100, Math.round(rarityBase + (s.hpBonus || 0) * 0.14 + (s.ramDamageMult || 0) * 50)),
     spd: Math.min(100, Math.round(rarityBase + (s.fireRateMult || 0) * 140 + (s.dashCooldownMult ? (1 - s.dashCooldownMult) * 140 : 0))),
     crit: Math.min(100, Math.round(rarityBase + (s.critBonus || 0) * 260)),
-    musou: Math.min(100, Math.round(rarityBase + (t.rarity === 'UR' ? 38 : t.rarity === 'SSR' ? 28 : 18))),
+    overdrive: Math.min(100, Math.round(rarityBase + (t.rarity === 'UR' ? 38 : t.rarity === 'SSR' ? 28 : 18))),
     regen: Math.min(100, Math.round(rarityBase + (s.regenHpPerSec || 0) * 14 + (s.magnetBonus || 0) * 0.22)),
   };
 
@@ -425,7 +425,7 @@ export function getActiveTalismanCombos(equippedIds: string[]): TalismanCombo[] 
       id: 'void_eclipse',
       name: '組合技：虛空星蝕・滅神斬',
       requirement: '虛空 / 星蝕 護符 ≥ 2',
-      effect: '無雙充能 +35% · 首領增傷 +20%',
+      effect: '過載充能 +35% · 首領增傷 +20%',
       color: '#ec4899',
     });
   }
@@ -449,10 +449,10 @@ export function getActiveTalismanCombos(equippedIds: string[]): TalismanCombo[] 
   }
   if (equippedIds.length >= 3) {
     combos.push({
-      id: 'trinity_musou',
-      name: '組合技：三星共振・無雙覺醒',
+      id: 'trinity_overdrive',
+      name: '組合技：三星共振・核心過載',
       requirement: '裝備 3 個以上護符',
-      effect: '全傷害 +15% · 無雙充能 +25%',
+      effect: '全傷害 +15% · 過載充能 +25%',
       color: '#facc15',
     });
   }
@@ -466,7 +466,7 @@ export function getCombinedHexStats(inventory: GachaInventory): HexStats {
     def: Math.min(100, Math.round(22 + stats.hpBonus * 0.08 + (stats.ramDamageMult - 1) * 30)),
     spd: Math.min(100, Math.round(25 + (stats.fireRateMult - 1) * 65 + (1 - stats.dashCooldownMult) * 90)),
     crit: Math.min(100, Math.round(20 + stats.critBonus * 140)),
-    musou: Math.min(100, Math.round(25 + (stats.musouGainMult - 1) * 90 + stats.activeCombos.length * 16)),
+    overdrive: Math.min(100, Math.round(25 + (stats.overdriveGainMult - 1) * 90 + stats.activeCombos.length * 16)),
     regen: Math.min(100, Math.round(20 + stats.regenHpPerSec * 10 + stats.dodgeHealBonus * 2.5 + stats.magnetBonus * 0.08)),
   };
 }
@@ -505,13 +505,13 @@ export function getCombinedGachaStats(inventory: GachaInventory): CombinedGachaS
   }
 
   const activeCombos = getActiveTalismanCombos(inventory.equippedTalismans);
-  let musouGainMult = 1.0;
+  let overdriveGainMult = 1.0;
   let parryWindowBonus = 0;
   let dodgeHealBonus = 0;
 
   for (const combo of activeCombos) {
     if (combo.id === 'void_eclipse') {
-      musouGainMult += 0.35;
+      overdriveGainMult += 0.35;
       bossDamageBonus += 0.20;
     } else if (combo.id === 'gale_thunder') {
       dodgeHealBonus += 12;
@@ -519,9 +519,9 @@ export function getCombinedGachaStats(inventory: GachaInventory): CombinedGachaS
     } else if (combo.id === 'iron_bastion') {
       parryWindowBonus += 0.12;
       hpBonus += 200;
-    } else if (combo.id === 'trinity_musou') {
+    } else if (combo.id === 'trinity_overdrive') {
       damageMult += 0.15;
-      musouGainMult += 0.25;
+      overdriveGainMult += 0.25;
     }
   }
 
@@ -542,7 +542,7 @@ export function getCombinedGachaStats(inventory: GachaInventory): CombinedGachaS
     bossDamageBonus,
     regenHpPerSec,
     specialDesc: avatar.stats.specialDesc,
-    musouGainMult,
+    overdriveGainMult,
     parryWindowBonus,
     dodgeHealBonus,
     activeCombos,

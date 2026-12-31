@@ -114,7 +114,7 @@ export const TitleMenu: React.FC<TitleMenuProps> = ({
           LAYER 3 (z-30): Main Two-Column AAA Interactive Interface
       ============================================================ */}
       <div className="relative z-30 w-full max-w-5xl grid grid-cols-1 lg:grid-cols-12 gap-8 items-center">
-        {/* LEFT COLUMN (7 cols): Hero Title, Musou Controls & Primary Launch CTA */}
+        {/* LEFT COLUMN (7 cols): Hero Title, Tactical Controls & Primary Launch CTA */}
         <div className="lg:col-span-7 flex flex-col items-start text-left">
           {/* Cyberpunk Neon-Outline Game Title Block */}
           <div className="relative mb-6 px-5 py-4 rounded-2xl border border-cyan-400/70 bg-slate-950/60 shadow-[0_0_28px_rgba(34,211,238,0.28),inset_0_0_18px_rgba(34,211,238,0.16)] backdrop-blur-md">
@@ -162,36 +162,49 @@ export const TitleMenu: React.FC<TitleMenuProps> = ({
           </div>
 
           <p className="text-sm sm:text-base text-slate-300/90 max-w-xl leading-relaxed mb-6">
-            錨定中央反應爐，化身星穹機甲巨蛇！施展<span className="text-cyan-300 font-semibold">三段光刃連斬</span>、
-            <span className="text-amber-300 font-semibold"> 0.28 秒完美格擋彈反</span>與
-            <span className="text-sky-300 font-semibold">極限閃避回血</span>，橫掃幾何軍團與 10 層血量巨型首領。
+            化身星穹機甲巨蛇守護反應爐！靈活切換<span className="text-rose-300 font-semibold">突擊／堡壘／奇點三態</span>，
+            串聯<span className="text-purple-300 font-semibold">冰火雷毒元素反應</span>、
+            <span className="text-cyan-300 font-semibold">奇點重力脈衝</span>與
+            <span className="text-amber-300 font-semibold">動態戰場事件</span>，擊潰 10 層護盾巨型首領。
           </p>
 
-          {/* Compact Musou Combat Strip */}
-          <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 w-full mb-7">
+          {/* Compact Tactical Combat Strip */}
+          <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5 w-full mb-7">
+            <div className="bg-slate-900/75 backdrop-blur-md border border-rose-500/35 rounded-xl px-3 py-2.5">
+              <div className="text-rose-300 font-bold text-xs flex items-center gap-1.5">
+                <RefreshCw className="w-3.5 h-3.5" /> 三態切換
+              </div>
+              <div className="text-[11px] text-slate-400 font-mono mt-0.5">1 / 2 / 3 / Tab</div>
+            </div>
             <div className="bg-slate-900/75 backdrop-blur-md border border-amber-500/35 rounded-xl px-3 py-2.5">
               <div className="text-amber-400 font-bold text-xs flex items-center gap-1.5">
-                <Shield className="w-3.5 h-3.5" /> 完美格擋
+                <Shield className="w-3.5 h-3.5" /> 完美彈反
               </div>
               <div className="text-[11px] text-slate-400 font-mono mt-0.5">Shift / 右鍵</div>
             </div>
             <div className="bg-slate-900/75 backdrop-blur-md border border-sky-500/35 rounded-xl px-3 py-2.5">
               <div className="text-sky-400 font-bold text-xs flex items-center gap-1.5">
-                <Zap className="w-3.5 h-3.5" /> 閃避回血
+                <Zap className="w-3.5 h-3.5" /> 極限閃避
               </div>
               <div className="text-[11px] text-slate-400 font-mono mt-0.5">Space / K</div>
             </div>
             <div className="bg-slate-900/75 backdrop-blur-md border border-cyan-500/35 rounded-xl px-3 py-2.5">
               <div className="text-cyan-300 font-bold text-xs flex items-center gap-1.5">
-                <Swords className="w-3.5 h-3.5" /> 三段連斬
+                <Swords className="w-3.5 h-3.5" /> 弧光脈衝斬
               </div>
               <div className="text-[11px] text-slate-400 font-mono mt-0.5">左鍵 / F</div>
             </div>
+            <div className="bg-slate-900/75 backdrop-blur-md border border-purple-500/35 rounded-xl px-3 py-2.5">
+              <div className="text-purple-300 font-bold text-xs flex items-center gap-1.5">
+                <Sparkles className="w-3.5 h-3.5" /> 奇點重力場
+              </div>
+              <div className="text-[11px] text-slate-400 font-mono mt-0.5">R (50% 過載)</div>
+            </div>
             <div className="bg-slate-900/75 backdrop-blur-md border border-yellow-500/35 rounded-xl px-3 py-2.5">
               <div className="text-yellow-300 font-bold text-xs flex items-center gap-1.5">
-                <Flame className="w-3.5 h-3.5" /> 無雙亂舞
+                <Flame className="w-3.5 h-3.5" /> 星穹過載解放
               </div>
-              <div className="text-[11px] text-slate-400 font-mono mt-0.5">E / Q (滿氣)</div>
+              <div className="text-[11px] text-slate-400 font-mono mt-0.5">E / Q (100%)</div>
             </div>
           </div>
 

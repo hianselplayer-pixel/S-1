@@ -5,6 +5,30 @@
 
 export type GameState = 'TITLE_MENU' | 'PLAYING' | 'UPGRADING' | 'PAUSED' | 'GAME_OVER' | 'HANGAR' | 'CODEX' | 'GACHA';
 
+export type TacticalStance = 'ASSAULT' | 'AEGIS' | 'SINGULARITY';
+
+export type ElementTag = 'FROST' | 'BURN' | 'SHOCK' | 'CORRODE';
+
+export interface EnergyRelayEvent {
+  id: string;
+  x: number;
+  y: number;
+  radius: number;
+  progress: number; // 0 to 1
+  timeLeft: number;
+  maxTime: number;
+}
+
+export interface IonStrikeZone {
+  id: string;
+  x: number;
+  y: number;
+  radius: number;
+  timer: number;
+  maxTimer: number;
+  detonated?: boolean;
+}
+
 export type TurretType = 
   | 'GATLING'      // Rapid kinetic fire
   | 'PLASMA'       // Explosive AOE projectile
@@ -94,6 +118,13 @@ export interface Enemy {
   slowTimer: number;
   burnTimer: number;
   burnDps: number;
+  frostTimer?: number;
+  shockTimer?: number;
+  corrodeTimer?: number;
+  vulnerableTimer?: number;
+  stunTimer?: number;
+  isBounty?: boolean;
+  bountyTimer?: number;
   lastAttackTime: number;
   attackInterval: number;
   shootTimer?: number;
@@ -264,5 +295,7 @@ export interface GameStats {
   scrapsGained: number;
   coresCollected: number;
   resonantLoopsTriggered: number;
+  elementalReactionsTriggered?: number;
+  relaysCaptured?: number;
   weaponDamage: Record<string, number>;
 }
