@@ -4,12 +4,15 @@
  */
 
 import React from 'react';
-import { Play, Wrench, Sparkles, RefreshCw, Zap, Shield, ChevronRight, ChevronLeft, Swords, Flame, Lock, Crown } from 'lucide-react';
+import { Play, Wrench, Sparkles, RefreshCw, Zap, Shield, ChevronRight, ChevronLeft, Swords, Flame, Lock, Crown, RotateCcw } from 'lucide-react';
 import { MetaUpgrades } from '../types/game';
 import { getStageConfig } from '../game/stages';
+import { RunSnapshot } from '../utils/saveSystem';
 
 interface TitleMenuProps {
   onStartGame: () => void;
+  onResumeGame?: () => void;
+  activeRun?: RunSnapshot | null;
   onOpenGacha: () => void;
   onOpenHangar: () => void;
   onOpenCodex: () => void;
@@ -26,6 +29,8 @@ interface TitleMenuProps {
 
 export const TitleMenu: React.FC<TitleMenuProps> = ({
   onStartGame,
+  onResumeGame,
+  activeRun,
   onOpenGacha,
   onOpenHangar,
   onOpenCodex,
@@ -208,14 +213,27 @@ export const TitleMenu: React.FC<TitleMenuProps> = ({
             </div>
           </div>
 
-          {/* Primary Launch Button */}
-          <button
-            onClick={onStartGame}
-            className="group relative w-full sm:w-auto min-w-[300px] py-4 px-8 rounded-2xl bg-gradient-to-r from-cyan-400 via-sky-400 to-amber-300 hover:from-cyan-300 hover:to-amber-200 text-slate-950 font-black text-lg flex items-center justify-center gap-3 shadow-[0_0_32px_rgba(56,189,248,0.35)] transition-all duration-200 hover:scale-[1.03] active:scale-[0.99] cursor-pointer"
-          >
-            <Play className="w-5 h-5 fill-slate-950 transition-transform group-hover:translate-x-0.5" />
-            <span>挑戰第 {selectedStage} 大關 · 啟動出擊</span>
-          </button>
+          {/* Primary Launch & Resume Buttons */}
+          <div className="flex flex-wrap items-center gap-3 w-full">
+            <button
+              onClick={onStartGame}
+              className="group relative flex-1 sm:flex-none min-w-[260px] py-4 px-7 rounded-2xl bg-gradient-to-r from-cyan-400 via-sky-400 to-amber-300 hover:from-cyan-300 hover:to-amber-200 text-slate-950 font-black text-lg flex items-center justify-center gap-3 shadow-[0_0_32px_rgba(56,189,248,0.35)] transition-all duration-200 hover:scale-[1.03] active:scale-[0.99] cursor-pointer"
+            >
+              <Play className="w-5 h-5 fill-slate-950 transition-transform group-hover:translate-x-0.5" />
+              <span>挑戰第 {selectedStage} 大關 · 啟動出擊</span>
+            </button>
+
+            {activeRun && onResumeGame && (
+              <button
+                onClick={onResumeGame}
+                className="flex-1 sm:flex-none py-4 px-6 rounded-2xl bg-emerald-500/20 hover:bg-emerald-500/30 border border-emerald-400/70 text-emerald-200 font-black text-sm flex items-center justify-center gap-2 shadow-[0_0_20px_rgba(16,185,129,0.25)] transition-all cursor-pointer"
+                title="還原上次自動儲存的戰場進度"
+              >
+                <RotateCcw className="w-4 h-4" />
+                <span>繼續上次戰役（第{activeRun.stageNumber}關 · 波次{activeRun.wave} · Lv.{activeRun.level}）</span>
+              </button>
+            )}
+          </div>
         </div>
 
         {/* RIGHT COLUMN (5 cols): Stage Selector + Mecha Loadout Panel & Command Dock */}

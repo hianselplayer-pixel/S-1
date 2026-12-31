@@ -17,6 +17,7 @@ import { CodexModal } from './components/CodexModal';
 import { TitleMenu } from './components/TitleMenu';
 import { VirtualControls } from './components/VirtualControls';
 import { GachaModal } from './components/GachaModal';
+import { SaveModal } from './components/SaveModal';
 import { GachaInventory } from './types/gacha';
 import {
   DEFAULT_INVENTORY,
@@ -24,63 +25,43 @@ import {
   getCombinedGachaStats,
   SERPENT_AVATARS,
 } from './game/gachaCatalog';
-
-const STORAGE_KEY_META = 'serpent_vanguard_meta_v1';
-const STORAGE_KEY_SCRAP = 'serpent_vanguard_scrap_v1';
-const STORAGE_KEY_GACHA = 'serpent_vanguard_gacha_v1';
-const STORAGE_KEY_STAGE = 'serpent_vanguard_unlocked_stage_v1';
-
-const DEFAULT_META: MetaUpgrades = {
-  maxHpLevel: 0,
-  startingLength: 0,
-  magnetLevel: 0,
-  ramDamageLevel: 0,
-  dashCooldownLevel: 0,
-  scrapMultiplierLevel: 0,
-  unlockedTurrets: ['GATLING', 'CRYO', 'FLAME', 'TESLA', 'MINE_LAYER'],
-};
+import {
+  CareerStats,
+  DEFAULT_CAREER,
+  DEFAULT_META,
+  RunSnapshot,
+  SaveDataBundle,
+  SaveSlotSummary,
+  deleteSlot,
+  exportSaveToJsonFile,
+  listSaveSlots,
+  loadAutoSave,
+  loadFromSlot,
+  parseImportedSave,
+  saveAutoSave,
+  saveToSlot,
+} from './utils/saveSystem';
 
 export default function App() {
+  const initialSave = useRef<SaveDataBundle | null>(null);
+  if (!initialSave.current) {
+    initialSave.current = loadAutoSave();
+  }
+
   const [gameState, setGameState] = useState<GameState>('TITLE_MENU');
   const [isMuted, setIsMuted] = useState<boolean>(sound.getMuted());
   const [isPaused, setIsPaused] = useState<boolean>(false);
-  const [scrapCount, setScrapCount] = useState<number>(() => {
-    const saved = localStorage.getItem(STORAGE_KEY_SCRAP);
-    return saved ? parseInt(saved, 10) : 100; // Starter scraps for quick summon!
-  });
+  const [showSaveModal, setShowSaveModal] = useState<boolean>(false);
+  const [lastSavedAt, setLastSavedAt] = useState<string>(initialSave.current.savedAt);
+  const [saveSlots, setSaveSlots] = useState<SaveSlotSummary[]>(() => listSaveSlots());
 
-  const [unlockedStage, setUnlockedStage] = useState<number>(() => {
-    const saved = localStorage.getItem(STORAGE_KEY_STAGE);
-    return saved ? Math.max(1, parseInt(saved, 10)) : 1;
-  });
-  const [selectedStage, setSelectedStage] = useState<number>(() => {
-    const saved = localStorage.getItem(STORAGE_KEY_STAGE);
-    return saved ? Math.max(1, parseInt(saved, 10)) : 1;
-  });
-
-  const [metaUpgrades, setMetaUpgrades] = useState<MetaUpgrades>(() => {
-    const saved = localStorage.getItem(STORAGE_KEY_META);
-    if (saved) {
-      try {
-        return { ...DEFAULT_META, ...JSON.parse(saved) };
-      } catch {
-        return DEFAULT_META;
-      }
-    }
-    return DEFAULT_META;
-  });
-
-  const [gachaInventory, setGachaInventory] = useState<GachaInventory>(() => {
-    const saved = localStorage.getItem(STORAGE_KEY_GACHA);
-    if (saved) {
-      try {
-        return { ...DEFAULT_INVENTORY, ...JSON.parse(saved) };
-      } catch {
-        return DEFAULT_INVENTORY;
-      }
-    }
-    return DEFAULT_INVENTORY;
-  });
+  const [scrapCount, setScrapCount] = useState<number>(initialSave.current.scrapCount);
+  const [unlockedStage, setUnlockedStage] = useState<number>(initialSave.current.unlockedStage);
+  const [selectedStage, setSelectedStage] = useState<number>(initialSave.current.selectedStage);
+  const [metaUpgrades, setMetaUpgrades] = useState<MetaUpgrades>(initialSave.current.metaUpgrades);
+  const [gachaInventory, setGachaInventory] = useState<GachaInventory>(initialSave.current.gachaInventory);
+  const [careerStats, setCareerStats] = useState<CareerStats>(initialSave.current.careerStats);
+  const [activeRun, setActiveRun] = useState<RunSnapshot | null>(initialSave.current.activeRun);
 
   // Calculate live gear bonuses & CP
   const combatPower = calculateCombatPower(gachaInventory);
@@ -101,25 +82,76 @@ export default function App() {
   const engineRef = useRef<GameEngine | null>(null);
   const [, setTick] = useState<number>(0); // For HUD re-renders
 
-  // Persist Meta & Scrap & Gacha
-  useEffect(() => {
-    localStorage.setItem(STORAGE_KEY_META, JSON.stringify(metaUpgrades));
-  }, [metaUpgrades]);
+  // Build current SaveDataBundle (optionally capturing live engine state)
+  const buildCurrentBundle = useCallback(
+    (overrideRun?: RunSnapshot | null): SaveDataBundle => {
+      const liveRun =
+        overrideRun !== undefined
+          ? overrideRun
+          : (gameState === 'PLAYING' || gameState === 'UPGRADING') && engineRef.current
+          ? engineRef.current.exportRunSnapshot()
+          : activeRun;
 
-  useEffect(() => {
-    localStorage.setItem(STORAGE_KEY_SCRAP, scrapCount.toString());
-  }, [scrapCount]);
+      return {
+        version: 2,
+        savedAt: new Date().toISOString(),
+        scrapCount,
+        unlockedStage,
+        selectedStage,
+        metaUpgrades,
+        gachaInventory,
+        careerStats,
+        activeRun: liveRun,
+      };
+    },
+    [gameState, activeRun, scrapCount, unlockedStage, selectedStage, metaUpgrades, gachaInventory, careerStats]
+  );
 
-  useEffect(() => {
-    localStorage.setItem(STORAGE_KEY_STAGE, unlockedStage.toString());
-  }, [unlockedStage]);
+  const persistNow = useCallback(
+    (overrideRun?: RunSnapshot | null) => {
+      const bundle = buildCurrentBundle(overrideRun);
+      if (saveAutoSave(bundle)) {
+        setLastSavedAt(bundle.savedAt);
+        if (overrideRun !== undefined) {
+          setActiveRun(overrideRun);
+        } else if (bundle.activeRun) {
+          setActiveRun(bundle.activeRun);
+        }
+      }
+    },
+    [buildCurrentBundle]
+  );
 
+  // Auto-persist account & career changes
   useEffect(() => {
-    localStorage.setItem(STORAGE_KEY_GACHA, JSON.stringify(gachaInventory));
+    const bundle = buildCurrentBundle();
+    if (saveAutoSave(bundle)) {
+      setLastSavedAt(bundle.savedAt);
+    }
     if (engineRef.current) {
       engineRef.current.equippedAvatar = gachaInventory.equippedAvatar;
     }
-  }, [gachaInventory]);
+  }, [metaUpgrades, scrapCount, unlockedStage, selectedStage, gachaInventory, careerStats]);
+
+  // Periodic mid-run auto-save every 8 seconds + beforeunload protection
+  useEffect(() => {
+    if (gameState !== 'PLAYING' && gameState !== 'UPGRADING') return;
+    const interval = setInterval(() => {
+      if (engineRef.current && engineRef.current.isRunning) {
+        persistNow(engineRef.current.exportRunSnapshot());
+      }
+    }, 8000);
+    const onBeforeUnload = () => {
+      if (engineRef.current && engineRef.current.isRunning) {
+        saveAutoSave(buildCurrentBundle(engineRef.current.exportRunSnapshot()));
+      }
+    };
+    window.addEventListener('beforeunload', onBeforeUnload);
+    return () => {
+      clearInterval(interval);
+      window.removeEventListener('beforeunload', onBeforeUnload);
+    };
+  }, [gameState, persistNow, buildCurrentBundle]);
 
   // Sync canvas size
   const updateCanvasSize = useCallback(() => {
@@ -153,6 +185,15 @@ export default function App() {
     setIsVictory(victory);
     setScrapsEarnedInRun(earned);
     setScrapCount((prev) => prev + earned);
+    setActiveRun(null); // Run completed, clear active checkpoint
+    setCareerStats((prev) => ({
+      totalKills: prev.totalKills + stats.kills,
+      totalRuns: prev.totalRuns + 1,
+      totalVictories: prev.totalVictories + (victory ? 1 : 0),
+      bestScore: Math.max(prev.bestScore, engine.score),
+      totalReactions: prev.totalReactions + (stats.elementalReactionsTriggered || 0),
+      totalRelays: prev.totalRelays + (stats.relaysCaptured || 0),
+    }));
     if (victory) {
       const nextStage = engine.stageNumber + 1;
       setUnlockedStage((prev) => Math.max(prev, nextStage));
@@ -161,26 +202,84 @@ export default function App() {
     setGameState('GAME_OVER');
   }, []);
 
-  // Start / Restart Run
-  const startRun = useCallback(() => {
-    if (!canvasRef.current) return;
-    updateCanvasSize();
+  // Start / Restart Run (optionally restoring from a saved RunSnapshot)
+  const startRun = useCallback(
+    (resumeSnapshot?: RunSnapshot | null) => {
+      if (!canvasRef.current) return;
+      updateCanvasSize();
 
-    if (engineRef.current) {
+      if (engineRef.current) {
+        engineRef.current.stop();
+      }
+
+      const engine = new GameEngine(canvasRef.current, metaUpgrades, combinedGachaStats, gachaInventory.equippedAvatar);
+      if (resumeSnapshot) {
+        engine.restoreRunSnapshot(resumeSnapshot);
+      } else {
+        engine.setStage(selectedStage);
+      }
+      engine.onLevelUp = handleLevelUp;
+      engine.onGameOver = handleGameOver;
+      engine.onWaveChange = () => {
+        persistNow(engine.exportRunSnapshot());
+      };
+      engineRef.current = engine;
+
+      setRerollsAvailable(2);
+      setGameState('PLAYING');
+      setIsPaused(false);
+      engine.start();
+    },
+    [metaUpgrades, combinedGachaStats, gachaInventory.equippedAvatar, selectedStage, handleLevelUp, handleGameOver, updateCanvasSize, persistNow]
+  );
+
+  // Apply loaded bundle from a save slot or JSON file
+  const applyLoadedBundle = useCallback((bundle: SaveDataBundle) => {
+    if (engineRef.current && engineRef.current.isRunning) {
       engineRef.current.stop();
     }
+    setScrapCount(bundle.scrapCount);
+    setUnlockedStage(bundle.unlockedStage);
+    setSelectedStage(bundle.selectedStage);
+    setMetaUpgrades(bundle.metaUpgrades);
+    setGachaInventory(bundle.gachaInventory);
+    setCareerStats(bundle.careerStats);
+    setActiveRun(bundle.activeRun);
+    saveAutoSave(bundle);
+    setLastSavedAt(bundle.savedAt);
+    setGameState('TITLE_MENU');
+  }, []);
 
-    const engine = new GameEngine(canvasRef.current, metaUpgrades, combinedGachaStats, gachaInventory.equippedAvatar);
-    engine.setStage(selectedStage);
-    engine.onLevelUp = handleLevelUp;
-    engine.onGameOver = handleGameOver;
-    engineRef.current = engine;
+  const handleOpenSaveModal = () => {
+    if (gameState === 'PLAYING' && engineRef.current && !engineRef.current.isPaused) {
+      engineRef.current.isPaused = true;
+      setIsPaused(true);
+    }
+    setSaveSlots(listSaveSlots());
+    setShowSaveModal(true);
+  };
 
-    setRerollsAvailable(2);
-    setGameState('PLAYING');
-    setIsPaused(false);
-    engine.start();
-  }, [metaUpgrades, combinedGachaStats, gachaInventory.equippedAvatar, selectedStage, handleLevelUp, handleGameOver, updateCanvasSize]);
+  const handleCloseSaveModal = () => {
+    setShowSaveModal(false);
+  };
+
+  const handleResetAllData = () => {
+    if (engineRef.current && engineRef.current.isRunning) {
+      engineRef.current.stop();
+    }
+    const fresh: SaveDataBundle = {
+      version: 2,
+      savedAt: new Date().toISOString(),
+      scrapCount: 100,
+      unlockedStage: 1,
+      selectedStage: 1,
+      metaUpgrades: DEFAULT_META,
+      gachaInventory: DEFAULT_INVENTORY,
+      careerStats: DEFAULT_CAREER,
+      activeRun: null,
+    };
+    applyLoadedBundle(fresh);
+  };
 
   // Upgrade Selection
   const handleSelectUpgrade = (option: UpgradeOption) => {
@@ -214,9 +313,10 @@ export default function App() {
     setIsPaused(nextPaused);
   };
 
-  // TopBar navigation
+  // TopBar navigation (auto-saves active run before leaving battlefield!)
   const handleNavigate = (dest: GameState) => {
     if (engineRef.current && engineRef.current.isRunning) {
+      persistNow(engineRef.current.exportRunSnapshot());
       engineRef.current.stop();
     }
     setGameState(dest);
@@ -258,6 +358,7 @@ export default function App() {
         isPaused={isPaused}
         onTogglePause={handleTogglePause}
         scrapCount={scrapCount}
+        onOpenSaveModal={handleOpenSaveModal}
       />
 
       {/* Main View Area */}
@@ -291,7 +392,9 @@ export default function App() {
         {/* Title Menu */}
         {gameState === 'TITLE_MENU' && (
           <TitleMenu
-            onStartGame={startRun}
+            onStartGame={() => startRun(null)}
+            onResumeGame={activeRun ? () => startRun(activeRun) : undefined}
+            activeRun={activeRun}
             onOpenGacha={() => setGameState('GACHA')}
             onOpenHangar={() => setGameState('HANGAR')}
             onOpenCodex={() => setGameState('CODEX')}
@@ -329,7 +432,7 @@ export default function App() {
             scrapCount={scrapCount}
             onUpgrade={handleHangarUpgrade}
             onReset={handleResetHangar}
-            onStartGame={startRun}
+            onStartGame={() => startRun(null)}
             onBackToMenu={() => setGameState('TITLE_MENU')}
           />
         )}
@@ -355,8 +458,43 @@ export default function App() {
             victory={isVictory}
             stats={finalStats}
             scrapsEarned={scrapsEarnedInRun}
-            onRestart={startRun}
+            onRestart={() => startRun(null)}
             onOpenHangar={() => setGameState('HANGAR')}
+          />
+        )}
+
+        {/* Save Data Management Modal */}
+        {showSaveModal && (
+          <SaveModal
+            lastSavedAt={lastSavedAt}
+            careerStats={careerStats}
+            slots={saveSlots}
+            hasActiveRun={!!activeRun || (gameState === 'PLAYING' && !!engineRef.current)}
+            isInGame={gameState === 'PLAYING' || gameState === 'UPGRADING'}
+            onManualSaveNow={() => persistNow()}
+            onSaveSlot={(slotId) => {
+              const bundle = buildCurrentBundle();
+              saveToSlot(slotId, bundle);
+              setSaveSlots(listSaveSlots());
+              setLastSavedAt(bundle.savedAt);
+            }}
+            onLoadSlot={(slotId) => {
+              const loaded = loadFromSlot(slotId);
+              if (loaded) applyLoadedBundle(loaded);
+            }}
+            onDeleteSlot={(slotId) => {
+              deleteSlot(slotId);
+              setSaveSlots(listSaveSlots());
+            }}
+            onExportJson={() => exportSaveToJsonFile(buildCurrentBundle())}
+            onImportJson={(text) => {
+              const parsed = parseImportedSave(text);
+              if (!parsed) return false;
+              applyLoadedBundle(parsed);
+              return true;
+            }}
+            onResetAll={handleResetAllData}
+            onClose={handleCloseSaveModal}
           />
         )}
 

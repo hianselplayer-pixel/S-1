@@ -47,6 +47,7 @@ import { sound } from '../utils/audio';
 import { BattlefieldEnvironment } from './BattlefieldEnvironment';
 import { CombinedGachaStats } from './gachaCatalog';
 import { getStageConfig, StageConfig } from './stages';
+import { RunSnapshot } from '../utils/saveSystem';
 
 export interface MuzzleFlash {
   x: number;
@@ -674,6 +675,91 @@ export class GameEngine {
   public setStage(stageNum: number) {
     this.stageNumber = Math.max(1, Math.floor(stageNum));
     this.stageConfig = getStageConfig(this.stageNumber);
+  }
+
+  public exportRunSnapshot(): RunSnapshot {
+    return {
+      stageNumber: this.stageNumber,
+      wave: this.wave,
+      waveTimer: this.waveTimer,
+      waveKills: this.waveKills,
+      level: this.level,
+      exp: this.exp,
+      maxExp: this.maxExp,
+      score: this.score,
+      scrap: this.scrap,
+      snakeHp: this.snakeHp,
+      snakeMaxHp: this.snakeMaxHp,
+      snakeShield: this.snakeShield,
+      snakeMaxShield: this.snakeMaxShield,
+      reactorHp: this.reactorHp,
+      reactorMaxHp: this.reactorMaxHp,
+      overdriveGauge: this.overdriveGauge,
+      tacticalStance: this.tacticalStance,
+      headWeapons: this.headWeapons.map((hw) => ({ ...hw })),
+      segments: this.segments.map((seg) => ({ ...seg })),
+      globalDamageMult: this.globalDamageMult,
+      fireRateMult: this.fireRateMult,
+      ramDamage: this.ramDamage,
+      maxDashCooldown: this.maxDashCooldown,
+      elementalDamageMult: this.elementalDamageMult,
+      elementalRadiusMult: this.elementalRadiusMult,
+      stanceShiftBonusShield: this.stanceShiftBonusShield,
+      overdriveGainBonus: this.overdriveGainBonus,
+      gravityPulseCorrode: this.gravityPulseCorrode,
+      reactorAutoShieldLevel: this.reactorAutoShieldLevel,
+      bossSpawnedInStage: this.bossSpawnedInStage,
+      wave1EliteSpawned: this.wave1EliteSpawned,
+      stats: { ...this.stats, weaponDamage: { ...this.stats.weaponDamage } },
+      savedAt: new Date().toISOString(),
+    };
+  }
+
+  public restoreRunSnapshot(snap: RunSnapshot) {
+    this.setStage(snap.stageNumber);
+    this.wave = snap.wave;
+    this.waveTimer = snap.waveTimer;
+    this.waveKills = snap.waveKills;
+    this.level = snap.level;
+    this.exp = snap.exp;
+    this.maxExp = snap.maxExp;
+    this.score = snap.score;
+    this.scrap = snap.scrap;
+    this.snakeMaxHp = snap.snakeMaxHp;
+    this.snakeHp = Math.min(this.snakeMaxHp, Math.max(1, snap.snakeHp));
+    this.snakeMaxShield = snap.snakeMaxShield;
+    this.snakeShield = Math.min(this.snakeMaxShield, Math.max(0, snap.snakeShield));
+    this.reactorMaxHp = snap.reactorMaxHp;
+    this.reactorHp = Math.min(this.reactorMaxHp, Math.max(1, snap.reactorHp));
+    this.overdriveGauge = snap.overdriveGauge;
+    this.tacticalStance = snap.tacticalStance || 'ASSAULT';
+    if (snap.headWeapons && snap.headWeapons.length > 0) {
+      this.headWeapons = snap.headWeapons.map((hw) => ({ ...hw, lastFireTime: 0 }));
+    }
+    if (snap.segments && snap.segments.length > 0) {
+      this.segments = snap.segments.map((seg) => ({ ...seg, lastFireTime: 0 }));
+    }
+    this.globalDamageMult = snap.globalDamageMult || 1.0;
+    this.fireRateMult = snap.fireRateMult || 1.0;
+    this.ramDamage = snap.ramDamage || this.ramDamage;
+    this.maxDashCooldown = snap.maxDashCooldown || this.maxDashCooldown;
+    this.elementalDamageMult = snap.elementalDamageMult || 1.0;
+    this.elementalRadiusMult = snap.elementalRadiusMult || 1.0;
+    this.stanceShiftBonusShield = snap.stanceShiftBonusShield || 0;
+    this.overdriveGainBonus = snap.overdriveGainBonus || 0;
+    this.gravityPulseCorrode = !!snap.gravityPulseCorrode;
+    this.reactorAutoShieldLevel = snap.reactorAutoShieldLevel || 0;
+    this.bossSpawnedInStage = !!snap.bossSpawnedInStage;
+    this.wave1EliteSpawned = !!snap.wave1EliteSpawned;
+    if (snap.stats) {
+      this.stats = { ...this.stats, ...snap.stats, weaponDamage: { ...(snap.stats.weaponDamage || {}) } };
+    }
+    this.actionBanner = {
+      text: `💾 已還原戰場存檔！第 ${this.stageNumber} 關 · 波次 ${this.wave}`,
+      color: '#22d3ee',
+      timer: 2.0,
+      maxTimer: 2.0,
+    };
   }
 
   public start() {

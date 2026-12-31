@@ -4,7 +4,7 @@
  */
 
 import React from 'react';
-import { Volume2, VolumeX, Pause, Play, Sparkles } from 'lucide-react';
+import { Volume2, VolumeX, Pause, Play, Sparkles, Save } from 'lucide-react';
 import { GameState } from '../types/game';
 
 interface TopBarProps {
@@ -15,6 +15,7 @@ interface TopBarProps {
   isPaused: boolean;
   onTogglePause: () => void;
   scrapCount: number;
+  onOpenSaveModal: () => void;
 }
 
 export const TopBar: React.FC<TopBarProps> = ({
@@ -25,6 +26,7 @@ export const TopBar: React.FC<TopBarProps> = ({
   isPaused,
   onTogglePause,
   scrapCount,
+  onOpenSaveModal,
 }) => {
   return (
     <header className="w-full flex items-center justify-between px-4 sm:px-8 py-3 bg-slate-950/80 backdrop-blur-md border-b border-slate-800/80 select-none z-30">
@@ -34,7 +36,7 @@ export const TopBar: React.FC<TopBarProps> = ({
         className="text-left group cursor-pointer"
       >
         <span className="text-base sm:text-lg font-bold tracking-wider text-slate-100 group-hover:text-cyan-400 transition-colors uppercase font-mono">
-          SERPENT VANGUARD
+          ASTRAL SERPENT
         </span>
       </button>
 
@@ -81,6 +83,15 @@ export const TopBar: React.FC<TopBarProps> = ({
           <span className="tabular-nums font-semibold">{scrapCount}</span>
           <span className="text-slate-500 text-[10px]">零件</span>
         </div>
+
+        <button
+          onClick={onOpenSaveModal}
+          className="flex items-center gap-1.5 px-2.5 py-1.5 bg-slate-900 hover:bg-slate-800 border border-cyan-500/40 hover:border-cyan-400 rounded-md text-xs font-bold text-cyan-300 transition-colors cursor-pointer"
+          title="存檔管理（自動存檔 / 3 槽位 / 匯出與匯入備份）"
+        >
+          <Save className="w-3.5 h-3.5" />
+          <span className="hidden sm:inline">存檔</span>
+        </button>
 
         {gameState === 'PLAYING' && (
           <button
