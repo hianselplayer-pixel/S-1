@@ -240,7 +240,13 @@ export const CardDock: React.FC<CardDockProps> = ({ engine }) => {
                   }}
                   className={`relative -mx-2 w-[78px] h-[112px] sm:w-[88px] sm:h-[126px] rounded-xl border-2 p-1.5 flex flex-col justify-between shadow-xl cursor-grab active:cursor-grabbing ${
                     isBeingDragged ? 'transition-none shadow-[0_12px_30px_rgba(0,0,0,0.65)]' : 'transition-all duration-150'
-                  } bg-gradient-to-b from-slate-800 via-slate-900 to-slate-950`}
+                  } ${
+                    card.tier >= 3
+                      ? 'bg-gradient-to-b from-amber-900 via-fuchsia-950 to-slate-950 shadow-[0_0_20px_rgba(250,204,21,0.45)]'
+                      : card.tier === 2
+                      ? 'bg-gradient-to-b from-indigo-950 via-slate-900 to-slate-950 shadow-[0_0_12px_rgba(168,85,247,0.3)]'
+                      : 'bg-gradient-to-b from-slate-800 via-slate-900 to-slate-950'
+                  }`}
                   title={`按住往上拉即可打出（再點擊戰場發射），或拖曳到同款卡牌上升星！快捷鍵 [${HOTKEYS[idx]}]`}
                 >
                   {/* PTCG Top Title Strip */}

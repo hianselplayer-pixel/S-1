@@ -172,6 +172,11 @@ export class GameEngine {
   public isAutoHealing: boolean = false;
   private autoHealTickTimer: number = 0;
 
+  // Active Black Hole Vortexes spawned by Gravity Cards!
+  public blackHoles: { x: number; y: number; radius: number; life: number; maxLife: number; damage: number; tickTimer: number }[] = [];
+  // Staggered multi-burst volley queue for juicy 3-wave railgun barrages!
+  private delayedVolleys: { delay: number; angle: number; count: number; tier: number; power: number }[] = [];
+
   // Tactical Card Hand, Armed Card (打出後點擊發射), Merge/Combo Crafting & Timed Burst Window
   public hand: TacticalCard[] = [];
   public armedCard: TacticalCard | null = null;
@@ -509,12 +514,12 @@ export class GameEngine {
 
   private createCard(kind: CardKind, tier: number = 1): TacticalCard {
     const defs: Record<CardKind, { name: string; shortDesc: string; color: string; icon: string; isCombo?: boolean }> = {
-      VOLLEY: { name: '重裝連射', shortDesc: '高傷穿甲齊射', color: '#38bdf8', icon: '🔫' },
-      PLASMA: { name: '電漿巨砲', shortDesc: '大範圍高爆擊退', color: '#a855f7', icon: '☄️' },
-      TESLA: { name: '連鎖雷霆', shortDesc: '多段閃電感電', color: '#22d3ee', icon: '⚡' },
-      CRYO: { name: '極寒冰錐', shortDesc: '扇形冰霜緩速', color: '#7dd3fc', icon: '❄️' },
-      FLAME: { name: '烈焰新星', shortDesc: '寬扇形灼燒爆發', color: '#f97316', icon: '🔥' },
-      GRAVITY: { name: '奇點黑洞', shortDesc: '聚怪破甲超導', color: '#c084fc', icon: '🌀' },
+      VOLLEY: { name: '三連軌砲', shortDesc: '3波穿甲連射', color: '#38bdf8', icon: '🔫' },
+      PLASMA: { name: '子母核彈', shortDesc: '爆破分裂二爆', color: '#a855f7', icon: '☄️' },
+      TESLA: { name: '天罰雷暴', shortDesc: '全場連鎖麻痺', color: '#22d3ee', icon: '⚡' },
+      CRYO: { name: '絕對零度', shortDesc: '凍結＋碎冰2.5x', color: '#7dd3fc', icon: '❄️' },
+      FLAME: { name: '炎龍火浪', shortDesc: '螺旋烈焰灼燒', color: '#f97316', icon: '🔥' },
+      GRAVITY: { name: '坍縮黑洞', shortDesc: '持續吸怪終爆', color: '#c084fc', icon: '🌀' },
       COMBO_THERMAL: { name: '冰火熱震神卡', shortDesc: '冰火融合核爆', color: '#fb923c', icon: '💥', isCombo: true },
       COMBO_ORBITAL: { name: '超載軌道砲', shortDesc: '貫穿雷漿滅殺', color: '#facc15', icon: '🌟', isCombo: true },
       COMBO_STORM: { name: '奇點風暴', shortDesc: '全場聚怪萬箭', color: '#e879f9', icon: '🌌', isCombo: true },
@@ -711,139 +716,177 @@ export class GameEngine {
     this.cardBurstStacks = Math.min(4, this.cardBurstStacks + 1);
     const burstMult = this.getCardBurstMult();
 
-    const tierScale = card.tier === 3 ? 4.2 : card.tier === 2 ? 2.4 : 1.0;
+    const tierScale = card.tier === 3 ? 5.5 : card.tier === 2 ? 2.8 : 1.0;
     const comboScale = card.isCombo ? 2.5 : 1.0;
-    const power = (480 + this.level * 52) * tierScale * comboScale * this.globalDamageMult * this.getStanceDamageMult() * burstMult;
+    const power = (920 + this.level * 95) * tierScale * comboScale * this.globalDamageMult * this.getStanceDamageMult() * burstMult;
     const angle = this.aimAngle;
 
     sound.playLoopResonance();
-    this.screenShake = Math.max(this.screenShake, card.isCombo ? 14 : 7 + card.tier * 2);
-    this.overdriveGauge = Math.min(100, this.overdriveGauge + (12 + card.tier * 5) * this.getStanceOverdriveMult());
+    this.screenShake = Math.max(this.screenShake, card.tier >= 3 ? 16 : 8 + card.tier * 3);
+    if (card.tier >= 3) {
+      this.hitStopTimer = 0.05;
+      this.slashArcs.push({ x: this.snakeX, y: this.snakeY, angle: 0, radius: 420, life: 0.45, maxLife: 0.45, color: '#facc15', fullCircle: true });
+    }
+    this.overdriveGauge = Math.min(100, this.overdriveGauge + (15 + card.tier * 6) * this.getStanceOverdriveMult());
 
     this.actionBanner = {
-      text: `${card.icon} 發射：${card.tier > 1 ? `★${card.tier} ` : ''}${card.name}！【連攜傷害 ×${burstMult.toFixed(2)}】`,
-      color: card.color,
+      text: `${card.icon} 發射：${card.tier > 1 ? `★${card.tier} ` : ''}${card.name}！【連攜爆發 ×${burstMult.toFixed(2)}】`,
+      color: card.tier >= 3 ? '#facc15' : card.color,
       timer: 1.5,
       maxTimer: 1.5,
     };
 
     switch (card.kind) {
       case 'VOLLEY': {
-        const count = 5 + card.tier * 3;
-        for (let i = 0; i < count; i++) {
-          const off = ((i / (count - 1)) - 0.5) * 0.55;
-          const a = angle + off;
-          this.projectiles.push({
-            id: Math.random().toString(),
-            x: this.snakeX + Math.cos(a) * 28,
-            y: this.snakeY + Math.sin(a) * 28,
-            vx: Math.cos(a) * 860,
-            vy: Math.sin(a) * 860,
-            radius: 6 + card.tier,
-            damage: power * 0.58,
-            color: '#38bdf8',
-            source: 'player',
-            duration: 0.9,
-            pierceLeft: card.tier,
-            shape: 'shard',
-            bulletPattern: 'linear',
+        // 3-Wave Staggered Railgun Barrage!
+        const perWave = 5 + card.tier * 2;
+        for (let w = 0; w < 3; w++) {
+          this.delayedVolleys.push({
+            delay: w * 0.095,
+            angle,
+            count: perWave,
+            tier: card.tier,
+            power: power * 0.46,
           });
         }
         break;
       }
       case 'PLASMA': {
-        const aoe = 135 + card.tier * 45;
+        // Massive Cluster Plasma Nuke that splits into secondary sub-warheads!
+        const aoe = 165 + card.tier * 55;
         this.projectiles.push({
           id: Math.random().toString(),
-          x: this.snakeX + Math.cos(angle) * 30,
-          y: this.snakeY + Math.sin(angle) * 30,
-          vx: Math.cos(angle) * 580,
-          vy: Math.sin(angle) * 580,
-          radius: 14 + card.tier * 3,
-          damage: power * 1.45,
+          x: this.snakeX + Math.cos(angle) * 32,
+          y: this.snakeY + Math.sin(angle) * 32,
+          vx: Math.cos(angle) * 620,
+          vy: Math.sin(angle) * 620,
+          radius: 16 + card.tier * 4,
+          damage: power * 1.55,
           color: '#a855f7',
           source: 'player',
-          duration: 1.1,
+          duration: 0.95,
           aoeRadius: aoe,
           shape: 'helix_orb',
           bulletPattern: 'linear',
         });
-        break;
-      }
-      case 'TESLA': {
-        const targets = [...this.enemies]
-          .filter((e) => Math.hypot(e.x - this.snakeX, e.y - this.snakeY) < 620)
-          .sort((a, b) => Math.hypot(a.x - this.snakeX, a.y - this.snakeY) - Math.hypot(b.x - this.snakeX, b.y - this.snakeY));
-        if (targets.length > 0) {
-          this.triggerTeslaArc(this.snakeX, this.snakeY, targets[0], power * 1.1, 6 + card.tier * 4);
-        }
-        this.slashArcs.push({ x: this.snakeX, y: this.snakeY, angle, radius: 220 + card.tier * 40, life: 0.25, maxLife: 0.25, color: '#22d3ee', fullCircle: true });
-        break;
-      }
-      case 'CRYO': {
-        const count = 6 + card.tier * 2;
-        for (let i = 0; i < count; i++) {
-          const off = ((i / (count - 1)) - 0.5) * 0.9;
-          const a = angle + off;
+        // Also fire orbiting sub-bombs!
+        const subCount = 3 + card.tier * 2;
+        for (let s = 0; s < subCount; s++) {
+          const sa = angle + ((s / (subCount - 1)) - 0.5) * 0.65;
           this.projectiles.push({
             id: Math.random().toString(),
-            x: this.snakeX + Math.cos(a) * 26,
-            y: this.snakeY + Math.sin(a) * 26,
-            vx: Math.cos(a) * 680,
-            vy: Math.sin(a) * 680,
-            radius: 7 + card.tier,
-            damage: power * 0.65,
-            color: '#7dd3fc',
+            x: this.snakeX + Math.cos(sa) * 26,
+            y: this.snakeY + Math.sin(sa) * 26,
+            vx: Math.cos(sa) * (500 + (s % 2) * 110),
+            vy: Math.sin(sa) * (500 + (s % 2) * 110),
+            radius: 10 + card.tier,
+            damage: power * 0.72,
+            color: '#e879f9',
             source: 'player',
-            duration: 0.95,
-            slowAmount: 0.5,
-            pierceLeft: 2,
-            shape: 'diamond',
-            bulletPattern: 'linear',
-          });
-        }
-        break;
-      }
-      case 'FLAME': {
-        const count = 8 + card.tier * 3;
-        for (let i = 0; i < count; i++) {
-          const off = ((i / (count - 1)) - 0.5) * 1.1;
-          const a = angle + off;
-          this.projectiles.push({
-            id: Math.random().toString(),
-            x: this.snakeX + Math.cos(a) * 24,
-            y: this.snakeY + Math.sin(a) * 24,
-            vx: Math.cos(a) * (460 + Math.random() * 140),
-            vy: Math.sin(a) * (460 + Math.random() * 140),
-            radius: 9 + card.tier * 2,
-            damage: power * 0.62,
-            color: '#f97316',
-            source: 'player',
-            duration: 0.75,
-            burnDamage: 45 + this.level * 6,
-            pierceLeft: 2,
+            duration: 0.85,
+            aoeRadius: 105 + card.tier * 25,
             shape: 'circle',
             bulletPattern: 'linear',
           });
         }
         break;
       }
-      case 'GRAVITY': {
-        const fx = this.snakeX + Math.cos(angle) * 200;
-        const fy = this.snakeY + Math.sin(angle) * 200;
-        const r = 280 + card.tier * 55;
-        this.slashArcs.push({ x: fx, y: fy, angle: 0, radius: r, life: 0.45, maxLife: 0.45, color: '#c084fc', fullCircle: true });
+      case 'TESLA': {
+        // Sky-to-Ground Multi-Branch Storm Lightning + Stun + Overdrive Surge!
+        const targets = [...this.enemies]
+          .filter((e) => Math.hypot(e.x - this.snakeX, e.y - this.snakeY) < 820)
+          .sort((a, b) => Math.hypot(a.x - this.snakeX, a.y - this.snakeY) - Math.hypot(b.x - this.snakeX, b.y - this.snakeY));
+        const branches = Math.min(targets.length, 2 + card.tier);
+        for (let b = 0; b < branches; b++) {
+          this.triggerTeslaArc(this.snakeX, this.snakeY, targets[b], power * 1.25, 8 + card.tier * 5);
+        }
+        for (const e of targets.slice(0, 12 + card.tier * 4)) {
+          if (!e.isBoss) e.stunTimer = Math.max(e.stunTimer || 0, 1.3);
+        }
+        this.overdriveGauge = Math.min(100, this.overdriveGauge + 18);
+        this.slashArcs.push({ x: this.snakeX, y: this.snakeY, angle, radius: 280 + card.tier * 55, life: 0.3, maxLife: 0.3, color: '#22d3ee', fullCircle: true });
+        break;
+      }
+      case 'CRYO': {
+        // Absolute Zero Glacial Shatter: freezes enemies + 2.5x shatter bonus on chilled targets!
+        const count = 8 + card.tier * 3;
+        for (let i = 0; i < count; i++) {
+          const off = ((i / (count - 1)) - 0.5) * 1.05;
+          const a = angle + off;
+          this.projectiles.push({
+            id: Math.random().toString(),
+            x: this.snakeX + Math.cos(a) * 26,
+            y: this.snakeY + Math.sin(a) * 26,
+            vx: Math.cos(a) * 760,
+            vy: Math.sin(a) * 760,
+            radius: 8 + card.tier * 1.5,
+            damage: power * 0.78,
+            color: '#7dd3fc',
+            source: 'player',
+            duration: 1.0,
+            slowAmount: 0.65,
+            pierceLeft: 3 + card.tier,
+            shape: 'diamond',
+            bulletPattern: 'linear',
+          });
+        }
+        // Instant freeze & shatter shockwave in front cone!
         for (const e of this.enemies) {
-          const dx = fx - e.x;
-          const dy = fy - e.y;
-          const d = Math.hypot(dx, dy);
-          if (d <= r + e.radius) {
-            this.applyKnockback(e, dx, dy, 480);
-            this.applyDamageToEnemy(e, power * 0.95, 'Gravity Card');
+          const dist = Math.hypot(e.x - this.snakeX, e.y - this.snakeY);
+          if (dist < 380 + card.tier * 60) {
+            if ((e.frostTimer || 0) > 0 || e.slowTimer > 0) {
+              this.applyDamageToEnemy(e, power * 1.45, 'Glacial Shatter');
+              this.addDamageNumber(e.x, e.y - 26, '❄️ 碎冰 2.5X!', '#7dd3fc');
+            }
+            if (!e.isBoss) e.stunTimer = Math.max(e.stunTimer || 0, 1.8);
             this.applyElementalStatus(e, 'FROST');
-            this.applyElementalStatus(e, 'SHOCK');
           }
         }
+        break;
+      }
+      case 'FLAME': {
+        // Twin-Spiral Dragon Flame Wave + Blazing Ground Burn!
+        const count = 12 + card.tier * 4;
+        for (let i = 0; i < count; i++) {
+          const off = ((i / (count - 1)) - 0.5) * 1.25;
+          const a = angle + off;
+          this.projectiles.push({
+            id: Math.random().toString(),
+            x: this.snakeX + Math.cos(a) * 24,
+            y: this.snakeY + Math.sin(a) * 24,
+            vx: Math.cos(a) * (540 + (i % 3) * 90),
+            vy: Math.sin(a) * (540 + (i % 3) * 90),
+            radius: 11 + card.tier * 2,
+            damage: power * 0.72,
+            color: i % 2 === 0 ? '#f97316' : '#facc15',
+            source: 'player',
+            duration: 0.85,
+            burnDamage: 95 + this.level * 14,
+            pierceLeft: 3 + card.tier,
+            shape: 'circle',
+            bulletPattern: 'sine',
+            amplitude: 55,
+            frequency: 9,
+          });
+        }
+        this.slashArcs.push({ x: this.snakeX, y: this.snakeY, angle, radius: 260 + card.tier * 45, life: 0.32, maxLife: 0.32, color: '#f97316' });
+        break;
+      }
+      case 'GRAVITY': {
+        // Persistent 2.2s Collapsing Black Hole Vortex that sucks enemies in and IMPLODES!
+        const fx = this.snakeX + Math.cos(angle) * 230;
+        const fy = this.snakeY + Math.sin(angle) * 230;
+        const r = 320 + card.tier * 65;
+        this.blackHoles.push({
+          x: fx,
+          y: fy,
+          radius: r,
+          life: 2.1,
+          maxLife: 2.1,
+          damage: power * 1.75,
+          tickTimer: 0,
+        });
+        this.slashArcs.push({ x: fx, y: fy, angle: 0, radius: r, life: 0.45, maxLife: 0.45, color: '#c084fc', fullCircle: true });
         break;
       }
       case 'COMBO_THERMAL': {
@@ -1543,6 +1586,68 @@ export class GameEngine {
       this.cardBurstTimer = Math.max(0, this.cardBurstTimer - rawDt);
       if (this.cardBurstTimer <= 0) {
         this.cardBurstStacks = 0;
+      }
+    }
+
+    // Process Delayed Staggered Railgun Volleys (3-Wave Barrage!)
+    for (let i = this.delayedVolleys.length - 1; i >= 0; i--) {
+      const v = this.delayedVolleys[i];
+      v.delay -= rawDt;
+      if (v.delay <= 0) {
+        for (let k = 0; k < v.count; k++) {
+          const off = ((k / Math.max(1, v.count - 1)) - 0.5) * 0.48;
+          const a = v.angle + off;
+          this.projectiles.push({
+            id: Math.random().toString(),
+            x: this.snakeX + Math.cos(a) * 28,
+            y: this.snakeY + Math.sin(a) * 28,
+            vx: Math.cos(a) * 960,
+            vy: Math.sin(a) * 960,
+            radius: 7 + v.tier,
+            damage: v.power,
+            color: v.tier >= 3 ? '#facc15' : '#38bdf8',
+            source: 'player',
+            duration: 0.95,
+            pierceLeft: 2 + v.tier,
+            shape: 'shard',
+            bulletPattern: 'linear',
+          });
+        }
+        this.addMuzzleFlash(this.snakeX, this.snakeY, v.angle, 'GATLING', '#38bdf8');
+        sound.playDash();
+        this.delayedVolleys.splice(i, 1);
+      }
+    }
+
+    // Process Active Collapsing Black Hole Vortexes!
+    for (let i = this.blackHoles.length - 1; i >= 0; i--) {
+      const bh = this.blackHoles[i];
+      bh.life -= rawDt;
+      bh.tickTimer -= rawDt;
+      // Continuous smooth gravitational pull
+      for (const e of this.enemies) {
+        const dx = bh.x - e.x;
+        const dy = bh.y - e.y;
+        const d = Math.hypot(dx, dy);
+        if (d <= bh.radius + e.radius && d > 12) {
+          this.applyKnockback(e, dx, dy, 1300 * rawDt);
+        }
+      }
+      if (bh.tickTimer <= 0) {
+        bh.tickTimer = 0.28;
+        for (const e of this.enemies) {
+          if (Math.hypot(e.x - bh.x, e.y - bh.y) <= bh.radius + e.radius) {
+            this.applyDamageToEnemy(e, bh.damage * 0.22, 'Black Hole Tick');
+            this.applyElementalStatus(e, 'SHOCK');
+            this.applyElementalStatus(e, 'CORRODE');
+          }
+        }
+      }
+      if (bh.life <= 0) {
+        // Final Supernova Implosion!
+        this.detonateExplosion(bh.x, bh.y, bh.radius, bh.damage, 'Black Hole Implosion', true);
+        this.slashArcs.push({ x: bh.x, y: bh.y, angle: 0, radius: bh.radius, life: 0.45, maxLife: 0.45, color: '#e879f9', fullCircle: true });
+        this.blackHoles.splice(i, 1);
       }
     }
 
@@ -3818,8 +3923,8 @@ export class GameEngine {
       if (this.gachaStats?.bossDamageBonus) {
         finalDamage = Math.round(finalDamage * (1 + this.gachaStats.bossDamageBonus));
       }
-      // Single hit damage ceiling: cap to 4.5% of boss max HP so merged/combo cards chunk bosses hard!
-      finalDamage = Math.min(finalDamage, Math.round(enemy.maxHp * 0.045));
+      // Single hit damage ceiling: cap to 8% of boss max HP so ★2/★3 cards chunk bosses dramatically!
+      finalDamage = Math.min(finalDamage, Math.round(enemy.maxHp * 0.08));
     }
 
     enemy.hp -= finalDamage;
@@ -3899,6 +4004,15 @@ export class GameEngine {
         value: Math.round(enemy.scrapValue * rewardMult),
         radius: 8,
       });
+    }
+
+    // Kill-to-Draw Accelerator: every kill speeds up next card draw; elites/bosses grant instant card!
+    if (this.hand.length < this.maxHandSize) {
+      if (enemy.isElite || enemy.isBoss) {
+        this.drawRandomCard();
+      } else {
+        this.cardDrawTimer = Math.max(0.05, this.cardDrawTimer - 0.3);
+      }
     }
 
     // Shrine Lifesteal on Kill
@@ -4805,6 +4919,30 @@ export class GameEngine {
       ctx.fillRect(startX + b * (barW + barGap), barY, barW * fill, 5);
     }
     ctx.restore();
+
+    // 0.3 Active Black Hole Vortex Visuals
+    for (const bh of this.blackHoles) {
+      const t = Math.max(0, bh.life / bh.maxLife);
+      ctx.save();
+      ctx.translate(bh.x, bh.y);
+      const grad = ctx.createRadialGradient(0, 0, 12, 0, 0, bh.radius);
+      grad.addColorStop(0, 'rgba(15, 23, 42, 0.95)');
+      grad.addColorStop(0.28, 'rgba(168, 85, 247, 0.55)');
+      grad.addColorStop(0.7, 'rgba(192, 132, 252, 0.16)');
+      grad.addColorStop(1, 'rgba(0, 0, 0, 0)');
+      ctx.fillStyle = grad;
+      ctx.beginPath();
+      ctx.arc(0, 0, bh.radius, 0, Math.PI * 2);
+      ctx.fill();
+
+      ctx.strokeStyle = '#e879f9';
+      ctx.lineWidth = 3;
+      const spin = performance.now() * 0.006;
+      ctx.beginPath();
+      ctx.arc(0, 0, bh.radius * (0.35 + t * 0.45), spin, spin + Math.PI * 1.4);
+      ctx.stroke();
+      ctx.restore();
+    }
 
     // 0.5 Active Tactical Stance Ring Aura around Snake Head
     const stanceColor = this.tacticalStance === 'ASSAULT' ? '#f43f5e' : this.tacticalStance === 'AEGIS' ? '#38bdf8' : '#c084fc';
