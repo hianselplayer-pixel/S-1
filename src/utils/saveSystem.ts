@@ -18,6 +18,10 @@ export interface CareerStats {
 
 export interface RunSnapshot {
   stageNumber: number;
+  abyssFloor?: number;
+  snakeX?: number;
+  snakeY?: number;
+  maxDepthMeters?: number;
   wave: number;
   waveTimer: number;
   waveKills: number;
@@ -30,8 +34,6 @@ export interface RunSnapshot {
   snakeMaxHp: number;
   snakeShield: number;
   snakeMaxShield: number;
-  reactorHp: number;
-  reactorMaxHp: number;
   overdriveGauge: number;
   tacticalStance: TacticalStance;
   headWeapons: HeadWeapon[];

@@ -6,7 +6,7 @@
 import React, { useEffect, useRef } from 'react';
 import { Radio, AlertTriangle } from 'lucide-react';
 import { GameEngine } from '../game/GameEngine';
-import { ARENA_RADIUS } from '../game/constants';
+import { ABYSS_ZONES, WORLD_RADIUS } from '../game/constants';
 
 interface MinimapProps {
   engine: GameEngine | null;
@@ -32,7 +32,7 @@ export const Minimap: React.FC<MinimapProps> = ({ engine }) => {
       const size = canvas.width;
       const center = size / 2;
       const radarRadius = center - 8;
-      const scale = radarRadius / ARENA_RADIUS;
+      const scale = radarRadius / WORLD_RADIUS;
 
       // Clear
       ctx.clearRect(0, 0, size, size);
@@ -48,11 +48,12 @@ export const Minimap: React.FC<MinimapProps> = ({ engine }) => {
       ctx.stroke();
       ctx.clip();
 
-      // Range Concentric Rings
-      [0.33, 0.66, 1.0].forEach((ratio) => {
+      // 5 Abyss Depth Zone Concentric Rings
+      ABYSS_ZONES.forEach((z) => {
+        const r = (z.maxDist / WORLD_RADIUS) * radarRadius;
         ctx.beginPath();
-        ctx.arc(center, center, radarRadius * ratio, 0, Math.PI * 2);
-        ctx.strokeStyle = ratio === 1.0 ? 'rgba(6, 182, 212, 0.5)' : 'rgba(6, 182, 212, 0.15)';
+        ctx.arc(center, center, r, 0, Math.PI * 2);
+        ctx.strokeStyle = `${z.color}44`;
         ctx.lineWidth = 1;
         ctx.stroke();
       });
@@ -78,11 +79,37 @@ export const Minimap: React.FC<MinimapProps> = ({ engine }) => {
       ctx.arc(center, center, radarRadius, 0, Math.PI * 2);
       ctx.fill();
 
-      const rx = engine.reactorX;
-      const ry = engine.reactorY;
+      const ox = engine.originX;
+      const oy = engine.originY;
 
-      const toRadarX = (wx: number) => center + (wx - rx) * scale;
-      const toRadarY = (wy: number) => center + (wy - ry) * scale;
+      const toRadarX = (wx: number) => center + (wx - ox) * scale;
+      const toRadarY = (wy: number) => center + (wy - oy) * scale;
+
+      // 0. Elite Camps (Amber / Zone-colored markers)
+      for (const camp of engine.abyssCamps) {
+        if (camp.cleared) continue;
+        const cx = toRadarX(camp.x);
+        const cy = toRadarY(camp.y);
+        ctx.fillStyle = camp.color;
+        ctx.beginPath();
+        ctx.arc(cx, cy, 2.8, 0, Math.PI * 2);
+        ctx.fill();
+      }
+
+      // 0.5 Boss Lair or Descent Portal Marker
+      const lairOrPortal = engine.abyssPortal || engine.bossLairPos;
+      if (lairOrPortal) {
+        const lx = toRadarX(lairOrPortal.x);
+        const ly = toRadarY(lairOrPortal.y);
+        const pulse = 3.5 + Math.sin(Date.now() / 160) * 1.4;
+        ctx.beginPath();
+        ctx.arc(lx, ly, pulse, 0, Math.PI * 2);
+        ctx.fillStyle = engine.abyssPortal ? '#22d3ee' : '#ef4444';
+        ctx.fill();
+        ctx.strokeStyle = '#ffffff';
+        ctx.lineWidth = 1;
+        ctx.stroke();
+      }
 
       // 1. Items / Energy Cores (tiny golden blips)
       if (engine.items && engine.items.length > 0) {
@@ -152,20 +179,11 @@ export const Minimap: React.FC<MinimapProps> = ({ engine }) => {
       ctx.fill();
       ctx.restore();
 
-      // 5. Reactor Core (Center cyan beacon)
-      const rPulse = 3.5 + Math.sin(Date.now() / 250) * 1;
+      // 5. Sanctuary Outpost (Origin Green Repair Pad)
       ctx.beginPath();
-      ctx.arc(center, center, rPulse + 2, 0, Math.PI * 2);
-      ctx.fillStyle = 'rgba(6, 182, 212, 0.3)';
+      ctx.arc(center, center, 3.2, 0, Math.PI * 2);
+      ctx.fillStyle = '#34d399';
       ctx.fill();
-
-      ctx.beginPath();
-      ctx.arc(center, center, rPulse, 0, Math.PI * 2);
-      ctx.fillStyle = '#22d3ee';
-      ctx.fill();
-      ctx.strokeStyle = '#e0f2fe';
-      ctx.lineWidth = 1;
-      ctx.stroke();
 
       ctx.restore();
 
@@ -194,10 +212,9 @@ export const Minimap: React.FC<MinimapProps> = ({ engine }) => {
   if (!engine) return null;
 
   const hasBoss = engine.enemies.some((e) => e.isBoss);
-  const enemyCount = engine.enemies.length;
-  const distToCore = Math.round(
-    Math.hypot(engine.snakeX - engine.reactorX, engine.snakeY - engine.reactorY)
-  );
+  const clearedCamps = engine.abyssCamps.filter((c) => c.cleared).length;
+  const totalCamps = engine.abyssCamps.length;
+  const depthMeters = engine.currentDepthMeters;
 
   return (
     <div className="bg-slate-950/85 backdrop-blur-md p-2 rounded-xl border border-cyan-500/40 shadow-lg flex flex-col items-center gap-1.5 w-48 sm:w-56 pointer-events-auto">
@@ -205,9 +222,9 @@ export const Minimap: React.FC<MinimapProps> = ({ engine }) => {
       <div className="w-full flex items-center justify-between text-[10px] font-mono text-cyan-400 px-1">
         <span className="flex items-center gap-1 font-bold">
           <Radio className="w-3 h-3 animate-pulse" />
-          戰術全息雷達
+          深淵開放世界雷達
         </span>
-        <span className="text-slate-400">R: 1100m</span>
+        <span className="text-slate-400">F{engine.abyssFloor} · 4.6km</span>
       </div>
 
       {/* Radar Canvas */}
@@ -221,7 +238,7 @@ export const Minimap: React.FC<MinimapProps> = ({ engine }) => {
         {hasBoss && (
           <div className="absolute top-1 right-1 flex items-center gap-0.5 bg-red-950/90 text-red-300 border border-red-500/80 px-1 py-0.5 rounded text-[9px] font-mono font-bold animate-pulse">
             <AlertTriangle className="w-2.5 h-2.5" />
-            BOSS
+            層主
           </div>
         )}
       </div>
@@ -229,12 +246,12 @@ export const Minimap: React.FC<MinimapProps> = ({ engine }) => {
       {/* Telemetry info */}
       <div className="w-full grid grid-cols-2 gap-1 text-[10px] font-mono text-slate-300 pt-0.5 border-t border-slate-800/80">
         <div className="flex items-center justify-between px-1 bg-slate-900/60 rounded py-0.5">
-          <span className="text-slate-400">敵機群</span>
-          <span className="text-red-400 font-bold">{enemyCount}</span>
+          <span className="text-slate-400">據點</span>
+          <span className="text-amber-400 font-bold">{clearedCamps}/{totalCamps}</span>
         </div>
         <div className="flex items-center justify-between px-1 bg-slate-900/60 rounded py-0.5">
-          <span className="text-slate-400">核心距</span>
-          <span className="text-cyan-400 font-bold">{distToCore}m</span>
+          <span className="text-slate-400">深度</span>
+          <span className="text-cyan-400 font-bold">{depthMeters}m</span>
         </div>
       </div>
     </div>

@@ -144,17 +144,19 @@ export function generateUpgradeOptions(engine: GameEngine): UpgradeOption[] {
     },
   });
 
-  // 9. Reactor Core Restoration
+  // 9. Emergency Abyss Nanite Repair (No Reactor Core!)
   candidates.push({
     id: `core_repair_${Math.random()}`,
-    title: '反應爐緊急奈米修復',
-    subtitle: 'Prometheus Core Restoration',
-    description: '立即修復中央反應爐 500 點生命值，並在反應爐周圍形成高壓防護電場。',
+    title: '深淵奈米緊急修復與超頻',
+    subtitle: 'Abyssal Nanite Restoration',
+    description: '立即修復巨蛇 60% 最大生命並補滿護盾，同時獲得本層深淵全傷害 +12% 永久增幅！',
     rarity: 'rare',
     category: 'core_defense',
     icon: 'Wrench',
     apply: () => {
-      engine.reactorHp = Math.min(engine.reactorMaxHp, engine.reactorHp + 500);
+      engine.snakeHp = Math.min(engine.snakeMaxHp, engine.snakeHp + Math.round(engine.snakeMaxHp * 0.6));
+      engine.snakeShield = engine.snakeMaxShield;
+      engine.abyssDamageBonus += 0.12;
     },
   });
 
@@ -219,12 +221,12 @@ export function generateUpgradeOptions(engine: GameEngine): UpgradeOption[] {
     },
   });
 
-  // 14. Reactor Sync Aegis Pulse (反應爐協防流)
+  // 14. Serpent Auto-Defense Pulse Shield
   candidates.push({
     id: `reactor_sync_pulse_${Math.random()}`,
-    title: '反應爐同步護盾脈衝',
-    subtitle: 'Prometheus Sync Aegis',
-    description: '中央反應爐定期釋放防衛電漿波震退周邊敵軍，並同步為巨蛇補充共振護盾！',
+    title: '機體自動脈衝護盾',
+    subtitle: 'Autonomous Aegis Pulse',
+    description: '巨蛇定期自動釋放高壓防衛電漿波震退周邊敵軍，並同步補充大量共振護盾！',
     rarity: 'rare',
     category: 'core_defense',
     icon: 'Wrench',

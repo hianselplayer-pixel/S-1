@@ -153,7 +153,7 @@ export const TitleMenu: React.FC<TitleMenuProps> = ({
                   textShadow: '0 0 12px rgba(244,114,182,0.95), 0 0 30px rgba(217,70,239,0.8)',
                 }}
               >
-                核心防衛
+                星穹深淵
               </span>
             </h1>
 
@@ -161,16 +161,15 @@ export const TitleMenu: React.FC<TitleMenuProps> = ({
             <div className="flex items-center gap-3 mt-3">
               <span className="h-[2px] flex-1 max-w-[140px] bg-gradient-to-r from-cyan-400 via-fuchsia-400 to-transparent shadow-[0_0_8px_#e879f9]" />
               <span className="text-xs sm:text-sm font-black tracking-[0.26em] text-fuchsia-200 drop-shadow-[0_0_8px_rgba(232,121,249,0.8)]">
-                ASTRAL SERPENT DEFENSE
+                ASTRAL ABYSS · OPEN WORLD DELVE
               </span>
             </div>
           </div>
 
           <p className="text-sm sm:text-base text-slate-300/90 max-w-xl leading-relaxed mb-6">
-            化身星穹機甲巨蛇守護反應爐！靈活切換<span className="text-rose-300 font-semibold">突擊／堡壘／奇點三態</span>，
-            串聯<span className="text-purple-300 font-semibold">冰火雷毒元素反應</span>、
-            <span className="text-cyan-300 font-semibold">奇點重力脈衝</span>與
-            <span className="text-amber-300 font-semibold">動態戰場事件</span>，擊潰 10 層護盾巨型首領。
+            無核心束縛的開放世界深淵潛航！從星港補給站向外推進 4.6 公里，<span className="text-rose-300 font-semibold">越深入敵人等級越高</span>。
+            清剿<span className="text-amber-300 font-semibold">菁英據點</span>、串聯<span className="text-purple-300 font-semibold">元素反應與三態切換</span>，
+            斬殺深淵層主開啟<span className="text-cyan-300 font-semibold">下層躍遷門</span>無限潛入！
           </p>
 
           {/* Compact Tactical Combat Strip */}
@@ -220,17 +219,17 @@ export const TitleMenu: React.FC<TitleMenuProps> = ({
               className="group relative flex-1 sm:flex-none min-w-[260px] py-4 px-7 rounded-2xl bg-gradient-to-r from-cyan-400 via-sky-400 to-amber-300 hover:from-cyan-300 hover:to-amber-200 text-slate-950 font-black text-lg flex items-center justify-center gap-3 shadow-[0_0_32px_rgba(56,189,248,0.35)] transition-all duration-200 hover:scale-[1.03] active:scale-[0.99] cursor-pointer"
             >
               <Play className="w-5 h-5 fill-slate-950 transition-transform group-hover:translate-x-0.5" />
-              <span>挑戰第 {selectedStage} 大關 · 啟動出擊</span>
+              <span>潛入深淵第 {selectedStage} 層 · 啟動探索</span>
             </button>
 
             {activeRun && onResumeGame && (
               <button
                 onClick={onResumeGame}
                 className="flex-1 sm:flex-none py-4 px-6 rounded-2xl bg-emerald-500/20 hover:bg-emerald-500/30 border border-emerald-400/70 text-emerald-200 font-black text-sm flex items-center justify-center gap-2 shadow-[0_0_20px_rgba(16,185,129,0.25)] transition-all cursor-pointer"
-                title="還原上次自動儲存的戰場進度"
+                title="還原上次自動儲存的深淵潛航進度"
               >
                 <RotateCcw className="w-4 h-4" />
-                <span>繼續上次戰役（第{activeRun.stageNumber}關 · 波次{activeRun.wave} · Lv.{activeRun.level}）</span>
+                <span>繼續上次潛航（深淵 F{activeRun.abyssFloor || activeRun.stageNumber} · Lv.{activeRun.level}）</span>
               </button>
             )}
           </div>

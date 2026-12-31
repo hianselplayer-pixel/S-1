@@ -29,6 +29,27 @@ export interface IonStrikeZone {
   detonated?: boolean;
 }
 
+export interface AbyssCamp {
+  id: string;
+  x: number;
+  y: number;
+  radius: number;
+  zoneIndex: number;
+  level: number;
+  cleared: boolean;
+  spawned: boolean;
+  name: string;
+  color: string;
+}
+
+export interface AbyssPortal {
+  x: number;
+  y: number;
+  radius: number;
+  targetFloor: number;
+  chargeProgress: number; // 0 to 1 when player hovers inside
+}
+
 export type TurretType = 
   | 'GATLING'      // Rapid kinetic fire
   | 'PLASMA'       // Explosive AOE projectile
@@ -115,6 +136,11 @@ export interface Enemy {
   expValue: number;
   isBoss: boolean;
   isElite?: boolean;
+  enemyLevel: number;
+  homeX?: number;
+  homeY?: number;
+  aggroed?: boolean;
+  campId?: string;
   slowTimer: number;
   burnTimer: number;
   burnDps: number;
@@ -297,5 +323,8 @@ export interface GameStats {
   resonantLoopsTriggered: number;
   elementalReactionsTriggered?: number;
   relaysCaptured?: number;
+  abyssFloorReached?: number;
+  maxDepthMeters?: number;
+  campsCleared?: number;
   weaponDamage: Record<string, number>;
 }

@@ -128,22 +128,101 @@ export const TURRET_CATALOG: Record<TurretType, TurretDefinition> = {
   },
 };
 
-export const ARENA_WIDTH = 2600;
-export const ARENA_HEIGHT = 2600;
-export const ARENA_RADIUS = 1100; // Circular arena boundary radius
-export const BASE_SNAKE_SPEED = 230;
-export const DASH_SPEED_MULTIPLIER = 2.2;
+export const ARENA_WIDTH = 10000;
+export const ARENA_HEIGHT = 10000;
+export const WORLD_RADIUS = 4600; // Expansive Open-World Abyss radius
+export const ARENA_RADIUS = WORLD_RADIUS;
+export const SANCTUARY_RADIUS = 140; // Origin repair & supply beacon (non-destructible)
+export const BASE_SNAKE_SPEED = 270; // Faster open-world cruising speed
+export const DASH_SPEED_MULTIPLIER = 2.35;
 export const SEGMENT_DISTANCE = 34;
-export const SNAKE_HEAD_RADIUS = 26; // Bigger head for command warhead
+export const SNAKE_HEAD_RADIUS = 26;
 export const SNAKE_BODY_RADIUS = 16;
-export const REACTOR_RADIUS = 65;
+export const REACTOR_RADIUS = 65; // Legacy constant kept for environment compatibility
 export const REACTOR_MAX_HP = 1200;
-export const BASE_EXP_REQUIREMENT = 24; // Faster initial level ups
+export const BASE_EXP_REQUIREMENT = 60;
 
-export const TOTAL_GAME_DURATION = 300; // 5 minutes total survival loop
+export const TOTAL_GAME_DURATION = 99999; // Open-ended Abyss delve
 export const TOTAL_WAVES = 5;
-export const WAVE_DURATION = 60; // 60 seconds per wave (5 waves = 5 minutes)
+export const WAVE_DURATION = 60;
+
+export interface AbyssZoneInfo {
+  index: number;
+  name: string;
+  subtitle: string;
+  minDist: number;
+  maxDist: number;
+  minLevelOffset: number;
+  maxLevelOffset: number;
+  color: string;
+  accent: string;
+}
+
+export const ABYSS_ZONES: AbyssZoneInfo[] = [
+  {
+    index: 1,
+    name: '第一帶 · 星港外環',
+    subtitle: '淺層偵察帶 · 適合初期練等與補給',
+    minDist: 0,
+    maxDist: 900,
+    minLevelOffset: 0,
+    maxLevelOffset: 4,
+    color: '#38bdf8',
+    accent: '#0284c7',
+  },
+  {
+    index: 2,
+    name: '第二帶 · 裂隙荒原',
+    subtitle: '菁英據點散佈 · 旋風與散射軍團',
+    minDist: 900,
+    maxDist: 1900,
+    minLevelOffset: 5,
+    maxLevelOffset: 11,
+    color: '#10b981',
+    accent: '#059669',
+  },
+  {
+    index: 3,
+    name: '第三帶 · 熔核礦脈',
+    subtitle: '高壓星核與重裝方陣 · 高額零件產出',
+    minDist: 1900,
+    maxDist: 3000,
+    minLevelOffset: 12,
+    maxLevelOffset: 20,
+    color: '#f59e0b',
+    accent: '#d97706',
+  },
+  {
+    index: 4,
+    name: '第四帶 · 虛空迴廊',
+    subtitle: '高階共振精英群 · 越級挑戰高倍經驗',
+    minDist: 3000,
+    maxDist: 3900,
+    minLevelOffset: 21,
+    maxLevelOffset: 31,
+    color: '#a855f7',
+    accent: '#7e22ce',
+  },
+  {
+    index: 5,
+    name: '第五帶 · 終焉深淵底層',
+    subtitle: '深淵層主盤踞處 · 擊破開啟下層躍遷門',
+    minDist: 3900,
+    maxDist: WORLD_RADIUS,
+    minLevelOffset: 32,
+    maxLevelOffset: 44,
+    color: '#ef4444',
+    accent: '#b91c1c',
+  },
+];
+
+export function getAbyssZoneByDist(dist: number): AbyssZoneInfo {
+  for (let i = ABYSS_ZONES.length - 1; i >= 0; i--) {
+    if (dist >= ABYSS_ZONES[i].minDist) return ABYSS_ZONES[i];
+  }
+  return ABYSS_ZONES[0];
+}
 
 // Dynamic Tactical Camera Zoom constants
-export const BASE_CAMERA_ZOOM = 0.78; // Expanded baseline FOV
-export const BOSS_CAMERA_ZOOM = 0.58; // Panoramic arena FOV when boss emerges
+export const BASE_CAMERA_ZOOM = 0.78;
+export const BOSS_CAMERA_ZOOM = 0.62;

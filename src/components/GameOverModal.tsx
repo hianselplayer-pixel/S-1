@@ -60,21 +60,21 @@ export const GameOverModal: React.FC<GameOverModalProps> = ({
             {victory ? <Trophy className="w-8 h-8" /> : <Skull className="w-8 h-8" />}
           </div>
           <h2 className="text-2xl sm:text-3xl font-extrabold text-slate-100">
-            {victory ? '防衛作戰大捷 · 泰坦母體覆滅' : '反應爐核心淪陷 · 作戰終止'}
+            {victory ? '深淵探索凱旋歸來' : '機體損毀 · 深淵潛航終止'}
           </h2>
           <p className="text-xs sm:text-sm text-slate-400 mt-1">
             {victory
-              ? '巨蛇成功抵禦所有入侵蟲潮，普羅米修斯反應爐運行穩定！'
-              : '機體或中央核心受損過度，殘存零件已回收至機庫整備系統。'}
+              ? '星穹機蛇滿載深淵秘寶歸返，所有戰利品與生涯戰績已自動儲存！'
+              : '機體裝甲在深淵探索中歸零，已回收本趟所有零件並記錄最深潛航深度。'}
           </p>
         </div>
 
         {/* Core Stats Grid */}
         <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 mb-6">
           <div className="bg-slate-950/60 p-3 rounded-lg border border-slate-800 text-center">
-            <div className="text-[11px] text-slate-500 font-medium">防守波次</div>
-            <div className="text-lg font-bold font-mono tabular-nums text-slate-100 mt-0.5">
-              {stats.wavesCleared} 波
+            <div className="text-[11px] text-slate-500 font-medium">深淵最深紀錄</div>
+            <div className="text-lg font-bold font-mono tabular-nums text-cyan-300 mt-0.5">
+              F{stats.abyssFloorReached || 1} · {stats.maxDepthMeters || 0}m
             </div>
           </div>
 

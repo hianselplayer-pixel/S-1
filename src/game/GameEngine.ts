@@ -4,6 +4,8 @@
  */
 
 import {
+  ABYSS_ZONES,
+  AbyssZoneInfo,
   ARENA_HEIGHT,
   ARENA_WIDTH,
   ARENA_RADIUS,
@@ -12,17 +14,20 @@ import {
   BASE_SNAKE_SPEED,
   BOSS_CAMERA_ZOOM,
   DASH_SPEED_MULTIPLIER,
-  REACTOR_MAX_HP,
   REACTOR_RADIUS,
+  SANCTUARY_RADIUS,
   SEGMENT_DISTANCE,
   SNAKE_BODY_RADIUS,
   SNAKE_HEAD_RADIUS,
-  TOTAL_GAME_DURATION,
   TOTAL_WAVES,
   TURRET_CATALOG,
   WAVE_DURATION,
+  WORLD_RADIUS,
+  getAbyssZoneByDist,
 } from './constants';
 import {
+  AbyssCamp,
+  AbyssPortal,
   BodySegment,
   DamageNumber,
   Drone,
@@ -80,11 +85,18 @@ export class GameEngine {
   public scrap: number = 0;
   public score: number = 0;
 
-  // Reactor Core
-  public reactorX: number = ARENA_WIDTH / 2;
-  public reactorY: number = ARENA_HEIGHT / 2;
-  public reactorHp: number = REACTOR_MAX_HP;
-  public reactorMaxHp: number = REACTOR_MAX_HP;
+  // Open-World Abyss State (No Reactor Core — Pure Open-World Delve)
+  public originX: number = ARENA_WIDTH / 2;
+  public originY: number = ARENA_HEIGHT / 2;
+  public abyssFloor: number = 1;
+  public currentDepthMeters: number = 0;
+  public maxDepthMeters: number = 0;
+  public currentZone: AbyssZoneInfo = ABYSS_ZONES[0];
+  public abyssCamps: AbyssCamp[] = [];
+  public bossLairPos: { x: number; y: number } = { x: ARENA_WIDTH / 2, y: ARENA_HEIGHT / 2 - 4100 };
+  public abyssPortal: AbyssPortal | null = null;
+  public inSanctuary: boolean = true;
+  public abyssDamageBonus: number = 0; // Permanent floor blessings from relays/camps
 
   // Snake
   public snakeX: number = ARENA_WIDTH / 2;
@@ -222,6 +234,7 @@ export class GameEngine {
   public onLevelUp?: () => void;
   public onGameOver?: (victory: boolean) => void;
   public onWaveChange?: (wave: number) => void;
+  public onFloorChange?: (floor: number) => void;
 
   private lastTime: number = 0;
   private enemySpawnTimer: number = 0;
@@ -239,6 +252,7 @@ export class GameEngine {
 
     this.applyMetaUpgrades();
     this.initSnake();
+    this.initAbyssFloor(1);
     this.setupInputs();
   }
 
@@ -289,20 +303,10 @@ export class GameEngine {
 
   public getCoreAnchorPoint(): { x: number; y: number; angle: number } {
     if (this.segments.length === 0) {
-      const angle = Math.atan2(this.snakeY - this.reactorY, this.snakeX - this.reactorX);
-      return {
-        x: this.reactorX + Math.cos(angle) * (REACTOR_RADIUS + 4),
-        y: this.reactorY + Math.sin(angle) * (REACTOR_RADIUS + 4),
-        angle,
-      };
+      return { x: this.snakeX, y: this.snakeY, angle: this.snakeAngle };
     }
     const tail = this.segments[this.segments.length - 1];
-    const angle = Math.atan2(tail.y - this.reactorY, tail.x - this.reactorX);
-    return {
-      x: this.reactorX + Math.cos(angle) * (REACTOR_RADIUS + 4),
-      y: this.reactorY + Math.sin(angle) * (REACTOR_RADIUS + 4),
-      angle,
-    };
+    return { x: tail.x, y: tail.y, angle: tail.angle };
   }
 
   private initSnake() {
@@ -313,28 +317,21 @@ export class GameEngine {
       { type: 'PLASMA', level: 1, lastFireTime: 0 },
     ];
 
-    // 2. Initialize Body Segments tethered to central core
+    // 2. Initialize Body Segments at the Origin Sanctuary Outpost
     this.segments = [];
     const count = Math.max(7, 7 + this.meta.startingLength * 2);
     const startTypes: TurretType[] = ['TESLA', 'CRYO', 'FLAME', 'MINE_LAYER', 'DRONE', 'SHIELD_GEN', 'VENOM_TRAIL'];
 
-    // Start with snake head offset above the reactor
-    const initialRadius = REACTOR_RADIUS + count * SEGMENT_DISTANCE * 0.8;
-    this.snakeX = this.reactorX;
-    this.snakeY = this.reactorY - initialRadius;
-    this.snakeAngle = 0;
-    this.targetAngle = 0;
+    this.snakeX = this.originX;
+    this.snakeY = this.originY;
+    this.snakeAngle = -Math.PI / 2;
+    this.targetAngle = -Math.PI / 2;
 
     for (let i = 0; i < count; i++) {
       const type = startTypes[i % startTypes.length];
-      const t = (i + 1) / (count + 1);
-      const anchorY = this.reactorY - (REACTOR_RADIUS + 4);
-      const segX = this.reactorX;
-      const segY = this.snakeY + (anchorY - this.snakeY) * t;
-
       this.segments.push({
-        x: segX,
-        y: segY,
+        x: this.originX,
+        y: this.originY + (i + 1) * SEGMENT_DISTANCE,
         angle: -Math.PI / 2,
         turretType: type,
         turretLevel: 1,
@@ -675,12 +672,109 @@ export class GameEngine {
   public setStage(stageNum: number) {
     this.stageNumber = Math.max(1, Math.floor(stageNum));
     this.stageConfig = getStageConfig(this.stageNumber);
+    this.initAbyssFloor(this.stageNumber);
+  }
+
+  public getFloorBaseLevel(): number {
+    return 1 + (this.abyssFloor - 1) * 15;
+  }
+
+  public getLevelAtPosition(x: number, y: number): number {
+    const dist = Math.hypot(x - this.originX, y - this.originY);
+    const zone = getAbyssZoneByDist(dist);
+    const span = Math.max(1, zone.maxDist - zone.minDist);
+    const progress = Math.max(0, Math.min(1, (dist - zone.minDist) / span));
+    const offset = zone.minLevelOffset + progress * (zone.maxLevelOffset - zone.minLevelOffset);
+    return Math.max(1, Math.round(this.getFloorBaseLevel() + offset));
+  }
+
+  public initAbyssFloor(floorNum: number) {
+    this.abyssFloor = Math.max(1, Math.floor(floorNum));
+    this.stageNumber = this.abyssFloor;
+    this.stageConfig = getStageConfig(this.abyssFloor);
+    this.wave = 1;
+    this.bossSpawnedInStage = false;
+    this.currentBoss = null;
+    this.abyssPortal = null;
+    this.activeRelay = null;
+    this.ionStrikes = [];
+    this.enemies = [];
+    this.projectiles = [];
+    this.mines = [];
+    this.venomPuddles = [];
+    this.stats.abyssFloorReached = Math.max(this.stats.abyssFloorReached || 1, this.abyssFloor);
+
+    // Generate 8 Open-World Elite Camps across Zones 2, 3, 4
+    this.abyssCamps = [];
+    const campConfigs = [
+      { zone: ABYSS_ZONES[1], dist: 1200, count: 3, label: '裂隙前哨據點' },
+      { zone: ABYSS_ZONES[2], dist: 2350, count: 3, label: '熔核礦脈要塞' },
+      { zone: ABYSS_ZONES[3], dist: 3350, count: 2, label: '虛空迴廊聖壇' },
+    ];
+    let campIdx = 0;
+    for (const cfg of campConfigs) {
+      const baseAngle = Math.random() * Math.PI * 2;
+      for (let i = 0; i < cfg.count; i++) {
+        const ang = baseAngle + (i / cfg.count) * Math.PI * 2 + (Math.random() - 0.5) * 0.4;
+        const r = cfg.dist + (Math.random() - 0.5) * 260;
+        const cx = this.originX + Math.cos(ang) * r;
+        const cy = this.originY + Math.sin(ang) * r;
+        this.abyssCamps.push({
+          id: `camp_${this.abyssFloor}_${campIdx++}`,
+          x: cx,
+          y: cy,
+          radius: 145,
+          zoneIndex: cfg.zone.index,
+          level: this.getLevelAtPosition(cx, cy) + 2,
+          cleared: false,
+          spawned: false,
+          name: cfg.label,
+          color: cfg.zone.color,
+        });
+      }
+    }
+
+    // Place Deep Abyss Boss Lair in Zone 5 (~4150m from origin)
+    const bossAng = Math.random() * Math.PI * 2;
+    this.bossLairPos = {
+      x: this.originX + Math.cos(bossAng) * 4120,
+      y: this.originY + Math.sin(bossAng) * 4120,
+    };
+
+    this.actionBanner = {
+      text: `🌌 進入深淵第 ${this.abyssFloor} 層 · 開放世界探索開始`,
+      color: '#38bdf8',
+      timer: 2.2,
+      maxTimer: 2.2,
+    };
+  }
+
+  public descendToNextFloor() {
+    const nextFloor = this.abyssFloor + 1;
+    this.snakeHp = this.snakeMaxHp;
+    this.snakeShield = this.snakeMaxShield;
+    this.overdriveGauge = Math.min(100, this.overdriveGauge + 40);
+    this.snakeX = this.originX;
+    this.snakeY = this.originY;
+    for (let i = 0; i < this.segments.length; i++) {
+      this.segments[i].x = this.originX;
+      this.segments[i].y = this.originY + (i + 1) * SEGMENT_DISTANCE;
+    }
+    this.initAbyssFloor(nextFloor);
+    sound.playLevelUp();
+    if (this.onFloorChange) {
+      this.onFloorChange(nextFloor);
+    }
   }
 
   public exportRunSnapshot(): RunSnapshot {
     return {
-      stageNumber: this.stageNumber,
-      wave: this.wave,
+      stageNumber: this.abyssFloor,
+      abyssFloor: this.abyssFloor,
+      snakeX: this.snakeX,
+      snakeY: this.snakeY,
+      maxDepthMeters: this.maxDepthMeters,
+      wave: this.currentZone.index,
       waveTimer: this.waveTimer,
       waveKills: this.waveKills,
       level: this.level,
@@ -692,8 +786,6 @@ export class GameEngine {
       snakeMaxHp: this.snakeMaxHp,
       snakeShield: this.snakeShield,
       snakeMaxShield: this.snakeMaxShield,
-      reactorHp: this.reactorHp,
-      reactorMaxHp: this.reactorMaxHp,
       overdriveGauge: this.overdriveGauge,
       tacticalStance: this.tacticalStance,
       headWeapons: this.headWeapons.map((hw) => ({ ...hw })),
@@ -716,10 +808,13 @@ export class GameEngine {
   }
 
   public restoreRunSnapshot(snap: RunSnapshot) {
-    this.setStage(snap.stageNumber);
-    this.wave = snap.wave;
-    this.waveTimer = snap.waveTimer;
-    this.waveKills = snap.waveKills;
+    const floor = snap.abyssFloor || snap.stageNumber || 1;
+    this.initAbyssFloor(floor);
+    if (snap.snakeX !== undefined && snap.snakeY !== undefined) {
+      this.snakeX = snap.snakeX;
+      this.snakeY = snap.snakeY;
+    }
+    this.maxDepthMeters = snap.maxDepthMeters || 0;
     this.level = snap.level;
     this.exp = snap.exp;
     this.maxExp = snap.maxExp;
@@ -729,8 +824,6 @@ export class GameEngine {
     this.snakeHp = Math.min(this.snakeMaxHp, Math.max(1, snap.snakeHp));
     this.snakeMaxShield = snap.snakeMaxShield;
     this.snakeShield = Math.min(this.snakeMaxShield, Math.max(0, snap.snakeShield));
-    this.reactorMaxHp = snap.reactorMaxHp;
-    this.reactorHp = Math.min(this.reactorMaxHp, Math.max(1, snap.reactorHp));
     this.overdriveGauge = snap.overdriveGauge;
     this.tacticalStance = snap.tacticalStance || 'ASSAULT';
     if (snap.headWeapons && snap.headWeapons.length > 0) {
@@ -749,13 +842,11 @@ export class GameEngine {
     this.overdriveGainBonus = snap.overdriveGainBonus || 0;
     this.gravityPulseCorrode = !!snap.gravityPulseCorrode;
     this.reactorAutoShieldLevel = snap.reactorAutoShieldLevel || 0;
-    this.bossSpawnedInStage = !!snap.bossSpawnedInStage;
-    this.wave1EliteSpawned = !!snap.wave1EliteSpawned;
     if (snap.stats) {
       this.stats = { ...this.stats, ...snap.stats, weaponDamage: { ...(snap.stats.weaponDamage || {}) } };
     }
     this.actionBanner = {
-      text: `💾 已還原戰場存檔！第 ${this.stageNumber} 關 · 波次 ${this.wave}`,
+      text: `💾 已還原深淵第 ${this.abyssFloor} 層進度！Lv.${this.level}`,
       color: '#22d3ee',
       timer: 2.0,
       maxTimer: 2.0,
@@ -965,20 +1056,32 @@ export class GameEngine {
       }
     }
 
-    // Reactor Auto-Shield Upgrade Pulse
+    // Self-Defense Auto-Shield Upgrade Pulse (around Serpent)
     if (this.reactorAutoShieldLevel > 0) {
       this.reactorAutoPulseTimer -= dt;
       if (this.reactorAutoPulseTimer <= 0) {
         this.reactorAutoPulseTimer = Math.max(5.5, 10 - this.reactorAutoShieldLevel * 1.2);
         const shieldGrant = 25 + this.reactorAutoShieldLevel * 12;
         this.snakeShield = Math.min(this.snakeMaxShield, this.snakeShield + shieldGrant);
-        this.triggerShieldPulse(this.reactorX, this.reactorY, 210, (90 + this.level * 12) * this.globalDamageMult);
-        this.addDamageNumber(this.reactorX, this.reactorY - 40, `⚡ 反應爐護盾脈衝 +${shieldGrant}`, '#38bdf8');
+        this.triggerShieldPulse(this.snakeX, this.snakeY, 220, (95 + this.level * 12) * this.globalDamageMult);
+        this.addDamageNumber(this.snakeX, this.snakeY - 40, `⚡ 機體脈衝護盾 +${shieldGrant}`, '#38bdf8');
+      }
+    }
+
+    // Sanctuary Outpost Repair Aura (near origin (0,0), non-destructible safe supply pad)
+    const distFromOrigin = Math.hypot(this.snakeX - this.originX, this.snakeY - this.originY);
+    this.inSanctuary = distFromOrigin <= SANCTUARY_RADIUS;
+    if (this.inSanctuary) {
+      if (this.snakeHp < this.snakeMaxHp) {
+        this.snakeHp = Math.min(this.snakeMaxHp, this.snakeHp + dt * 55);
+      }
+      if (this.snakeShield < this.snakeMaxShield) {
+        this.snakeShield = Math.min(this.snakeMaxShield, this.snakeShield + dt * 45);
       }
     }
 
     // Update dynamic atmospheric battlefield environment
-    this.environment.update(dt, this.wave % 5 === 0);
+    this.environment.update(dt, this.currentZone.index >= 5 || !!this.currentBoss);
 
     // Shield passive regeneration (modified by Tactical Stance)
     if (this.snakeShield < this.snakeMaxShield) {
@@ -997,8 +1100,8 @@ export class GameEngine {
       }
     }
 
-    // Wave Progression & Massive Spawning
-    this.updateWave(dt);
+    // Open-World Abyss Progression, Depth Tracking, Camps, Boss Lair & Dynamic Spawning
+    this.updateAbyssWorld(dt);
 
     // Controls & Snake Movement
     this.updateSnakeInput(dt);
@@ -1040,8 +1143,8 @@ export class GameEngine {
     // Camera follow snake
     this.updateCamera();
 
-    // Check game over
-    if (this.snakeHp <= 0 || this.reactorHp <= 0) {
+    // Check game over (Pure Serpent Survival — No Reactor Core!)
+    if (this.snakeHp <= 0) {
       this.gameOver(false);
     }
   }
@@ -1058,110 +1161,177 @@ export class GameEngine {
 
   public waveKills: number = 0;
 
-  private updateWave(dt: number) {
-    // 正常倒數波次計時
-    this.waveTimer -= dt;
-
-    // 第 1 波中途登場 1 隻小菁英
-    if (this.wave === 1 && !this.wave1EliteSpawned && this.waveTimer <= WAVE_DURATION - 8) {
-      this.wave1EliteSpawned = true;
-      this.spawnMiniElite(1);
+  private updateAbyssWorld(dt: number) {
+    // 1. Live Depth & Zone Detection
+    const depth = Math.round(Math.hypot(this.snakeX - this.originX, this.snakeY - this.originY));
+    this.currentDepthMeters = depth;
+    if (depth > this.maxDepthMeters) {
+      this.maxDepthMeters = depth;
+      this.stats.maxDepthMeters = Math.max(this.stats.maxDepthMeters || 0, depth);
+    }
+    const newZone = getAbyssZoneByDist(depth);
+    if (newZone.index !== this.currentZone.index) {
+      const enteringDeeper = newZone.index > this.currentZone.index;
+      this.currentZone = newZone;
+      this.wave = newZone.index;
+      const baseLv = this.getFloorBaseLevel();
+      const minLv = baseLv + newZone.minLevelOffset;
+      const maxLv = baseLv + newZone.maxLevelOffset;
+      this.actionBanner = {
+        text: `${enteringDeeper ? '⚠️ 深入' : '↩️ 返回'} ${newZone.name} (Lv.${minLv}~${maxLv})`,
+        color: newZone.color,
+        timer: 2.0,
+        maxTimer: 2.0,
+      };
     }
 
-    // 波次前進條件：僅最後一波 (Wave 5) 需擊殺唯一首領，其餘波次皆為小菁英與一般敵群
-    const hasBoss = this.enemies.some((e) => e.isBoss);
-    const isFinalWave = this.wave >= TOTAL_WAVES;
-    const waveQuotaMet = isFinalWave
-      ? !hasBoss && this.waveTimer <= 0
-      : (this.waveTimer <= 0 || this.waveKills >= 22);
-
-    if (waveQuotaMet) {
-      if (this.wave < TOTAL_WAVES) {
-        this.wave += 1;
-        this.waveKills = 0;
-        this.waveTimer = WAVE_DURATION;
-        this.stats.wavesCleared += 1;
-        sound.playLevelUp();
-        this.addDamageNumber(this.snakeX, this.snakeY - 50, `✨ 第 ${this.wave - 1} 波突破！進入第 ${this.wave} 波`, '#38bdf8');
-
-        if (this.onWaveChange) {
-          this.onWaveChange(this.wave);
-        }
-
-        if (this.wave === TOTAL_WAVES && !this.bossSpawnedInStage) {
-          // 每關卡唯一 1 隻 Boss，固定於最後一波降臨
-          this.bossSpawnedInStage = true;
-          sound.playBossAlarm();
-          this.spawnBoss();
-        } else if (this.wave < TOTAL_WAVES) {
-          // 其他波次不出現 Boss，改派小菁英領軍
-          this.spawnMiniElite(this.wave);
-        }
-      } else {
-        this.gameOver(true);
-        return;
+    // 2. Check Elite Camp Activation
+    for (const camp of this.abyssCamps) {
+      if (camp.cleared || camp.spawned) continue;
+      if (Math.hypot(this.snakeX - camp.x, this.snakeY - camp.y) <= 680) {
+        camp.spawned = true;
+        this.spawnCampGarrison(camp);
       }
     }
 
-    // Gradual, rhythmic enemy spawning (初期少數、隨等級與波次動態增加)
+    // 3. Check Floor Boss Lair Activation (Zone 5 deep lair)
+    if (!this.bossSpawnedInStage && Math.hypot(this.snakeX - this.bossLairPos.x, this.snakeY - this.bossLairPos.y) <= 780) {
+      this.bossSpawnedInStage = true;
+      sound.playBossAlarm();
+      this.spawnBoss();
+    }
+
+    // 4. Update Descent Portal (after Floor Boss is defeated)
+    if (this.abyssPortal) {
+      const d = Math.hypot(this.snakeX - this.abyssPortal.x, this.snakeY - this.abyssPortal.y);
+      if (d <= this.abyssPortal.radius + SNAKE_HEAD_RADIUS) {
+        this.abyssPortal.chargeProgress = Math.min(1, this.abyssPortal.chargeProgress + dt / 2.0);
+        if (this.abyssPortal.chargeProgress >= 1) {
+          this.descendToNextFloor();
+          return;
+        }
+      } else {
+        this.abyssPortal.chargeProgress = Math.max(0, this.abyssPortal.chargeProgress - dt * 0.6);
+      }
+    }
+
+    // 5. Dynamic Open-World Despawn (clean up far-away unaggroed mobs to keep 60fps)
+    for (let i = this.enemies.length - 1; i >= 0; i--) {
+      const e = this.enemies[i];
+      if (e.isBoss || e.campId) continue;
+      if (Math.hypot(e.x - this.snakeX, e.y - this.snakeY) > 1550) {
+        this.enemies.splice(i, 1);
+      }
+    }
+
+    // 6. Dynamic Open-World Ambient Pack Spawning ahead of/around the player
     this.enemySpawnTimer += dt;
-    // 間隔隨等級與波次平緩縮短
-    const spawnInterval = Math.max(0.8, 3.4 - (this.wave - 1) * 0.45 - (this.level - 1) * 0.12);
+    const spawnInterval = Math.max(1.2, 2.8 - this.currentZone.index * 0.25);
     if (this.enemySpawnTimer >= spawnInterval) {
       this.enemySpawnTimer = 0;
       this.spawnEnemyPack();
     }
   }
 
-  /**
-   * Spawns structured tactical formations/arrays of geometric enemies!
-   * 一開始少數 (Wave 1 約 3~4 隻)，隨波次、戰鬥時間與玩家等級增加出怪量
-   */
-  private spawnEnemyPack() {
-    // 場上敵機上限隨波次與玩家等級平緩遞增
-    const maxActiveEnemies = Math.min(100, 14 + (this.wave - 1) * 15 + (this.level - 1) * 4);
-    if (this.enemies.length >= maxActiveEnemies) return;
+  private spawnCampGarrison(camp: AbyssCamp) {
+    const pool = this.getZoneEnemyPool(camp.zoneIndex);
+    // 1 Strong Camp Commander (Mini-Elite, level = camp.level + 2)
+    const cmdType = pool[0];
+    const cmd = this.createGeometricEnemy(cmdType, camp.x, camp.y, camp.level + 2, true);
+    cmd.campId = camp.id;
+    cmd.homeX = camp.x;
+    cmd.homeY = camp.y;
+    cmd.color = '#f59e0b';
+    cmd.radius = Math.round(cmd.radius * 1.42);
+    cmd.maxHp = Math.round(cmd.maxHp * 2.4);
+    cmd.hp = cmd.maxHp;
+    cmd.formationName = '據點指揮官';
 
-    // Stage-specific enemy pool so every stage has a distinct mob composition!
-    const candidateTypes: EnemyType[] = [...this.stageConfig.enemyPool];
+    // 5 Camp Guards around commander
+    for (let i = 0; i < 5; i++) {
+      const a = (i / 5) * Math.PI * 2;
+      const gx = camp.x + Math.cos(a) * 85;
+      const gy = camp.y + Math.sin(a) * 85;
+      const g = this.createGeometricEnemy(pool[(i + 1) % pool.length], gx, gy, camp.level, false);
+      g.campId = camp.id;
+      g.homeX = camp.x;
+      g.homeY = camp.y;
+    }
 
-    const primaryType = candidateTypes[Math.floor(Math.random() * candidateTypes.length)];
-    const supportType = candidateTypes[Math.floor(Math.random() * candidateTypes.length)];
+    this.actionBanner = {
+      text: `🏕️ 遭遇 ${camp.name} (Lv.${camp.level})！清空奪取深淵秘寶！`,
+      color: camp.color,
+      timer: 1.8,
+      maxTimer: 1.8,
+    };
+  }
 
-    // 出場同心環陣列進攻：隨波次、時間進度與玩家等級動態增加單批生成量
-    const baseCount = 3 + (this.wave - 1) * 2 + Math.floor((this.level - 1) * 1.5);
-    const timeProgress = Math.min(5, Math.floor((WAVE_DURATION - this.waveTimer) / 12));
-    const count = Math.min(24, Math.round((baseCount + Math.max(0, timeProgress)) * this.stageConfig.spawnRateScale));
-    const spawnRingRadius = ARENA_RADIUS + 80;
-    const startAngle = Math.random() * Math.PI * 2;
-
-    for (let i = 0; i < count; i++) {
-      const angle = startAngle + (i / count) * Math.PI * 2;
-      const x = this.reactorX + Math.cos(angle) * spawnRingRadius;
-      const y = this.reactorY + Math.sin(angle) * spawnRingRadius;
-      const enemyType = i % 3 === 0 ? supportType : primaryType;
-      const e = this.createGeometricEnemy(enemyType, x, y);
-      e.hp = Math.round(e.hp * this.stageConfig.hpScale);
-      e.maxHp = e.hp;
-      e.speed = e.speed * this.stageConfig.speedScale;
-      e.formationName = '同心環陣列進攻';
-      e.movePattern = 'direct';
+  private getZoneEnemyPool(zoneIndex: number): EnemyType[] {
+    switch (zoneIndex) {
+      case 1: return ['geo_triangle', 'geo_hexagon', 'geo_square'];
+      case 2: return ['geo_pentagon', 'geo_vortex_triangle', 'geo_diamond'];
+      case 3: return ['geo_star', 'geo_square', 'geo_prism_dart', 'geo_octagon'];
+      case 4: return ['geo_pulsar_ring', 'geo_helix_spiral', 'geo_cube_sentinel'];
+      default: return ['geo_octagon', 'geo_cube_sentinel', 'geo_pulsar_ring', 'geo_star', 'geo_prism_dart'];
     }
   }
 
-  private createGeometricEnemy(type: EnemyType, x: number, y: number): Enemy {
-    const hpScale = 1 + (this.wave - 1) * 0.28;
-    const dmgScale = 1 + (this.wave - 1) * 0.2;
+  /**
+   * Open-World Dynamic Pack Spawning around player, scaled by distance depth & Abyss Floor!
+   */
+  private spawnEnemyPack() {
+    const maxActiveEnemies = 55;
+    if (this.enemies.length >= maxActiveEnemies) return;
+
+    // Pick a spawn point 660~940px away from player (biased toward travel direction)
+    const dirBias = this.snakeAngle + (Math.random() - 0.5) * Math.PI * 1.4;
+    const dist = 680 + Math.random() * 260;
+    const cx = this.snakeX + Math.cos(dirBias) * dist;
+    const cy = this.snakeY + Math.sin(dirBias) * dist;
+
+    // Clamp inside world & never spawn inside Sanctuary safe zone
+    const distFromOrigin = Math.hypot(cx - this.originX, cy - this.originY);
+    if (distFromOrigin < SANCTUARY_RADIUS + 180 || distFromOrigin > WORLD_RADIUS - 80) return;
+
+    const zone = getAbyssZoneByDist(distFromOrigin);
+    const pool = this.getZoneEnemyPool(zone.index);
+    const packLevel = this.getLevelAtPosition(cx, cy);
+    const packCount = 4 + Math.min(4, zone.index);
+
+    for (let i = 0; i < packCount; i++) {
+      const a = (i / packCount) * Math.PI * 2;
+      const ex = cx + Math.cos(a) * (35 + Math.random() * 45);
+      const ey = cy + Math.sin(a) * (35 + Math.random() * 45);
+      const type = pool[i % pool.length];
+      const isMiniElite = i === 0 && zone.index >= 2 && Math.random() < 0.28;
+      const e = this.createGeometricEnemy(type, ex, ey, packLevel + (isMiniElite ? 2 : 0), isMiniElite);
+      e.homeX = cx;
+      e.homeY = cy;
+    }
+  }
+
+  private createGeometricEnemy(
+    type: EnemyType,
+    x: number,
+    y: number,
+    forcedLevel?: number,
+    forcedElite?: boolean
+  ): Enemy {
+    const enemyLevel = forcedLevel ?? this.getLevelAtPosition(x, y);
+    const lvlHpScale = Math.pow(1.13, Math.max(0, enemyLevel - 1));
+    const lvlDmgScale = 1 + Math.max(0, enemyLevel - 1) * 0.1;
 
     let baseHp = 45;
     let speed = 110;
     let radius = 16;
     let color = '#f87171';
-    let damage = 14;
+    let damage = 12;
     let rotSpeed = 0.05;
-    let isElite = Math.random() < 0.12 && this.wave >= 3;
+    let isElite = forcedElite ?? (Math.random() < 0.1 && enemyLevel >= 5);
     let movePattern: MovementPattern = 'direct';
     let orbitDistance = 320;
+    const hpScale = lvlHpScale;
+    const dmgScale = lvlDmgScale;
 
     switch (type) {
       case 'geo_triangle':
@@ -1301,9 +1471,9 @@ export class GameEngine {
       radius *= 1.25;
     }
 
-    // Increased EXP reward significantly per prompt request!
-    const expValue = Math.round((28 + baseHp * 0.45) * (isElite ? 2.5 : 1.0));
-    const scrapVal = isElite ? 3 : Math.random() < 0.4 ? 1 : 0;
+    // EXP & Scrap reward scaled by enemyLevel!
+    const expValue = Math.round((24 + enemyLevel * 12) * (isElite ? 2.6 : 1.0));
+    const scrapVal = isElite ? Math.max(4, Math.round(3 + enemyLevel * 0.45)) : Math.random() < 0.45 ? Math.max(1, Math.round(1 + enemyLevel * 0.12)) : 0;
 
     const enemy: Enemy = {
       id: Math.random().toString(),
@@ -1313,17 +1483,21 @@ export class GameEngine {
       angle: 0,
       rotation: Math.random() * Math.PI * 2,
       rotationSpeed: rotSpeed,
-      hp: baseHp,
-      maxHp: baseHp,
+      hp: Math.round(baseHp),
+      maxHp: Math.round(baseHp),
       speed,
       damage,
       radius,
       color,
-      scoreValue: Math.round(baseHp * 3),
+      scoreValue: Math.round((30 + enemyLevel * 18) * (isElite ? 3 : 1)),
       scrapValue: scrapVal,
       expValue,
       isBoss: false,
       isElite,
+      enemyLevel,
+      homeX: x,
+      homeY: y,
+      aggroed: false,
       slowTimer: 0,
       burnTimer: 0,
       burnDps: 0,
@@ -1342,79 +1516,46 @@ export class GameEngine {
     return enemy;
   }
 
-  /**
-   * Spawns Mini-Elite vanguard(s) for non-final waves (Wave 1~4).
-   * 每關卡前四波改由「小菁英」領軍，不出現 Boss。
-   */
-  private spawnMiniElite(waveNum: number) {
-    const sc = this.stageConfig;
-    const pool = sc.enemyPool.length > 0 ? sc.enemyPool : (['geo_octagon', 'geo_cube_sentinel'] as EnemyType[]);
-    const eliteCount = waveNum >= 3 ? 2 : 1;
-    const spawnDist = ARENA_RADIUS + 70;
-
-    for (let k = 0; k < eliteCount; k++) {
-      const angle = Math.random() * Math.PI * 2;
-      const x = this.reactorX + Math.cos(angle) * spawnDist;
-      const y = this.reactorY + Math.sin(angle) * spawnDist;
-      const chosenType = pool[(waveNum + k) % pool.length];
-      const elite = this.createGeometricEnemy(chosenType, x, y);
-      elite.isElite = true;
-      elite.isBoss = false;
-      elite.maxHp = Math.round(elite.maxHp * sc.hpScale * (2.8 + waveNum * 0.45));
-      elite.hp = elite.maxHp;
-      elite.radius = Math.round(elite.radius * 1.45);
-      elite.damage = Math.round(elite.damage * 1.35);
-      elite.speed = elite.speed * sc.speedScale * 1.05;
-      elite.color = '#f59e0b';
-      elite.scoreValue = Math.round(elite.scoreValue * 4);
-      elite.scrapValue = Math.max(12, Math.round(elite.scrapValue * 3.5));
-      elite.expValue = Math.round(elite.expValue * 3);
-      elite.formationName = '小菁英先鋒';
-    }
-
-    this.actionBanner = {
-      text: eliteCount > 1 ? `⚔️ 第 ${waveNum} 波・雙重小菁英強襲！` : `⚔️ 第 ${waveNum} 波・小菁英先鋒登場！`,
-      color: '#f59e0b',
-      timer: 1.8,
-      maxTimer: 1.8,
-    };
-  }
-
   private spawnBoss() {
     const sc = this.stageConfig;
     const isSuper = sc.isSuperBoss;
     const bossType: EnemyType = sc.bossType;
-    const baseBossHp = this.wave >= 5 ? 180000 : 85000;
-    const bossHp = Math.round(baseBossHp * sc.hpScale * (isSuper ? 2.2 : 1.0));
-    const bossRadius = isSuper ? 165 : this.wave >= 5 ? 135 : 112;
+    const bossLevel = this.getFloorBaseLevel() + 42;
+    const baseBossHp = 120000 * Math.pow(1.09, Math.max(0, bossLevel - 40));
+    const bossHp = Math.round(baseBossHp * (isSuper ? 1.85 : 1.0));
+    const bossRadius = isSuper ? 160 : 132;
     const bossColor = sc.bossColor;
-    const bossName = sc.bossName;
+    const bossName = `深淵第${this.abyssFloor}層主 · ${sc.bossName}`;
 
     this.actionBanner = {
-      text: isSuper ? `👑 ${bossName} 降臨！！` : `⚠️ ${bossName} 出現！`,
+      text: isSuper ? `👑 Lv.${bossLevel} ${bossName} 甦醒！！` : `⚠️ Lv.${bossLevel} ${bossName} 出現！`,
       color: isSuper ? '#facc15' : bossColor,
-      timer: 2.4,
-      maxTimer: 2.4,
+      timer: 2.6,
+      maxTimer: 2.6,
     };
 
     const boss: Enemy = {
-      id: 'boss_' + this.wave + '_' + Date.now(),
+      id: 'boss_' + this.abyssFloor + '_' + Date.now(),
       type: bossType,
-      x: ARENA_WIDTH / 2,
-      y: -140,
-      angle: Math.PI / 2,
+      x: this.bossLairPos.x,
+      y: this.bossLairPos.y,
+      angle: Math.atan2(this.snakeY - this.bossLairPos.y, this.snakeX - this.bossLairPos.x),
       rotation: 0,
       rotationSpeed: 0.025 * 0.125,
       hp: bossHp,
       maxHp: bossHp,
-      speed: Math.max(8, Math.round(55 * 0.125)),
-      damage: 70,
+      speed: Math.max(18, Math.round(70 * 0.35)),
+      damage: 65 + bossLevel * 1.4,
       radius: bossRadius,
       color: bossColor,
-      scoreValue: 35000,
-      scrapValue: 80 + this.wave * 12,
-      expValue: 1800, // Massive EXP reward
+      scoreValue: 35000 + this.abyssFloor * 15000,
+      scrapValue: 95 + this.abyssFloor * 25,
+      expValue: 1800 + bossLevel * 45,
       isBoss: true,
+      enemyLevel: bossLevel,
+      homeX: this.bossLairPos.x,
+      homeY: this.bossLairPos.y,
+      aggroed: true,
       slowTimer: 0,
       burnTimer: 0,
       burnDps: 0,
@@ -1427,7 +1568,7 @@ export class GameEngine {
 
     this.enemies.push(boss);
     this.screenShake = 18;
-    this.addDamageNumber(ARENA_WIDTH / 2, 220, `⚠️ 巨型首領降臨：${bossName}`, '#ef4444');
+    this.addDamageNumber(boss.x, boss.y - boss.radius - 20, `⚠️ 深淵層主 Lv.${bossLevel}：${sc.bossName}`, '#ef4444');
   }
 
   private updateSnakeInput(dt: number) {
@@ -1465,13 +1606,12 @@ export class GameEngine {
     this.snakeX += Math.cos(this.snakeAngle) * currentSpeed * dt;
     this.snakeY += Math.sin(this.snakeAngle) * currentSpeed * dt;
 
-    // 蛇已正常解綁核心，可在整片圓形戰場自由遊走！
-    // Circular Arena Boundary Clamp (邊界為圓形)
-    const arenaDist = Math.hypot(this.snakeX - this.reactorX, this.snakeY - this.reactorY);
-    if (arenaDist > ARENA_RADIUS - SNAKE_HEAD_RADIUS) {
-      const aAng = Math.atan2(this.snakeY - this.reactorY, this.snakeX - this.reactorX);
-      this.snakeX = this.reactorX + Math.cos(aAng) * (ARENA_RADIUS - SNAKE_HEAD_RADIUS);
-      this.snakeY = this.reactorY + Math.sin(aAng) * (ARENA_RADIUS - SNAKE_HEAD_RADIUS);
+    // Open-World Circular Abyss Boundary Clamp (4600m radius)
+    const arenaDist = Math.hypot(this.snakeX - this.originX, this.snakeY - this.originY);
+    if (arenaDist > WORLD_RADIUS - SNAKE_HEAD_RADIUS) {
+      const aAng = Math.atan2(this.snakeY - this.originY, this.snakeX - this.originX);
+      this.snakeX = this.originX + Math.cos(aAng) * (WORLD_RADIUS - SNAKE_HEAD_RADIUS);
+      this.snakeY = this.originY + Math.sin(aAng) * (WORLD_RADIUS - SNAKE_HEAD_RADIUS);
     }
   }
 
@@ -2008,7 +2148,6 @@ export class GameEngine {
         }
       } else if (p.source === 'enemy') {
         const distSnake = Math.hypot(this.snakeX - p.x, this.snakeY - p.y);
-        const distReactor = Math.hypot(this.reactorX - p.x, this.reactorY - p.y);
 
         // 1. Direct hit on snake head
         if (distSnake < SNAKE_HEAD_RADIUS + p.radius) {
@@ -2024,40 +2163,19 @@ export class GameEngine {
           if (segDist < SNAKE_BODY_RADIUS + p.radius + 10) {
             blockedByBody = true;
             sound.playHitSound();
-
-            // Serpent body deflects bullet; takes 20% chip damage (shield absorbs first)
             this.damageSnake(p.damage * 0.2);
             this.screenShake = Math.max(this.screenShake, 3);
-
-            // Neon deflection sparks & energetic shockwave
             for (let k = 0; k < 8; k++) {
               const sparkAngle = Math.atan2(p.y - seg.y, p.x - seg.x) + (Math.random() - 0.5) * 1.5;
               const spd = 140 + Math.random() * 200;
-              this.addParticle(
-                p.x,
-                p.y,
-                Math.cos(sparkAngle) * spd,
-                Math.sin(sparkAngle) * spd,
-                '#00f0ff',
-                0.3,
-                4 + Math.random() * 3,
-                'square'
-              );
+              this.addParticle(p.x, p.y, Math.cos(sparkAngle) * spd, Math.sin(sparkAngle) * spd, '#00f0ff', 0.3, 4 + Math.random() * 3, 'square');
             }
-
             this.addDamageNumber(p.x, p.y - 12, '🛡️ DEFLECT', '#00f0ff');
             break;
           }
         }
 
         if (blockedByBody) {
-          this.projectiles.splice(i, 1);
-          continue;
-        }
-
-        // 3. Bullet penetrates to Prometheus Core
-        if (distReactor < REACTOR_RADIUS + p.radius) {
-          this.damageReactor(p.damage);
           this.projectiles.splice(i, 1);
           continue;
         }
@@ -2185,23 +2303,27 @@ export class GameEngine {
       enemy.isCharging = isChargingPhase;
       enemy.chargeProgress = chargeProgress;
 
-      // Target selection: Primary target is Prometheus Reactor Core, or Snake Head when close
+      // Open-World Aggro AI: Enemies patrol near home until player enters aggro range, then pursue player!
       const distToSnake = Math.hypot(this.snakeX - enemy.x, this.snakeY - enemy.y);
-      let targetX = this.reactorX;
-      let targetY = this.reactorY;
-
-      if (enemy.type === 'geo_star' || enemy.type === 'geo_diamond' || distToSnake < 260) {
-        targetX = this.snakeX;
-        targetY = this.snakeY;
+      const aggroRange = enemy.isBoss ? 1100 : enemy.isElite ? 760 : 620;
+      if (distToSnake <= aggroRange || enemy.hp < enemy.maxHp) {
+        enemy.aggroed = true;
       }
 
-      // Synchronized inward aiming angle: locks trajectory pointed directly inward towards center
+      let targetX = this.snakeX;
+      let targetY = this.snakeY;
+      if (!enemy.aggroed && enemy.homeX !== undefined && enemy.homeY !== undefined) {
+        const patrolAngle = (enemy.moveTimer || 0) * 0.7;
+        targetX = enemy.homeX + Math.cos(patrolAngle) * 70;
+        targetY = enemy.homeY + Math.sin(patrolAngle) * 70;
+      }
+
       const inwardAngle = Math.atan2(targetY - enemy.y, targetX - enemy.x);
       enemy.angle = inwardAngle;
       enemy.moveTimer = (enemy.moveTimer || 0) + dt;
 
-      // --- SYNCHRONIZED SIMULTANEOUS SALVO ATTACKS (全部敵機同時向心發射) ---
-      if (shouldFireSalvo && !isStunned) {
+      // Only fire salvo if aggroed and within combat range!
+      if (shouldFireSalvo && !isStunned && enemy.aggroed && distToSnake <= 920) {
         if (!playedSalvoSound && this.enemies.length > 0) {
           sound.playSynchronizedSalvo();
           playedSalvoSound = true;
@@ -2569,20 +2691,6 @@ export class GameEngine {
           break;
         }
       }
-
-      // Check collision with Reactor Core
-      const reactorDist = Math.hypot(this.reactorX - enemy.x, this.reactorY - enemy.y);
-      if (reactorDist < REACTOR_RADIUS + enemy.radius) {
-        if (now - enemy.lastAttackTime > enemy.attackInterval) {
-          enemy.lastAttackTime = now;
-          this.damageReactor(enemy.damage);
-          if (enemy.type === 'geo_star') {
-            this.detonateExplosion(enemy.x, enemy.y, 90, enemy.damage * 1.6, 'Star Supernova', false);
-            this.killEnemy(enemy, i);
-            continue;
-          }
-        }
-      }
     }
   }
 
@@ -2636,7 +2744,7 @@ export class GameEngine {
         break;
       case 'repair':
         this.snakeHp = Math.min(this.snakeMaxHp, this.snakeHp + item.value);
-        this.reactorHp = Math.min(this.reactorMaxHp, this.reactorHp + item.value * 2.5);
+        this.snakeShield = Math.min(this.snakeMaxShield, this.snakeShield + Math.round(item.value * 0.6));
         this.addDamageNumber(item.x, item.y, `+${item.value} 修復`, '#22c55e');
         break;
       case 'nuke':
@@ -2656,68 +2764,34 @@ export class GameEngine {
   }
 
   private checkLevelProgression() {
-    // 平滑階梯式擊殺門檻：初期需要 5~8 隻擊殺 (避免一開始 1 隻就升級太快)，中後期穩定遞增 (避免後面怪物卡住升不上)
-    const cumulativeKills = [
-      0,   // Lv.1
-      5,   // Lv.2 (+5)
-      12,  // Lv.3 (+7)
-      21,  // Lv.4 (+9)
-      32,  // Lv.5 (+11)
-      45,  // Lv.6 (+13)
-      60,  // Lv.7 (+15)
-      78,  // Lv.8 (+18)
-      98,  // Lv.9 (+20)
-      121, // Lv.10 (+23)
-      147, // Lv.11 (+26)
-      176, // Lv.12 (+29)
-      208, // Lv.13 (+32)
-      243, // Lv.14 (+35)
-      281, // Lv.15 (+38)
-      322, // Lv.16 (+41)
-      366, // Lv.17 (+44)
-      413, // Lv.18 (+47)
-      463, // Lv.19 (+50)
-      520, // Lv.20 (+57)
-    ];
-
-    let targetLevel = 1;
-    for (let lvl = 20; lvl >= 1; lvl--) {
-      if (this.stats.kills >= cumulativeKills[lvl - 1]) {
-        targetLevel = lvl;
-        break;
-      }
-    }
-
-    const curLvl = Math.min(20, Math.max(1, this.level));
-    const nextLvl = Math.min(20, curLvl + 1);
-    const curReq = cumulativeKills[curLvl - 1] || 0;
-    const nextReq = cumulativeKills[curLvl] || (curReq + 50);
-
-    this.maxExp = Math.max(1, nextReq - curReq);
-    this.exp = Math.max(0, Math.min(this.maxExp, this.stats.kills - curReq));
-
-    if (targetLevel > this.level && this.level < 20) {
-      this.level = targetLevel;
+    // Open-World Unlimited EXP Leveling (Lv.1 -> Lv.99+)
+    this.maxExp = Math.round(BASE_EXP_REQUIREMENT * Math.pow(1.24, Math.max(0, this.level - 1)));
+    while (this.exp >= this.maxExp) {
+      this.exp -= this.maxExp;
+      this.level += 1;
+      this.maxExp = Math.round(BASE_EXP_REQUIREMENT * Math.pow(1.24, Math.max(0, this.level - 1)));
       sound.playLevelUp();
       this.growSnakeOnLevelUp();
       if (this.onLevelUp) {
         this.isPaused = true;
         this.onLevelUp();
+        break;
       }
     }
   }
 
   private addExp(amount: number) {
-    this.score += amount * 12;
+    this.exp += Math.round(amount);
+    this.score += Math.round(amount * 8);
     this.checkLevelProgression();
   }
 
   public growSnakeOnLevelUp() {
-    // Heal 1/3 of Max HP + repair Reactor (+80 HP) on level up!
-    const healHp = Math.round(this.snakeMaxHp / 3);
+    // Heal 35% Max HP + restore 50% Shield on level up!
+    const healHp = Math.round(this.snakeMaxHp * 0.35);
     this.snakeHp = Math.min(this.snakeMaxHp, this.snakeHp + healHp);
-    this.reactorHp = Math.min(this.reactorMaxHp, this.reactorHp + 80);
-    this.addDamageNumber(this.snakeX, this.snakeY - 36, `升級回血 +${healHp} HP`, '#10b981');
+    this.snakeShield = Math.min(this.snakeMaxShield, this.snakeShield + Math.round(this.snakeMaxShield * 0.5));
+    this.addDamageNumber(this.snakeX, this.snakeY - 36, `Lv.${this.level} 升級回血 +${healHp} HP`, '#10b981');
 
     const candidateTypes: TurretType[] = [
       'TESLA', 'CRYO', 'FLAME', 'MINE_LAYER', 'DRONE', 'SHIELD_GEN', 'VENOM_TRAIL', 'GATLING', 'PLASMA'
@@ -2751,17 +2825,18 @@ export class GameEngine {
 
     this.addDamageNumber(
       this.snakeX,
-      this.snakeY - 36,
-      `🛡️ 蛇身重裝延長！總長: ${this.segments.length + 1}節 (守護半徑 ${Math.round(this.getMaxReach())}m)`,
+      this.snakeY - 56,
+      `🛡️ 蛇身重裝延長！總長: ${this.segments.length + 1}節`,
       '#00f0ff'
     );
   }
 
   public applyDamageToEnemy(enemy: Enemy, amount: number, weaponName: string = 'Unknown', showNumber: boolean = true) {
     if (enemy.hp <= 0) return;
+    enemy.aggroed = true;
 
     const isCrit = Math.random() < this.critChance;
-    let finalDamage = Math.round(amount * (isCrit ? 1.85 : 1.0));
+    let finalDamage = Math.round(amount * (1 + this.abyssDamageBonus) * (isCrit ? 1.85 : 1.0));
 
     // Elemental Armor-Break & Corrosion vulnerability multipliers
     if (enemy.corrodeTimer && enemy.corrodeTimer > 0) {
@@ -2848,9 +2923,14 @@ export class GameEngine {
       );
     }
 
-    // 依指示：刪除經驗球，擊殺時直接獲取雙倍經驗！
-    const expGained = (enemy.expValue || 30) * 2;
+    // Underdog Level-Gap Bonus! Killing higher-level Abyss enemies grants huge EXP & Scrap!
+    const levelDiff = (enemy.enemyLevel || 1) - this.level;
+    const rewardMult = levelDiff >= 7 ? 2.2 : levelDiff >= 3 ? 1.4 : 1.0;
+    const expGained = Math.round((enemy.expValue || 30) * rewardMult);
     this.addExp(expGained);
+    if (levelDiff >= 7) {
+      this.addDamageNumber(enemy.x, enemy.y - 24, `💀 越級擊殺 2.2X EXP!`, '#facc15');
+    }
 
     if (enemy.scrapValue > 0) {
       this.items.push({
@@ -2858,9 +2938,34 @@ export class GameEngine {
         x: enemy.x + (Math.random() - 0.5) * 20,
         y: enemy.y + (Math.random() - 0.5) * 20,
         type: 'scrap',
-        value: enemy.scrapValue,
+        value: Math.round(enemy.scrapValue * rewardMult),
         radius: 8,
       });
+    }
+
+    // Check if this enemy belonged to an Elite Camp — if last survivor, award Abyss Chest!
+    if (enemy.campId) {
+      const stillAlive = this.enemies.some((e) => e.campId === enemy.campId);
+      if (!stillAlive) {
+        const camp = this.abyssCamps.find((c) => c.id === enemy.campId);
+        if (camp && !camp.cleared) {
+          camp.cleared = true;
+          this.stats.campsCleared = (this.stats.campsCleared || 0) + 1;
+          this.abyssDamageBonus += 0.08;
+          this.overdriveGauge = Math.min(100, this.overdriveGauge + 25);
+          const chestScrap = 28 + camp.zoneIndex * 18 + this.abyssFloor * 12;
+          this.items.push({ id: Math.random().toString(), x: camp.x, y: camp.y, type: 'scrap', value: chestScrap, radius: 13 });
+          this.items.push({ id: Math.random().toString(), x: camp.x + 18, y: camp.y, type: 'repair', value: 110, radius: 12 });
+          this.addExp(120 + camp.level * 22);
+          sound.playLevelUp();
+          this.actionBanner = {
+            text: `🏆 據點清空！獲得深淵秘寶 +${chestScrap} 零件 · 全傷 +8%`,
+            color: '#facc15',
+            timer: 2.2,
+            maxTimer: 2.2,
+          };
+        }
+      }
     }
 
     if (Math.random() < 0.05) {
@@ -2899,12 +3004,21 @@ export class GameEngine {
 
     if (enemy.isBoss) {
       this.screenShake = 22;
-      this.addDamageNumber(enemy.x, enemy.y - 45, '⚡ 幾何泰坦討伐成功！', '#22c55e');
-      if (this.wave >= TOTAL_WAVES || this.stats.timeSurvived >= TOTAL_GAME_DURATION) {
-        setTimeout(() => {
-          this.gameOver(true);
-        }, 1200);
-      }
+      this.stats.wavesCleared += 1;
+      this.abyssPortal = {
+        x: enemy.x,
+        y: enemy.y,
+        radius: 95,
+        targetFloor: this.abyssFloor + 1,
+        chargeProgress: 0,
+      };
+      this.actionBanner = {
+        text: `🌀 深淵第 ${this.abyssFloor} 層主擊破！深淵躍遷門開啟（前往第 ${this.abyssFloor + 1} 層）`,
+        color: '#22d3ee',
+        timer: 3.2,
+        maxTimer: 3.2,
+      };
+      this.addDamageNumber(enemy.x, enemy.y - 45, '⚡ 深淵層主討伐成功！躍遷門已開啟', '#22c55e');
     }
   }
 
@@ -3027,34 +3141,34 @@ export class GameEngine {
       this.nextEventTimer = 32;
       const roll = Math.random();
       if (roll < 0.38 && !this.activeRelay) {
-        // Spawn Energy Relay Capture Tower
+        // Spawn Energy Relay Capture Tower near player's current open-world position
         const ang = Math.random() * Math.PI * 2;
-        const dist = 260 + Math.random() * 280;
+        const dist = 260 + Math.random() * 240;
         this.activeRelay = {
           id: Math.random().toString(),
-          x: this.reactorX + Math.cos(ang) * dist,
-          y: this.reactorY + Math.sin(ang) * dist,
+          x: this.snakeX + Math.cos(ang) * dist,
+          y: this.snakeY + Math.sin(ang) * dist,
           radius: 95,
           progress: 0,
           timeLeft: 18,
           maxTime: 18,
         };
         this.activeEventAlert = {
-          title: '⚡ 戰術事件：能源中繼塔降臨',
-          subtitle: '進入青色六角力場佔領 3.5 秒，修復核心並觸發全場 EMP 癱瘓！',
+          title: '⚡ 戰術事件：深淵能源中繼塔降臨',
+          subtitle: '進入青色力場佔領 3.5 秒，全血盾回滿、永久全傷 +10% 並觸發全場 EMP！',
           color: '#22d3ee',
           timer: 4.5,
         };
       } else if (roll < 0.72) {
-        // Spawn Ion Storm telegraphed strike zones
+        // Spawn Ion Storm telegraphed strike zones around player
         const count = 5;
         for (let k = 0; k < count; k++) {
           const ang = Math.random() * Math.PI * 2;
-          const dist = 160 + Math.random() * 440;
+          const dist = 120 + Math.random() * 340;
           this.ionStrikes.push({
             id: Math.random().toString(),
-            x: this.reactorX + Math.cos(ang) * dist,
-            y: this.reactorY + Math.sin(ang) * dist,
+            x: this.snakeX + Math.cos(ang) * dist,
+            y: this.snakeY + Math.sin(ang) * dist,
             radius: 105,
             timer: 1.7 + k * 0.25,
             maxTimer: 1.7 + k * 0.25,
@@ -3097,19 +3211,20 @@ export class GameEngine {
         if (relay.progress >= 1) {
           // Relay Captured!
           this.stats.relaysCaptured = (this.stats.relaysCaptured || 0) + 1;
-          this.reactorHp = Math.min(this.reactorMaxHp, this.reactorHp + 220);
-          this.overdriveGauge = Math.min(100, this.overdriveGauge + 35);
+          this.snakeHp = this.snakeMaxHp;
           this.snakeShield = this.snakeMaxShield;
+          this.abyssDamageBonus += 0.1;
+          this.overdriveGauge = Math.min(100, this.overdriveGauge + 35);
           sound.playLoopResonance();
           this.screenShake = 12;
           this.slashArcs.push({ x: relay.x, y: relay.y, angle: 0, radius: 520, life: 0.45, maxLife: 0.45, color: '#22d3ee', fullCircle: true });
           for (const e of this.enemies) {
-            if (!e.isBoss) {
+            if (!e.isBoss && Math.hypot(e.x - relay.x, e.y - relay.y) < 750) {
               e.stunTimer = Math.max(e.stunTimer || 0, 2.2);
               this.applyElementalStatus(e, 'SHOCK');
             }
           }
-          this.actionBanner = { text: '⚡ 中繼塔啟動！全場 EMP 癱瘓 +220 核心修復！', color: '#22d3ee', timer: 1.8, maxTimer: 1.8 };
+          this.actionBanner = { text: '⚡ 中繼塔啟動！血盾全滿 · 深淵全傷 +10% · EMP 癱瘓！', color: '#22d3ee', timer: 1.8, maxTimer: 1.8 };
           this.activeRelay = null;
         }
       } else if (relay.timeLeft <= 0) {
@@ -3226,12 +3341,6 @@ export class GameEngine {
       this.snakeHp = Math.max(0, this.snakeHp - remaining);
     }
     this.screenShake = 4;
-  }
-
-  private damageReactor(amount: number) {
-    this.reactorHp = Math.max(0, this.reactorHp - amount);
-    this.screenShake = 6;
-    this.addDamageNumber(this.reactorX, this.reactorY - 30, `-${Math.round(amount)}`, '#ef4444');
   }
 
   private checkResonantLoop() {
@@ -3479,16 +3588,17 @@ export class GameEngine {
     this.environment.drawSnakeGroundReflection(ctx, snakePoints, this.snakeAngle);
 
     // 5. Radar Holographic Sweep, Sonar Waves & Laser Scanline
-    this.environment.drawRadarAndScanlines(ctx, this.reactorX, this.reactorY, bounds.minX, bounds.minY, visW, visH, isBossWave);
+    this.environment.drawRadarAndScanlines(ctx, this.originX, this.originY, bounds.minX, bounds.minY, visW, visH, isBossWave);
 
     // 6. Floating Atmospheric Dust Motes & Cosmic Shimmer
     this.environment.drawAtmosphericDust(ctx, bounds.minX, bounds.minY, visW, visH);
 
-    // 7. Active High-Contrast Entities (2.5D Ground Shadows + Battlefield Events + Tactical FX)
+    // 7. Active High-Contrast Entities (Open-World Abyss Landmarks + Shadows + Tactical FX)
     this.drawFloorHazards(ctx);
+    this.drawSanctuaryOutpost(ctx);
+    this.drawAbyssLandmarks(ctx);
     this.drawBattlefieldEvents(ctx);
     this.draw25DShadows(ctx);
-    this.drawReactor(ctx);
     this.drawItems(ctx);
     this.drawSnake(ctx);
     this.drawTacticalCombatFX(ctx);
@@ -3559,10 +3669,6 @@ export class GameEngine {
   private draw25DShadows(ctx: CanvasRenderingContext2D) {
     ctx.save();
     ctx.fillStyle = 'rgba(0, 0, 0, 0.42)';
-    // Reactor shadow
-    ctx.beginPath();
-    ctx.ellipse(this.reactorX, this.reactorY + 26, REACTOR_RADIUS * 1.1, REACTOR_RADIUS * 0.65, 0, 0, Math.PI * 2);
-    ctx.fill();
 
     // Snake head & segments drop shadows for 2.5D floating depth
     ctx.beginPath();
@@ -4039,53 +4145,29 @@ export class GameEngine {
   private drawArena(ctx: CanvasRenderingContext2D, isBossWave: boolean = false) {
     ctx.save();
 
-    // 1. Primary Circular Perimeter Defense Forcefield (邊界為圓形)
-    ctx.strokeStyle = isBossWave ? '#ef4444' : '#00f0ff';
-    ctx.lineWidth = 4;
-    ctx.shadowColor = isBossWave ? '#ef4444' : '#00f0ff';
-    ctx.shadowBlur = 18;
+    // 1. Open-World Abyss Depth Zone Rings (5 Concentric Biome Boundaries!)
+    for (const z of ABYSS_ZONES) {
+      if (z.maxDist >= WORLD_RADIUS) continue;
+      ctx.save();
+      ctx.strokeStyle = `${z.color}44`;
+      ctx.lineWidth = 2.5;
+      ctx.setLineDash([18, 16]);
+      ctx.beginPath();
+      ctx.arc(this.originX, this.originY, z.maxDist, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.setLineDash([]);
+      ctx.restore();
+    }
+
+    // 2. Outer Abyss World Perimeter Boundary (4600m)
+    ctx.strokeStyle = isBossWave ? '#ef4444' : '#a855f7';
+    ctx.lineWidth = 5;
+    ctx.shadowColor = isBossWave ? '#ef4444' : '#a855f7';
+    ctx.shadowBlur = 20;
     ctx.beginPath();
-    ctx.arc(this.reactorX, this.reactorY, ARENA_RADIUS, 0, Math.PI * 2);
+    ctx.arc(this.originX, this.originY, WORLD_RADIUS, 0, Math.PI * 2);
     ctx.stroke();
     ctx.shadowBlur = 0;
-
-    // 2. Circular Hazard Warning Strip Barrier
-    ctx.strokeStyle = isBossWave ? 'rgba(239, 68, 68, 0.22)' : 'rgba(56, 189, 248, 0.16)';
-    ctx.lineWidth = 18;
-    ctx.beginPath();
-    ctx.arc(this.reactorX, this.reactorY, ARENA_RADIUS - 9, 0, Math.PI * 2);
-    ctx.stroke();
-
-    // 3. Inner Concentric Defense Field Ring
-    ctx.strokeStyle = isBossWave ? 'rgba(239, 68, 68, 0.35)' : 'rgba(0, 240, 255, 0.25)';
-    ctx.lineWidth = 1.5;
-    ctx.setLineDash([12, 14]);
-    ctx.beginPath();
-    ctx.arc(this.reactorX, this.reactorY, ARENA_RADIUS - 22, 0, Math.PI * 2);
-    ctx.stroke();
-    ctx.setLineDash([]);
-
-    // 4. Perimeter Circular Security Pylons & Radial Defense Teeth
-    const pylonCount = 24;
-    for (let i = 0; i < pylonCount; i++) {
-      const a = (i / pylonCount) * Math.PI * 2;
-      const px = this.reactorX + Math.cos(a) * ARENA_RADIUS;
-      const py = this.reactorY + Math.sin(a) * ARENA_RADIUS;
-
-      // Pylon node
-      ctx.fillStyle = isBossWave ? '#ef4444' : '#00f0ff';
-      ctx.beginPath();
-      ctx.arc(px, py, 6, 0, Math.PI * 2);
-      ctx.fill();
-
-      // Outer radial tooth brace
-      ctx.strokeStyle = isBossWave ? '#ef444488' : '#38bdf888';
-      ctx.lineWidth = 2;
-      ctx.beginPath();
-      ctx.moveTo(px, py);
-      ctx.lineTo(px + Math.cos(a) * 16, py + Math.sin(a) * 16);
-      ctx.stroke();
-    }
 
     ctx.restore();
   }
@@ -4119,109 +4201,147 @@ export class GameEngine {
     }
   }
 
-  private drawReactor(ctx: CanvasRenderingContext2D) {
-    const rx = this.reactorX;
-    const ry = this.reactorY;
+  private drawSanctuaryOutpost(ctx: CanvasRenderingContext2D) {
+    const ox = this.originX;
+    const oy = this.originY;
     const time = performance.now() / 1000;
+    const pulse = (Math.sin(time * 2.5) + 1) * 6;
 
     ctx.save();
-
-    // 1. Faint dashed neon holographic perimeter circle representing maximum defense reach
-    const maxReach = this.getMaxReach();
-    ctx.save();
-    ctx.setLineDash([8, 12]);
-    ctx.strokeStyle = '#00f0ff2e';
-    ctx.lineWidth = 1.5;
-    ctx.beginPath();
-    ctx.arc(rx, ry, maxReach, 0, Math.PI * 2);
-    ctx.stroke();
-
-    // Cardinal tick marks on the defense perimeter circle
-    ctx.setLineDash([]);
-    ctx.strokeStyle = '#00f0ff55';
-    ctx.lineWidth = 2;
-    for (let a = 0; a < Math.PI * 2; a += Math.PI / 4) {
-      const cx1 = rx + Math.cos(a) * (maxReach - 8);
-      const cy1 = ry + Math.sin(a) * (maxReach - 8);
-      const cx2 = rx + Math.cos(a) * (maxReach + 8);
-      const cy2 = ry + Math.sin(a) * (maxReach + 8);
-      ctx.beginPath();
-      ctx.moveTo(cx1, cy1);
-      ctx.lineTo(cx2, cy2);
-      ctx.stroke();
-    }
-    ctx.restore();
-
-    // 2. Pulsing energy rings around reactor core
-    const pulse = (Math.sin(time * 3) + 1) * 8;
-    ctx.strokeStyle = '#06b6d444';
-    ctx.lineWidth = 3;
-    ctx.beginPath();
-    ctx.arc(rx, ry, REACTOR_RADIUS + 14 + pulse, 0, Math.PI * 2);
-    ctx.stroke();
-
-    // Reactor Core outer ring
-    ctx.fillStyle = '#090d16';
-    ctx.strokeStyle = '#00f0ff';
-    ctx.shadowColor = '#00f0ff';
-    ctx.shadowBlur = 12;
-    ctx.lineWidth = 4;
-    ctx.beginPath();
-    ctx.arc(rx, ry, REACTOR_RADIUS, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.stroke();
-    ctx.shadowBlur = 0;
-
-    // Swivel mooring collar ring on reactor rim where serpent anchors
-    const anchor = this.getCoreAnchorPoint();
-    ctx.save();
-    ctx.translate(anchor.x, anchor.y);
-    ctx.rotate(anchor.angle);
-
-    ctx.fillStyle = '#0284c7';
-    ctx.strokeStyle = '#38bdf8';
+    // Safe Repair Zone Field (Non-destructible Outpost)
+    ctx.fillStyle = 'rgba(16, 185, 129, 0.08)';
+    ctx.strokeStyle = 'rgba(52, 211, 153, 0.55)';
     ctx.lineWidth = 2.5;
     ctx.beginPath();
-    ctx.arc(0, 0, 10, -Math.PI / 2, Math.PI / 2);
-    ctx.lineTo(-4, 0);
-    ctx.closePath();
+    ctx.arc(ox, oy, SANCTUARY_RADIUS, 0, Math.PI * 2);
     ctx.fill();
     ctx.stroke();
 
-    ctx.fillStyle = '#00f0ff';
+    ctx.strokeStyle = 'rgba(56, 189, 248, 0.35)';
+    ctx.lineWidth = 1.5;
+    ctx.setLineDash([10, 10]);
     ctx.beginPath();
-    ctx.arc(0, 0, 4, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.restore();
+    ctx.arc(ox, oy, SANCTUARY_RADIUS + 12 + pulse, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.setLineDash([]);
 
-    // Central pulsing reactor polyhedron
-    ctx.fillStyle = '#38bdf8';
-    ctx.shadowColor = '#38bdf8';
-    ctx.shadowBlur = 16;
-    ctx.beginPath();
-    ctx.arc(rx, ry, 26, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.shadowBlur = 0;
-
-    // HP Bar
-    const barWidth = 120;
-    const barHeight = 8;
-    const hpRatio = Math.max(0, this.reactorHp / this.reactorMaxHp);
-
-    ctx.fillStyle = '#1e293b';
-    ctx.fillRect(rx - barWidth / 2, ry - REACTOR_RADIUS - 24, barWidth, barHeight);
-
-    ctx.fillStyle = hpRatio > 0.5 ? '#10b981' : hpRatio > 0.25 ? '#f59e0b' : '#ef4444';
-    ctx.fillRect(rx - barWidth / 2, ry - REACTOR_RADIUS - 24, barWidth * hpRatio, barHeight);
-
-    ctx.strokeStyle = '#ffffff33';
-    ctx.lineWidth = 1;
-    ctx.strokeRect(rx - barWidth / 2, ry - REACTOR_RADIUS - 24, barWidth, barHeight);
-
-    ctx.fillStyle = '#94a3b8';
-    ctx.font = 'bold 11px monospace';
+    ctx.fillStyle = '#34d399';
+    ctx.font = 'bold 12px "Microsoft JhengHei", sans-serif';
     ctx.textAlign = 'center';
-    ctx.fillText('PROMETHEUS CORE · 核心錨點', rx, ry - REACTOR_RADIUS - 30);
+    ctx.fillText('🛡️ 星港補給站 · 進入自動修復血盾', ox, oy - SANCTUARY_RADIUS - 12);
+    ctx.restore();
+  }
+
+  private drawAbyssLandmarks(ctx: CanvasRenderingContext2D) {
+    const time = performance.now() / 1000;
+    ctx.save();
+
+    // 1. Elite Camps (未清空的深淵據點)
+    for (const camp of this.abyssCamps) {
+      if (camp.cleared) continue;
+      ctx.save();
+      ctx.translate(camp.x, camp.y);
+      ctx.strokeStyle = camp.color;
+      ctx.lineWidth = 2.5;
+      ctx.globalAlpha = 0.65;
+      ctx.setLineDash([10, 8]);
+      ctx.beginPath();
+      ctx.arc(0, 0, camp.radius, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.setLineDash([]);
+      ctx.fillStyle = `${camp.color}18`;
+      ctx.fill();
+
+      ctx.globalAlpha = 0.95;
+      ctx.fillStyle = camp.color;
+      ctx.font = 'bold 12px "Microsoft JhengHei", sans-serif';
+      ctx.textAlign = 'center';
+      ctx.fillText(`🏕️ ${camp.name} (Lv.${camp.level})`, 0, -camp.radius - 8);
+      ctx.restore();
+    }
+
+    // 2. Floor Boss Lair Marker (深淵層主領地)
+    if (!this.abyssPortal) {
+      ctx.save();
+      ctx.translate(this.bossLairPos.x, this.bossLairPos.y);
+      ctx.strokeStyle = '#ef4444';
+      ctx.lineWidth = 3.5;
+      ctx.globalAlpha = 0.7 + Math.sin(time * 4) * 0.25;
+      ctx.beginPath();
+      ctx.arc(0, 0, 210, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.fillStyle = 'rgba(239, 68, 68, 0.1)';
+      ctx.fill();
+      ctx.fillStyle = '#fca5a5';
+      ctx.font = 'bold 14px "Microsoft JhengHei", sans-serif';
+      ctx.textAlign = 'center';
+      ctx.fillText(`👑 深淵第 ${this.abyssFloor} 層主領地 (Lv.${this.getFloorBaseLevel() + 42})`, 0, -222);
+      ctx.restore();
+    }
+
+    // 3. Abyss Descent Portal (擊殺層主後開啟，潛入下一層!)
+    if (this.abyssPortal) {
+      const p = this.abyssPortal;
+      ctx.save();
+      ctx.translate(p.x, p.y);
+      const grad = ctx.createRadialGradient(0, 0, 10, 0, 0, p.radius);
+      grad.addColorStop(0, 'rgba(34, 211, 238, 0.85)');
+      grad.addColorStop(0.55, 'rgba(168, 85, 247, 0.45)');
+      grad.addColorStop(1, 'rgba(15, 23, 42, 0)');
+      ctx.fillStyle = grad;
+      ctx.beginPath();
+      ctx.arc(0, 0, p.radius, 0, Math.PI * 2);
+      ctx.fill();
+
+      ctx.strokeStyle = '#22d3ee';
+      ctx.lineWidth = 4;
+      ctx.beginPath();
+      ctx.arc(0, 0, p.radius * 0.85, time * 2, time * 2 + Math.PI * 1.5);
+      ctx.stroke();
+
+      if (p.chargeProgress > 0) {
+        ctx.strokeStyle = '#facc15';
+        ctx.lineWidth = 6;
+        ctx.beginPath();
+        ctx.arc(0, 0, p.radius, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * p.chargeProgress);
+        ctx.stroke();
+      }
+
+      ctx.fillStyle = '#e0f2fe';
+      ctx.font = 'bold 14px "Microsoft JhengHei", sans-serif';
+      ctx.textAlign = 'center';
+      ctx.fillText(
+        `🌀 潛入深淵第 ${p.targetFloor} 層 (${Math.round(p.chargeProgress * 100)}%)`,
+        0,
+        -p.radius - 14
+      );
+      ctx.restore();
+    }
+
+    // 4. Compass Waypoint Arrow around Snake pointing toward Boss Lair or Descent Portal
+    const target = this.abyssPortal || this.bossLairPos;
+    const dx = target.x - this.snakeX;
+    const dy = target.y - this.snakeY;
+    const distToTarget = Math.hypot(dx, dy);
+    if (distToTarget > 240) {
+      const ang = Math.atan2(dy, dx);
+      const arrowDist = 86;
+      const ax = this.snakeX + Math.cos(ang) * arrowDist;
+      const ay = this.snakeY + Math.sin(ang) * arrowDist;
+      ctx.save();
+      ctx.translate(ax, ay);
+      ctx.rotate(ang);
+      ctx.fillStyle = this.abyssPortal ? '#22d3ee' : '#ef4444';
+      ctx.beginPath();
+      ctx.moveTo(12, 0);
+      ctx.lineTo(-6, -7);
+      ctx.lineTo(-2, 0);
+      ctx.lineTo(-6, 7);
+      ctx.closePath();
+      ctx.fill();
+      ctx.restore();
+    }
+
     ctx.restore();
   }
 
@@ -4892,7 +5012,7 @@ export class GameEngine {
         ctx.globalAlpha = 0.2 + (enemy.chargeProgress || 0) * 0.45;
         ctx.lineWidth = 1.5;
         ctx.setLineDash([5, 5]);
-        const targetA = enemy.angle ?? Math.atan2(this.reactorY - enemy.y, this.reactorX - enemy.x);
+        const targetA = enemy.angle ?? Math.atan2(this.snakeY - enemy.y, this.snakeX - enemy.x);
         ctx.beginPath();
         ctx.moveTo(enemy.x, enemy.y);
         ctx.lineTo(enemy.x + Math.cos(targetA) * 50, enemy.y + Math.sin(targetA) * 50);
@@ -4916,12 +5036,19 @@ export class GameEngine {
 
       ctx.restore();
 
-      // Enemy HP Bar (適應縮小後的 1/3 敵人體型)
+      // Enemy Level Badge & HP Bar (color-coded by enemyLevel vs player level)
+      const eLvl = enemy.enemyLevel || 1;
+      const lvlDiff = eLvl - this.level;
+      const lvlColor =
+        lvlDiff >= 7 ? '#ef4444' :
+        lvlDiff >= 3 ? '#f97316' :
+        lvlDiff >= -2 ? '#e2e8f0' : '#4ade80';
+      const yOffset = enemy.isBoss ? enemy.radius + 20 : enemy.radius + 6;
+
       if (enemy.hp < enemy.maxHp || enemy.isBoss || enemy.isElite) {
-        const barW = enemy.isBoss ? Math.max(180, enemy.radius * 1.5) : enemy.isElite ? 22 : 14;
-        const barH = enemy.isBoss ? 8 : 2;
+        const barW = enemy.isBoss ? Math.max(180, enemy.radius * 1.5) : enemy.isElite ? 28 : 18;
+        const barH = enemy.isBoss ? 8 : 3;
         const ratio = Math.max(0, enemy.hp / enemy.maxHp);
-        const yOffset = enemy.isBoss ? enemy.radius + 20 : enemy.radius + 6;
 
         ctx.fillStyle = '#1e293b';
         ctx.fillRect(enemy.x - barW / 2, enemy.y - yOffset, barW, barH);
@@ -4932,14 +5059,21 @@ export class GameEngine {
           ctx.strokeStyle = '#ffffff66';
           ctx.lineWidth = 1.5;
           ctx.strokeRect(enemy.x - barW / 2, enemy.y - yOffset, barW, barH);
-
-          // Boss Title text above HP bar
-          ctx.fillStyle = '#ef4444';
-          ctx.font = 'bold 11px monospace';
-          ctx.textAlign = 'center';
-          ctx.fillText(`TITAN · ${Math.round(enemy.hp)}/${enemy.maxHp}`, enemy.x, enemy.y - yOffset - 4);
         }
       }
+
+      // Level Label above every enemy
+      ctx.fillStyle = lvlColor;
+      ctx.font = enemy.isBoss ? 'bold 12px monospace' : enemy.isElite ? 'bold 10px monospace' : 'bold 9px monospace';
+      ctx.textAlign = 'center';
+      const lvlText = enemy.isBoss
+        ? `👑 Lv.${eLvl} 深淵層主 · ${Math.round(enemy.hp)}/${enemy.maxHp}`
+        : lvlDiff >= 7
+        ? `💀 Lv.${eLvl}`
+        : enemy.isElite
+        ? `★ Lv.${eLvl}`
+        : `Lv.${eLvl}`;
+      ctx.fillText(lvlText, enemy.x, enemy.y - yOffset - 4);
     }
   }
 

@@ -7,7 +7,7 @@ import React from 'react';
 import { Shield, Zap, Flame, Disc, Bomb, Droplets, Crosshair, Radio, Activity, Snowflake, Swords } from 'lucide-react';
 import { GameEngine } from '../game/GameEngine';
 import { TurretType } from '../types/game';
-import { TURRET_CATALOG } from '../game/constants';
+import { TURRET_CATALOG, WORLD_RADIUS } from '../game/constants';
 import { Minimap } from './Minimap';
 
 interface HUDProps {
@@ -29,7 +29,11 @@ export const HUD: React.FC<HUDProps> = ({ engine, onDash }) => {
   const expPercent = Math.min(100, Math.round((engine.exp / engine.maxExp) * 100));
   const snakeHpPercent = Math.max(0, Math.min(100, Math.round((engine.snakeHp / engine.snakeMaxHp) * 100)));
   const snakeShieldPercent = Math.max(0, Math.min(100, Math.round((engine.snakeShield / engine.snakeMaxShield) * 100)));
-  const reactorHpPercent = Math.max(0, Math.min(100, Math.round((engine.reactorHp / engine.reactorMaxHp) * 100)));
+  const depthPercent = Math.max(0, Math.min(100, Math.round((engine.currentDepthMeters / WORLD_RADIUS) * 100)));
+  const baseFloorLv = engine.getFloorBaseLevel();
+  const zoneMinLv = baseFloorLv + engine.currentZone.minLevelOffset;
+  const zoneMaxLv = baseFloorLv + engine.currentZone.maxLevelOffset;
+  const clearedCamps = engine.abyssCamps.filter((c) => c.cleared).length;
 
   // Body module counts
   const moduleCounts: Record<TurretType, number> = {} as Record<TurretType, number>;
@@ -60,24 +64,28 @@ export const HUD: React.FC<HUDProps> = ({ engine, onDash }) => {
       <div className="flex items-start justify-between gap-4">
         {/* Left: Health & Status Gauges */}
         <div className="flex flex-col gap-2 w-52 sm:w-64">
-          {/* Reactor Health */}
+          {/* Abyss Depth & Biome Threat Gauge (No Reactor Core!) */}
           <div className="bg-slate-950/80 backdrop-blur-md p-2.5 rounded-lg border border-slate-800">
             <div className="flex justify-between items-center text-xs font-medium mb-1">
-              <span className="text-slate-300 flex items-center gap-1.5">
-                <span className="w-2 h-2 rounded-full bg-cyan-400 animate-pulse" />
-                反應爐核心
+              <span className="font-bold flex items-center gap-1.5" style={{ color: engine.currentZone.color }}>
+                <span className="w-2 h-2 rounded-full animate-pulse" style={{ backgroundColor: engine.currentZone.color }} />
+                {engine.currentZone.name}
               </span>
-              <span className="font-mono tabular-nums text-slate-400">
-                {Math.round(engine.reactorHp)} / {engine.reactorMaxHp}
+              <span className="font-mono tabular-nums text-slate-300 text-[11px]">
+                Lv.{zoneMinLv}~{zoneMaxLv}
               </span>
             </div>
-            <div className="w-full h-2 bg-slate-800 rounded-full overflow-hidden">
+            <div className="w-full h-2 bg-slate-800 rounded-full overflow-hidden mb-1">
               <div
-                className={`h-full transition-all duration-200 ${
-                  reactorHpPercent > 50 ? 'bg-cyan-500' : reactorHpPercent > 25 ? 'bg-amber-500' : 'bg-red-500'
-                }`}
-                style={{ width: `${reactorHpPercent}%` }}
+                className="h-full transition-all duration-200"
+                style={{ width: `${depthPercent}%`, backgroundColor: engine.currentZone.color }}
               />
+            </div>
+            <div className="flex justify-between items-center text-[10px] font-mono text-slate-400">
+              <span>{engine.inSanctuary ? '🛡️ 星港補給站（自動回血）' : `深度 ${engine.currentDepthMeters}m`}</span>
+              <span className="text-amber-300">
+                {engine.abyssDamageBonus > 0 ? `祝福 +${Math.round(engine.abyssDamageBonus * 100)}%傷` : `據點 ${clearedCamps}/${engine.abyssCamps.length}`}
+              </span>
             </div>
           </div>
 
@@ -124,22 +132,24 @@ export const HUD: React.FC<HUDProps> = ({ engine, onDash }) => {
           </div>
         </div>
 
-        {/* Center: Wave Timer, 5-Minute Session Progression & Boss Alert */}
+        {/* Center: Abyss Floor, Open-World Depth & Portal/Boss Alert */}
         <div className="flex flex-col items-center gap-1.5">
           <div className="bg-slate-950/85 backdrop-blur-md px-5 py-2.5 rounded-xl border border-slate-800 flex flex-col items-center shadow-lg">
             <div className="text-[11px] font-medium tracking-wider uppercase flex items-center gap-2">
-              <span className="text-cyan-400 font-mono font-bold">波次 {engine.wave}/5</span>
+              <span className="text-cyan-400 font-mono font-bold">深淵第 {engine.abyssFloor} 層</span>
               <span className="text-slate-600">·</span>
-              <span className="text-slate-400">
-                {engine.wave === 5 ? '最終首領決戰 (BOSS)' : '小菁英防禦戰'}
+              <span style={{ color: engine.currentZone.color }} className="font-bold">
+                {engine.abyssPortal ? '🌀 下層躍遷門已開啟' : engine.currentZone.subtitle}
               </span>
             </div>
             <div className="text-2xl sm:text-3xl font-extrabold font-mono tabular-nums text-slate-100 tracking-tight flex items-center gap-2">
-              <span>{survivedString}</span>
-              <span className="text-xs text-slate-500 font-normal">/ 05:00</span>
+              <span>{engine.currentDepthMeters}m</span>
+              <span className="text-xs text-slate-500 font-normal">/ 4600m</span>
             </div>
             <div className="text-[10px] text-slate-400 font-mono mt-0.5 flex items-center gap-1.5">
-              <span>波次倒數: <b className="text-cyan-300">{waveSeconds}s</b></span>
+              <span>時間: <b className="text-slate-200">{survivedString}</b></span>
+              <span className="text-slate-600">|</span>
+              <span>據點: <b className="text-amber-300">{clearedCamps}/{engine.abyssCamps.length}</b></span>
               <span className="text-slate-600">|</span>
               <span>擊潰: <b className="text-cyan-400">{engine.stats.kills}</b></span>
             </div>

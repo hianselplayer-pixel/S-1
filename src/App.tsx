@@ -220,7 +220,9 @@ export default function App() {
       }
       engine.onLevelUp = handleLevelUp;
       engine.onGameOver = handleGameOver;
-      engine.onWaveChange = () => {
+      engine.onFloorChange = (newFloor: number) => {
+        setUnlockedStage((prev) => Math.max(prev, newFloor));
+        setSelectedStage(newFloor);
         persistNow(engine.exportRunSnapshot());
       };
       engineRef.current = engine;
