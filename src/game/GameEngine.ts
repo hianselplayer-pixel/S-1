@@ -554,10 +554,10 @@ export class GameEngine {
 
   public getCardBurstMult(): number {
     if (this.cardBurstTimer <= 0 || this.cardBurstStacks <= 0) return 1.0;
-    if (this.cardBurstStacks === 1) return 1.3;
-    if (this.cardBurstStacks === 2) return 1.65;
-    if (this.cardBurstStacks === 3) return 2.1;
-    return 2.6; // 4+ cards chained in window = +160% damage!
+    if (this.cardBurstStacks === 1) return 1.5;
+    if (this.cardBurstStacks === 2) return 2.1;
+    if (this.cardBurstStacks === 3) return 2.8;
+    return 3.6; // 4+ cards chained in window = +260% damage!
   }
 
   public getMergePreview(cardA: TacticalCard, cardB: TacticalCard): { type: 'tier' | 'combo'; resultKind: CardKind; resultTier: number; label: string } | null {
@@ -722,9 +722,9 @@ export class GameEngine {
     this.cardBurstStacks = Math.min(4, this.cardBurstStacks + 1);
     const burstMult = this.getCardBurstMult();
 
-    const tierScale = card.tier === 3 ? 3.2 : card.tier === 2 ? 1.95 : 1.0;
-    const comboScale = card.isCombo ? 1.85 : 1.0;
-    const power = (160 + this.level * 18) * tierScale * comboScale * this.globalDamageMult * this.getStanceDamageMult() * burstMult;
+    const tierScale = card.tier === 3 ? 4.2 : card.tier === 2 ? 2.4 : 1.0;
+    const comboScale = card.isCombo ? 2.5 : 1.0;
+    const power = (480 + this.level * 52) * tierScale * comboScale * this.globalDamageMult * this.getStanceDamageMult() * burstMult;
     const angle = this.aimAngle;
 
     sound.playLoopResonance();
@@ -3829,8 +3829,8 @@ export class GameEngine {
       if (this.gachaStats?.bossDamageBonus) {
         finalDamage = Math.round(finalDamage * (1 + this.gachaStats.bossDamageBonus));
       }
-      // Single hit damage ceiling: cap to 1.8% of boss max HP so boss layers require persistent tactical attack
-      finalDamage = Math.min(finalDamage, Math.round(enemy.maxHp * 0.018));
+      // Single hit damage ceiling: cap to 4.5% of boss max HP so merged/combo cards chunk bosses hard!
+      finalDamage = Math.min(finalDamage, Math.round(enemy.maxHp * 0.045));
     }
 
     enemy.hp -= finalDamage;
