@@ -153,6 +153,7 @@ export class GameEngine {
 
   // Body Segments (Auxiliary & Support Turrets)
   public segments: BodySegment[] = [];
+  private pathHistory: { x: number; y: number }[] = [];
 
   // Dash / Phase Dodge
   public isDashing: boolean = false;
@@ -1468,6 +1469,7 @@ export class GameEngine {
       this.segments[i].x = x;
       this.segments[i].y = y + (i + 1) * SEGMENT_DISTANCE;
     }
+    this.resetPathHistory();
     this.projectiles = [];
     this.revealFogAt(x, y);
     sound.playLoopResonance();
@@ -2977,28 +2979,67 @@ export class GameEngine {
     // Truly Infinite Open World — NO World Border Clamp! (Minecraft-style infinite exploration)
   }
 
+  private resetPathHistory() {
+    this.pathHistory = [{ x: this.snakeX, y: this.snakeY }];
+    for (const seg of this.segments) {
+      this.pathHistory.push({ x: seg.x, y: seg.y });
+    }
+  }
+
   private updateSnakeBody(dt: number) {
     if (this.segments.length === 0) return;
 
     const N = this.segments.length;
 
-    // 自由貪吃蛇身軀追隨系統：每節依序自然跟隨前一節，不再被核心束縛
-    let leaderX = this.snakeX;
-    let leaderY = this.snakeY;
+    // Exact Breadcrumb Path-Following: every segment follows the EXACT path the snake head traveled — ZERO corner-cutting / shortcuts!
+    if (this.pathHistory.length === 0) {
+      this.resetPathHistory();
+    }
+    const headMoveDist = Math.hypot(this.snakeX - this.pathHistory[0].x, this.snakeY - this.pathHistory[0].y);
+    if (headMoveDist >= 2.0) {
+      this.pathHistory.unshift({ x: this.snakeX, y: this.snakeY });
+    } else {
+      this.pathHistory[0].x = this.snakeX;
+      this.pathHistory[0].y = this.snakeY;
+    }
 
+    // Walk along pathHistory by exact arc length and place segment i at (i + 1) * SEGMENT_DISTANCE
+    let pathIdx = 0;
+    let accumDist = 0;
     for (let i = 0; i < N; i++) {
       const seg = this.segments[i];
-      const dx = leaderX - seg.x;
-      const dy = leaderY - seg.y;
-      const dist = Math.hypot(dx, dy);
+      const targetDist = (i + 1) * SEGMENT_DISTANCE;
 
-      if (dist > SEGMENT_DISTANCE) {
-        const angle = Math.atan2(dy, dx);
-        seg.angle = angle;
-        seg.x = leaderX - Math.cos(angle) * SEGMENT_DISTANCE;
-        seg.y = leaderY - Math.sin(angle) * SEGMENT_DISTANCE;
-      } else if (dist > 0.001) {
-        seg.angle = Math.atan2(dy, dx);
+      while (pathIdx < this.pathHistory.length - 1) {
+        const p0 = this.pathHistory[pathIdx];
+        const p1 = this.pathHistory[pathIdx + 1];
+        const segLen = Math.hypot(p1.x - p0.x, p1.y - p0.y);
+        if (accumDist + segLen >= targetDist) {
+          const remain = targetDist - accumDist;
+          const t = segLen > 1e-4 ? remain / segLen : 0;
+          seg.x = p0.x + (p1.x - p0.x) * t;
+          seg.y = p0.y + (p1.y - p0.y) * t;
+          if (segLen > 1e-4) {
+            seg.angle = Math.atan2(p0.y - p1.y, p0.x - p1.x);
+          }
+          break;
+        }
+        accumDist += segLen;
+        pathIdx++;
+      }
+
+      if (pathIdx >= this.pathHistory.length - 1) {
+        const last = this.pathHistory[this.pathHistory.length - 1];
+        const prev = this.pathHistory.length >= 2 ? this.pathHistory[this.pathHistory.length - 2] : { x: this.snakeX, y: this.snakeY };
+        const dx = prev.x - last.x;
+        const dy = prev.y - last.y;
+        const d = Math.hypot(dx, dy);
+        if (d > 1e-4) {
+          const extra = targetDist - accumDist;
+          seg.x = last.x - (dx / d) * extra;
+          seg.y = last.y - (dy / d) * extra;
+          seg.angle = Math.atan2(dy, dx);
+        }
       }
 
       // Drop venom puddles if equipped
@@ -3014,9 +3055,20 @@ export class GameEngine {
           });
         }
       }
+    }
 
-      leaderX = seg.x;
-      leaderY = seg.y;
+    // Trim unused tail breadcrumbs beyond (N + 4) * SEGMENT_DISTANCE to keep memory O(1)
+    const maxKeepDist = (N + 4) * SEGMENT_DISTANCE;
+    let trimDist = 0;
+    for (let k = 0; k < this.pathHistory.length - 1; k++) {
+      trimDist += Math.hypot(
+        this.pathHistory[k + 1].x - this.pathHistory[k].x,
+        this.pathHistory[k + 1].y - this.pathHistory[k].y
+      );
+      if (trimDist > maxKeepDist) {
+        this.pathHistory.length = k + 2;
+        break;
+      }
     }
 
     // Player CAN pass freely through own snake body!
