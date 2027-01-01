@@ -172,6 +172,7 @@ export class GameEngine {
   public timeSinceLastDamage: number = 99;
   public isAutoHealing: boolean = false;
   public playerHitFlashTimer: number = 0;
+  public directionalHits: { angle: number; timer: number; maxTimer: number; intensity: number }[] = [];
   private autoHealTickTimer: number = 0;
   private loopTriggerCooldown: number = 0;
   public encircleFlash: { points: { x: number; y: number }[]; life: number; maxLife: number } | null = null;
@@ -1792,6 +1793,12 @@ export class GameEngine {
 
     // Tactical combat timers
     if (this.playerHitFlashTimer > 0) this.playerHitFlashTimer = Math.max(0, this.playerHitFlashTimer - rawDt);
+    for (let i = this.directionalHits.length - 1; i >= 0; i--) {
+      this.directionalHits[i].timer -= rawDt;
+      if (this.directionalHits[i].timer <= 0) {
+        this.directionalHits.splice(i, 1);
+      }
+    }
     if (this.loopTriggerCooldown > 0) this.loopTriggerCooldown = Math.max(0, this.loopTriggerCooldown - rawDt);
     if (this.encircleFlash) {
       this.encircleFlash.life -= rawDt;
@@ -3340,7 +3347,7 @@ export class GameEngine {
 
         // 1. Direct hit on snake head
         if (distSnake < SNAKE_HEAD_RADIUS + p.radius) {
-          this.damageSnake(p.damage);
+          this.damageSnake(p.damage, p.x - p.vx * 0.12, p.y - p.vy * 0.12);
           this.projectiles.splice(i, 1);
           continue;
         }
@@ -3352,7 +3359,7 @@ export class GameEngine {
           if (segDist < SNAKE_BODY_RADIUS + p.radius + 10) {
             blockedByBody = true;
             sound.playHitSound();
-            this.damageSnake(p.damage * 0.2);
+            this.damageSnake(p.damage * 0.2, p.x - p.vx * 0.12, p.y - p.vy * 0.12);
             this.screenShake = Math.max(this.screenShake, 3);
             for (let k = 0; k < 8; k++) {
               const sparkAngle = Math.atan2(p.y - seg.y, p.x - seg.x) + (Math.random() - 0.5) * 1.5;
@@ -3894,7 +3901,7 @@ export class GameEngine {
         this.applyKnockback(enemy, -Math.cos(inwardAngle), -Math.sin(inwardAngle), 440);
 
         if (!this.isDashing) {
-          this.damageSnake(enemy.damage * 0.4);
+          this.damageSnake(enemy.damage * 0.4, enemy.x, enemy.y);
         }
 
         if (enemy.type === 'geo_star') {
@@ -3921,7 +3928,7 @@ export class GameEngine {
 
           if (now - enemy.lastAttackTime > enemy.attackInterval) {
             enemy.lastAttackTime = now;
-            this.damageSnake(enemy.damage * 0.25);
+            this.damageSnake(enemy.damage * 0.25, enemy.x, enemy.y);
             sound.playHitSound();
             this.addDamageNumber(enemy.x, enemy.y - 10, '⚡ BODY BLOCK', '#00f0ff');
           }
@@ -4510,14 +4517,14 @@ export class GameEngine {
         this.detonateExplosion(zone.x, zone.y, zone.radius, (260 + this.level * 18) * this.globalDamageMult, 'Orbital Ion Strike', true);
         this.slashArcs.push({ x: zone.x, y: zone.y, angle: 0, radius: zone.radius, life: 0.3, maxLife: 0.3, color: '#f43f5e', fullCircle: true });
         if (Math.hypot(this.snakeX - zone.x, this.snakeY - zone.y) <= zone.radius + SNAKE_HEAD_RADIUS) {
-          this.damageSnake(28);
+          this.damageSnake(28, zone.x, zone.y);
         }
         this.ionStrikes.splice(i, 1);
       }
     }
   }
 
-  private damageSnake(amount: number) {
+  private damageSnake(amount: number, sourceX?: number, sourceY?: number) {
     // 1. Invulnerable during Overdrive Burst or Rainbow Godmode!
     if (this.overdriveActiveTimer > 0 || this.rainbowGodTimer > 0) {
       return;
@@ -4603,6 +4610,26 @@ export class GameEngine {
       this.timeSinceLastDamage = 0;
       this.isAutoHealing = false;
       this.playerHitFlashTimer = 0.45;
+      // Record exact damage direction for directional red edge + arc indicator
+      const hitAngle =
+        sourceX !== undefined && sourceY !== undefined && Math.hypot(sourceX - this.snakeX, sourceY - this.snakeY) > 2
+          ? Math.atan2(sourceY - this.snakeY, sourceX - this.snakeX)
+          : this.snakeAngle + Math.PI;
+      const intensity = Math.min(1.3, 0.8 + (amount / Math.max(1, this.snakeMaxHp)) * 2.5);
+      const existing = this.directionalHits.find((h) => {
+        let diff = Math.abs(h.angle - hitAngle);
+        if (diff > Math.PI) diff = Math.PI * 2 - diff;
+        return diff < 0.32;
+      });
+      if (existing) {
+        existing.angle = hitAngle;
+        existing.timer = 0.65;
+        existing.maxTimer = 0.65;
+        existing.intensity = Math.max(existing.intensity, intensity);
+      } else {
+        this.directionalHits.push({ angle: hitAngle, timer: 0.65, maxTimer: 0.65, intensity });
+        if (this.directionalHits.length > 8) this.directionalHits.shift();
+      }
       this.addDamageNumber(this.snakeX, this.snakeY - 40, `-${Math.round(amount)} HP`, '#ef4444');
     }
 
@@ -5274,19 +5301,92 @@ export class GameEngine {
   private drawTacticalOverlay(ctx: CanvasRenderingContext2D, width: number, height: number) {
     ctx.save();
 
-    // Vivid Red Screen-Border Frame + Radial Vignette when Player Takes Damage!
-    if (this.playerHitFlashTimer > 0) {
-      const ratio = Math.min(1, this.playerHitFlashTimer / 0.45);
-      const hitGrad = ctx.createRadialGradient(width / 2, height / 2, Math.min(width, height) * 0.25, width / 2, height / 2, Math.max(width, height) * 0.72);
-      hitGrad.addColorStop(0, 'rgba(0,0,0,0)');
-      hitGrad.addColorStop(1, `rgba(239, 68, 68, ${0.55 * ratio})`);
-      ctx.fillStyle = hitGrad;
-      ctx.fillRect(0, 0, width, height);
+    // Directional Red Damage Indicators (方位紅光邊緣 + 方向紅弧箭頭，非全螢幕泛紅)
+    if (this.directionalHits.length > 0) {
+      const cx = width / 2;
+      const cy = height / 2;
+      const minDim = Math.min(width, height);
+      for (const hit of this.directionalHits) {
+        const ratio = Math.min(1, hit.timer / hit.maxTimer);
+        const alpha = Math.min(1, ratio * hit.intensity);
+        const cosA = Math.cos(hit.angle);
+        const sinA = Math.sin(hit.angle);
 
-      // Crisp Glowing Red Screen Border Frame
-      ctx.strokeStyle = `rgba(239, 68, 68, ${0.95 * ratio})`;
-      ctx.lineWidth = 14 * ratio + 4;
-      ctx.strokeRect(0, 0, width, height);
+        // 1. Project ray from screen center to exact viewport border intersection
+        const tx = Math.abs(cosA) > 1e-4 ? (cosA > 0 ? width - cx : -cx) / cosA : Infinity;
+        const ty = Math.abs(sinA) > 1e-4 ? (sinA > 0 ? height - cy : -cy) / sinA : Infinity;
+        const tEdge = Math.min(Math.abs(tx), Math.abs(ty));
+        const edgeX = cx + cosA * tEdge;
+        const edgeY = cy + sinA * tEdge;
+
+        // Localized directional red glow along that specific side of the screen
+        const glowRadius = minDim * 0.42;
+        const dirGrad = ctx.createRadialGradient(edgeX, edgeY, 8, edgeX, edgeY, glowRadius);
+        dirGrad.addColorStop(0, `rgba(239, 68, 68, ${0.88 * alpha})`);
+        dirGrad.addColorStop(0.38, `rgba(220, 38, 38, ${0.42 * alpha})`);
+        dirGrad.addColorStop(1, 'rgba(239, 68, 68, 0)');
+        ctx.fillStyle = dirGrad;
+        ctx.fillRect(0, 0, width, height);
+
+        // Crisp localized red border bar on the exact hit side
+        ctx.save();
+        const barSpan = minDim * 0.34;
+        const isHorizontalEdge = Math.abs(ty) < Math.abs(tx);
+        if (isHorizontalEdge) {
+          const yPos = sinA > 0 ? height - 6 : 6;
+          const bGrad = ctx.createLinearGradient(edgeX - barSpan, yPos, edgeX + barSpan, yPos);
+          bGrad.addColorStop(0, 'rgba(239, 68, 68, 0)');
+          bGrad.addColorStop(0.5, `rgba(254, 68, 68, ${0.98 * alpha})`);
+          bGrad.addColorStop(1, 'rgba(239, 68, 68, 0)');
+          ctx.strokeStyle = bGrad;
+          ctx.lineWidth = 12 * ratio + 4;
+          ctx.beginPath();
+          ctx.moveTo(edgeX - barSpan, yPos);
+          ctx.lineTo(edgeX + barSpan, yPos);
+          ctx.stroke();
+        } else {
+          const xPos = cosA > 0 ? width - 6 : 6;
+          const bGrad = ctx.createLinearGradient(xPos, edgeY - barSpan, xPos, edgeY + barSpan);
+          bGrad.addColorStop(0, 'rgba(239, 68, 68, 0)');
+          bGrad.addColorStop(0.5, `rgba(254, 68, 68, ${0.98 * alpha})`);
+          bGrad.addColorStop(1, 'rgba(239, 68, 68, 0)');
+          ctx.strokeStyle = bGrad;
+          ctx.lineWidth = 12 * ratio + 4;
+          ctx.beginPath();
+          ctx.moveTo(xPos, edgeY - barSpan);
+          ctx.lineTo(xPos, edgeY + barSpan);
+          ctx.stroke();
+        }
+        ctx.restore();
+
+        // 2. Sleek directional red arc + pointer chevron around center toward attacker
+        const arcR = minDim * 0.16;
+        ctx.save();
+        ctx.strokeStyle = `rgba(248, 113, 113, ${0.95 * alpha})`;
+        ctx.shadowColor = '#ef4444';
+        ctx.shadowBlur = 14;
+        ctx.lineWidth = 6 * ratio + 2;
+        ctx.lineCap = 'round';
+        ctx.beginPath();
+        ctx.arc(cx, cy, arcR, hit.angle - 0.36, hit.angle + 0.36);
+        ctx.stroke();
+
+        // Outward red pointer triangle
+        const tipX = cx + cosA * (arcR + 15);
+        const tipY = cy + sinA * (arcR + 15);
+        const leftX = cx + Math.cos(hit.angle - 0.1) * (arcR + 3);
+        const leftY = cy + Math.sin(hit.angle - 0.1) * (arcR + 3);
+        const rightX = cx + Math.cos(hit.angle + 0.1) * (arcR + 3);
+        const rightY = cy + Math.sin(hit.angle + 0.1) * (arcR + 3);
+        ctx.fillStyle = `rgba(254, 202, 202, ${0.95 * alpha})`;
+        ctx.beginPath();
+        ctx.moveTo(tipX, tipY);
+        ctx.lineTo(leftX, leftY);
+        ctx.lineTo(rightX, rightY);
+        ctx.closePath();
+        ctx.fill();
+        ctx.restore();
+      }
     }
 
     // Animated Rainbow Border Aura during Rainbow Godmode!
