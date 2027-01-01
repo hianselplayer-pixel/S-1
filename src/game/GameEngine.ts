@@ -2141,16 +2141,39 @@ export class GameEngine {
       sound.playLoopResonance();
       this.slashArcs.push({ x: st.x, y: st.y, angle: 0, radius: 220, life: 0.45, maxLife: 0.45, color: '#c084fc', fullCircle: true });
       this.actionBanner = { text: `🏛️ 神殿祝福獲得：${st.name}（${st.shrineDesc}）`, color: '#c084fc', timer: 2.4, maxTimer: 2.4 };
-    } else if (st.type === 'RUIN' && !st.cleared && dist <= st.radius + 10) {
-      st.cleared = true;
-      this.structuresClearedCount += 1;
-      const bonusScrap = 32 + st.level * 3;
-      this.scrap += bonusScrap;
-      this.stats.scrapsGained += bonusScrap;
-      this.addExp(120 + st.level * 22);
-      sound.playLevelUp();
-      this.slashArcs.push({ x: st.x, y: st.y, angle: 0, radius: 170, life: 0.35, maxLife: 0.35, color: '#facc15', fullCircle: true });
-      this.actionBanner = { text: `💎 探索星核遺址！獲得 +${bonusScrap} 零件與大量經驗`, color: '#facc15', timer: 2.1, maxTimer: 2.1 };
+    } else if (st.type === 'RUIN' && !st.cleared) {
+      // Spawn ruin guardians scaled by ruin level (0~10 near spawn, harder farther out)
+      if (!st.spawned && dist <= 560) {
+        st.spawned = true;
+        const pool = ch.biome.enemyPool;
+        const guardCount = Math.min(6, 2 + Math.floor(st.level / 3));
+        for (let i = 0; i < guardCount; i++) {
+          const a = (i / guardCount) * Math.PI * 2;
+          const isGuardElite = i === 0 && st.level >= 7;
+          const g = this.createGeometricEnemy(
+            pool[i % pool.length],
+            st.x + Math.cos(a) * 85,
+            st.y + Math.sin(a) * 85,
+            st.level,
+            isGuardElite
+          );
+          g.campId = st.id;
+          g.homeX = st.x;
+          g.homeY = st.y;
+          g.displayName = isGuardElite ? `${ch.biome.name}遺跡守衛長` : ch.biome.mobNames[i % ch.biome.mobNames.length];
+        }
+      }
+      if (dist <= st.radius + 10) {
+        st.cleared = true;
+        this.structuresClearedCount += 1;
+        const bonusScrap = 32 + st.level * 3;
+        this.scrap += bonusScrap;
+        this.stats.scrapsGained += bonusScrap;
+        this.addExp(120 + st.level * 22);
+        sound.playLevelUp();
+        this.slashArcs.push({ x: st.x, y: st.y, angle: 0, radius: 170, life: 0.35, maxLife: 0.35, color: '#facc15', fullCircle: true });
+        this.actionBanner = { text: `💎 探索 ${st.name} (Lv.${st.level})！獲得 +${bonusScrap} 零件與大量經驗`, color: '#facc15', timer: 2.1, maxTimer: 2.1 };
+      }
     } else if (st.type === 'DUNGEON' && !st.cleared && !st.spawned && dist <= 720) {
       st.spawned = true;
       const pool = ch.biome.enemyPool;

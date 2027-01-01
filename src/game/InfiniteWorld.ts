@@ -223,11 +223,19 @@ export function getBiomeAtWorldPos(seed: number, wx: number, wy: number): BiomeD
   return getBiomeAtChunk(seed, cx, cy);
 }
 
+export const STARTER_RUINS_RADIUS = 3000; // Near-spawn starter ring: 0~10 Lv Ruins only, progressively harder farther out
+
 export function getLevelAtWorldPos(seed: number, wx: number, wy: number, floorOffset: number = 0): number {
   const dist = Math.hypot(wx, wy);
   const biome = getBiomeAtWorldPos(seed, wx, wy);
-  const distSteps = Math.floor(dist / 320);
-  return Math.max(1, Math.round((1 + floorOffset + distSteps) * biome.difficultyMult));
+  if (dist <= STARTER_RUINS_RADIUS) {
+    // Smooth 0~10 level progression from spawn (0,0) outward
+    const starterLvl = Math.min(10, Math.max(0, Math.round((dist / STARTER_RUINS_RADIUS) * 10)));
+    return Math.min(10, starterLvl + Math.min(2, floorOffset));
+  }
+  // Beyond starter zone: seamlessly continue from Lv.11+ with biome difficulty multiplier
+  const outerSteps = Math.floor((dist - STARTER_RUINS_RADIUS) / 320);
+  return Math.max(11, Math.round((11 + floorOffset + outerSteps) * biome.difficultyMult));
 }
 
 export function generateChunk(seed: number, cx: number, cy: number, floorOffset: number = 0): WorldChunk {
@@ -256,14 +264,33 @@ export function generateChunk(seed: number, cx: number, cy: number, floorOffset:
       x: 0,
       y: 0,
       radius: 150,
-      level: 1,
+      level: 0,
       biomeId: biome.id,
       color: '#34d399',
       cleared: true,
       spawned: true,
       unlocked: true,
     };
-  } else if (distChunks >= 2.2 && r1 < 0.14 && (biome.id === 'crimson_abyss' || biome.id === 'void_badlands' || biome.id === 'magma_rift' || distChunks >= 3.5)) {
+  } else if (distChunks <= 2.6) {
+    // Starter ring around spawn: ONLY 0~10 Lv Ruins, progressively harder with distance!
+    if (r1 < 0.85) {
+      const ruinDist = Math.hypot(ox, oy);
+      const ruinLevel = Math.min(10, Math.max(0, Math.round((ruinDist / STARTER_RUINS_RADIUS) * 10)));
+      structure = {
+        id: `struct_ruin_${key}`,
+        type: 'RUIN',
+        name: `${biome.name}星核遺跡`,
+        x: ox,
+        y: oy,
+        radius: 112,
+        level: ruinLevel,
+        biomeId: biome.id,
+        color: '#facc15',
+        cleared: false,
+        spawned: false,
+      };
+    }
+  } else if (r1 < 0.14 && (biome.id === 'crimson_abyss' || biome.id === 'void_badlands' || biome.id === 'magma_rift' || distChunks >= 3.5)) {
     // Boss Citadel in deeper/dangerous chunks!
     structure = {
       id: `struct_boss_${key}`,
