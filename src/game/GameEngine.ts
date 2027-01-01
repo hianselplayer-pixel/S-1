@@ -47,6 +47,7 @@ import {
   TacticalCard,
   CardKind,
   TacticalStance,
+  TempBuff,
   TurretType,
   VenomPuddle,
   WildMobPack,
@@ -179,6 +180,10 @@ export class GameEngine {
   public blackHoles: { x: number; y: number; radius: number; life: number; maxLife: number; damage: number; tickTimer: number }[] = [];
   // Staggered multi-burst volley queue for juicy 3-wave railgun barrages!
   private delayedVolleys: { delay: number; angle: number; count: number; tier: number; power: number }[] = [];
+
+  // Temporary Buffs & Rainbow Godmode (限時無敵秒殺)
+  public tempBuffs: TempBuff[] = [];
+  public rainbowGodTimer: number = 0;
 
   // Tactical Card Hand, Armed Card (打出後點擊發射), Merge/Combo Crafting & Timed Burst Window
   public hand: TacticalCard[] = [];
@@ -516,28 +521,68 @@ export class GameEngine {
   // =========================================================================
 
   private createCard(kind: CardKind, tier: number = 1): TacticalCard {
-    const defs: Record<CardKind, { name: string; shortDesc: string; color: string; icon: string; isCombo?: boolean }> = {
+    const defs: Record<CardKind, { name: string; shortDesc: string; color: string; icon: string; isCombo?: boolean; rarity?: 'normal' | 'gold' | 'rainbow' }> = {
       VOLLEY: { name: '三連軌砲', shortDesc: '3波穿甲連射', color: '#38bdf8', icon: '🔫' },
       PLASMA: { name: '子母核彈', shortDesc: '爆破分裂二爆', color: '#a855f7', icon: '☄️' },
       TESLA: { name: '天罰雷暴', shortDesc: '全場連鎖麻痺', color: '#22d3ee', icon: '⚡' },
       CRYO: { name: '絕對零度', shortDesc: '凍結＋碎冰2.5x', color: '#7dd3fc', icon: '❄️' },
       FLAME: { name: '炎龍火浪', shortDesc: '螺旋烈焰灼燒', color: '#f97316', icon: '🔥' },
       GRAVITY: { name: '坍縮黑洞', shortDesc: '持續吸怪終爆', color: '#c084fc', icon: '🌀' },
+      GOLD_BLESSING: { name: '黃金聖印', shortDesc: '永久高級全屬性', color: '#facc15', icon: '✨', rarity: 'gold' },
+      RAINBOW_GODMODE: { name: '彩虹神域', shortDesc: '8秒無敵一擊秒殺', color: '#f472b6', icon: '🌈', rarity: 'rainbow' },
       COMBO_THERMAL: { name: '冰火熱震神卡', shortDesc: '冰火融合核爆', color: '#fb923c', icon: '💥', isCombo: true },
       COMBO_ORBITAL: { name: '超載軌道砲', shortDesc: '貫穿雷漿滅殺', color: '#facc15', icon: '🌟', isCombo: true },
       COMBO_STORM: { name: '奇點風暴', shortDesc: '全場聚怪萬箭', color: '#e879f9', icon: '🌌', isCombo: true },
     };
     const d = defs[kind];
+    const maxUses = d.rarity === 'gold' || d.rarity === 'rainbow' ? 1 : tier === 3 ? 4 : tier === 2 ? 3 : 2;
     return {
       id: `card_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
       kind,
       name: d.name,
       shortDesc: d.shortDesc,
       tier,
+      usesLeft: maxUses,
+      maxUses,
+      rarity: d.rarity || 'normal',
       isCombo: d.isCombo,
       color: d.color,
       icon: d.icon,
     };
+  }
+
+  public addTempBuff(buff: Omit<TempBuff, 'maxTimer'>) {
+    const existing = this.tempBuffs.find((b) => b.id === buff.id);
+    if (existing) {
+      existing.timer = Math.max(existing.timer, buff.timer);
+      existing.maxTimer = Math.max(existing.maxTimer, buff.timer);
+    } else {
+      this.tempBuffs.push({ ...buff, maxTimer: buff.timer });
+    }
+  }
+
+  public getTempBuffDmgMult(): number {
+    let m = 1.0;
+    for (const b of this.tempBuffs) if (b.dmgMult) m += b.dmgMult;
+    return m;
+  }
+
+  public getTempBuffSpeedMult(): number {
+    let m = 0;
+    for (const b of this.tempBuffs) if (b.speedMult) m += b.speedMult;
+    return m;
+  }
+
+  public getTempBuffReloadMult(): number {
+    let m = 1.0;
+    for (const b of this.tempBuffs) if (b.reloadMult) m += b.reloadMult;
+    return m;
+  }
+
+  public getTempBuffCritAdd(): number {
+    let c = 0;
+    for (const b of this.tempBuffs) if (b.critAdd) c += b.critAdd;
+    return c;
   }
 
   public initStarterHand() {
@@ -554,6 +599,21 @@ export class GameEngine {
 
   public drawRandomCard() {
     if (this.hand.length >= this.maxHandSize) return;
+    const roll = Math.random();
+    if (roll < 0.018) {
+      // 1.8% Ultra-Rare Rainbow Godmode Card!
+      this.hand.push(this.createCard('RAINBOW_GODMODE', 3));
+      sound.playLevelUp();
+      this.actionBanner = { text: '🌈 奇蹟抽卡！獲得超稀有【彩虹神域卡】！', color: '#f472b6', timer: 2.6, maxTimer: 2.6 };
+      return;
+    }
+    if (roll < 0.083) {
+      // 6.5% Rare Gold Permanent Buff Card!
+      this.hand.push(this.createCard('GOLD_BLESSING', 3));
+      sound.playLevelUp();
+      this.actionBanner = { text: '✨ 稀有抽卡！獲得【黃金聖印卡】（永久高級增益）！', color: '#facc15', timer: 2.2, maxTimer: 2.2 };
+      return;
+    }
     const pool: CardKind[] = ['VOLLEY', 'PLASMA', 'TESLA', 'CRYO', 'FLAME', 'GRAVITY'];
     const kind = pool[Math.floor(Math.random() * pool.length)];
     this.hand.push(this.createCard(kind, 1));
@@ -570,6 +630,7 @@ export class GameEngine {
 
   public getMergePreview(cardA: TacticalCard, cardB: TacticalCard): { type: 'tier' | 'combo'; resultKind: CardKind; resultTier: number; label: string } | null {
     if (cardA.id === cardB.id) return null;
+    if (cardA.rarity === 'gold' || cardA.rarity === 'rainbow') return null;
     // Strictly identical card kind & same tier (< 3) can merge!
     if (cardA.kind === cardB.kind && cardA.tier === cardB.tier && cardA.tier < 3) {
       return {
@@ -620,10 +681,15 @@ export class GameEngine {
   public triggerPrimaryAttack() {
     if (!this.isRunning || this.isPaused) return;
 
-    // If a Tactical Card is ARMED in the Play Zone, Left-Click / F fires it! (打出後點擊發射)
+    // If a Tactical Card is ARMED in the Play Zone, Left-Click / F fires 1 charge! (多段次數使用!)
     if (this.armedCard) {
+      if (this.primaryAttackCooldown > 0) return;
+      this.primaryAttackCooldown = 0.22;
       const cardToFire = this.armedCard;
-      this.armedCard = null;
+      cardToFire.usesLeft = Math.max(0, cardToFire.usesLeft - 1);
+      if (cardToFire.usesLeft <= 0) {
+        this.armedCard = null;
+      }
       this.executeCardEffect(cardToFire);
       return;
     }
@@ -686,16 +752,56 @@ export class GameEngine {
     const idx = this.hand.findIndex((c) => c.id === cardId);
     if (idx === -1) return false;
 
-    // If another card was already armed, fire it immediately so nothing is wasted
+    // If another card was already armed and still has uses left, return it to hand if space allows
     if (this.armedCard) {
-      const prev = this.armedCard;
+      if (this.armedCard.usesLeft > 0 && this.hand.length < this.maxHandSize) {
+        this.hand.push(this.armedCard);
+      }
       this.armedCard = null;
-      this.executeCardEffect(prev);
     }
 
     const card = this.hand[idx];
-    // Consume card immediately ("用了就沒") and arm it for aimed click-to-fire!
     this.hand.splice(idx, 1);
+
+    // Gold Blessing Card activates IMMEDIATELY on play for instant permanent power!
+    if (card.kind === 'GOLD_BLESSING') {
+      this.globalDamageMult += 0.25;
+      this.snakeMaxHp += 180;
+      this.snakeHp = this.snakeMaxHp;
+      this.snakeMaxShield += 60;
+      this.snakeShield = this.snakeMaxShield;
+      this.critChance += 0.08;
+      this.fireRateMult += 0.15;
+      sound.playLevelUp();
+      this.screenShake = 14;
+      this.slashArcs.push({ x: this.snakeX, y: this.snakeY, angle: 0, radius: 420, life: 0.55, maxLife: 0.55, color: '#facc15', fullCircle: true });
+      this.actionBanner = {
+        text: '✨ 黃金聖印發動！永久全傷 +25% · 生命 +180 · 暴擊 +8% · 裝填 +15%！',
+        color: '#facc15',
+        timer: 2.8,
+        maxTimer: 2.8,
+      };
+      return true;
+    }
+
+    // Rainbow Godmode Card activates 8s Invincible One-Shot immediately on play!
+    if (card.kind === 'RAINBOW_GODMODE') {
+      this.rainbowGodTimer = 8.0;
+      this.snakeHp = this.snakeMaxHp;
+      this.snakeShield = this.snakeMaxShield;
+      this.addTempBuff({ id: 'rainbow_god', name: '彩虹神域·無敵秒殺', icon: '🌈', color: '#f472b6', timer: 8.0, speedMult: 0.35, reloadMult: 0.8 });
+      sound.playLoopResonance();
+      this.screenShake = 18;
+      this.slashArcs.push({ x: this.snakeX, y: this.snakeY, angle: 0, radius: 520, life: 0.65, maxLife: 0.65, color: '#f472b6', fullCircle: true });
+      this.actionBanner = {
+        text: '🌈 彩虹神域降臨！8 秒完全無敵 ＋ 碰觸／攻擊一擊秒殺！！',
+        color: '#f472b6',
+        timer: 3.0,
+        maxTimer: 3.0,
+      };
+      return true;
+    }
+
     this.armedCard = card;
 
     // Refresh/start burst timer while armed so player has time to aim and fire
@@ -705,23 +811,32 @@ export class GameEngine {
 
     sound.playPickup();
     this.actionBanner = {
-      text: `🎯 已打出【${card.tier > 1 ? `★${card.tier} ` : ''}${card.name}】· 點擊戰場瞄準發射！`,
+      text: `🎯 已裝填【${card.tier > 1 ? `★${card.tier} ` : ''}${card.name}】(${card.usesLeft}次) · 點擊戰場發射！`,
       color: card.color,
-      timer: 1.6,
-      maxTimer: 1.6,
+      timer: 1.5,
+      maxTimer: 1.5,
     };
     return true;
   }
 
   private executeCardEffect(card: TacticalCard) {
-    // Activate / stack Timed Burst Damage Window ("在一定時間內更大傷害直到卡用完")
+    // Activate / stack Timed Burst Damage Window + grant crisp Temporary Buff!
     this.cardBurstTimer = this.cardBurstDuration;
     this.cardBurstStacks = Math.min(4, this.cardBurstStacks + 1);
     const burstMult = this.getCardBurstMult();
 
+    if (card.kind === 'VOLLEY' || card.kind === 'TESLA') {
+      this.addTempBuff({ id: 'haste_surge', name: '疾速狂潮', icon: '⚡', color: '#38bdf8', timer: 5.5, speedMult: 0.22, reloadMult: 0.45 });
+    } else if (card.kind === 'FLAME' || card.kind === 'PLASMA') {
+      this.addTempBuff({ id: 'crit_overclock', name: '暴擊超頻', icon: '🔥', color: '#f97316', timer: 5.5, critAdd: 0.30, dmgMult: 0.20 });
+    } else {
+      this.addTempBuff({ id: 'aegis_surge', name: '星盾護體', icon: '🛡️', color: '#c084fc', timer: 5.5, dmgMult: 0.18 });
+      this.snakeShield = Math.min(this.snakeMaxShield, this.snakeShield + 35);
+    }
+
     const tierScale = card.tier === 3 ? 5.5 : card.tier === 2 ? 2.8 : 1.0;
     const comboScale = card.isCombo ? 2.5 : 1.0;
-    const power = (920 + this.level * 95) * tierScale * comboScale * this.globalDamageMult * this.getStanceDamageMult() * burstMult;
+    const power = (920 + this.level * 95) * tierScale * comboScale * this.globalDamageMult * this.getStanceDamageMult() * this.getTempBuffDmgMult() * burstMult;
     const angle = this.aimAngle;
 
     sound.playLoopResonance();
@@ -1570,10 +1685,31 @@ export class GameEngine {
       this.isAutoHealing = false;
     }
 
+    // Update Temporary Buffs & Rainbow Godmode (限時無敵秒殺!)
+    for (let i = this.tempBuffs.length - 1; i >= 0; i--) {
+      this.tempBuffs[i].timer -= rawDt;
+      if (this.tempBuffs[i].timer <= 0) this.tempBuffs.splice(i, 1);
+    }
+    if (this.rainbowGodTimer > 0) {
+      this.rainbowGodTimer = Math.max(0, this.rainbowGodTimer - rawDt);
+      // Continuous rainbow aura clearing enemies on contact!
+      for (let i = this.enemies.length - 1; i >= 0; i--) {
+        const e = this.enemies[i];
+        if (Math.hypot(e.x - this.snakeX, e.y - this.snakeY) <= SNAKE_HEAD_RADIUS + e.radius + 90) {
+          if (!e.isBoss) {
+            this.addDamageNumber(e.x, e.y - 20, '🌈 一擊秒殺!', '#f472b6');
+            this.killEnemy(e, i);
+          } else {
+            this.applyDamageToEnemy(e, 2400 * rawDt * 8, 'Rainbow Godmode');
+          }
+        }
+      }
+    }
+
     // Brawl-Stars Ammo Reload & Card Deck Draw / Burst Window Timers
     if (this.primaryAttackCooldown > 0) this.primaryAttackCooldown = Math.max(0, this.primaryAttackCooldown - rawDt);
     if (this.ammo < this.maxAmmo) {
-      const reloadRate = (1 / this.ammoReloadTime) * this.fireRateMult * this.getStanceFireRateMult();
+      const reloadRate = (1 / this.ammoReloadTime) * this.fireRateMult * this.getStanceFireRateMult() * this.getTempBuffReloadMult();
       this.ammo = Math.min(this.maxAmmo, this.ammo + rawDt * reloadRate);
     }
     if (this.hand.length < this.maxHandSize) {
@@ -2603,7 +2739,7 @@ export class GameEngine {
 
     // Only advance position when actively holding movement input or dashing!
     if (isMoving) {
-      const currentSpeed = this.snakeSpeed * (this.getStanceSpeedMult() + this.shrineSpeedBonus) * terrainSpeedMult * (this.isDashing ? DASH_SPEED_MULTIPLIER : 1.0);
+      const currentSpeed = this.snakeSpeed * (this.getStanceSpeedMult() + this.shrineSpeedBonus + this.getTempBuffSpeedMult()) * terrainSpeedMult * (this.isDashing ? DASH_SPEED_MULTIPLIER : 1.0);
       this.snakeX += Math.cos(this.snakeAngle) * currentSpeed * dt;
       this.snakeY += Math.sin(this.snakeAngle) * currentSpeed * dt;
     }
@@ -2653,33 +2789,26 @@ export class GameEngine {
       leaderY = seg.y;
     }
 
-    // Non-Clipping Self-Separation Constraint (蛇身圈起來不穿模！)
-    const minSegDist = SNAKE_BODY_RADIUS * 2.05;
+    // Player CAN pass freely through own snake body!
+    // Snake body DOES NOT clip through solid terrain obstacles (rocks, trees, crystals, spikes)!
+    const pcx = Math.floor(this.snakeX / CHUNK_SIZE);
+    const pcy = Math.floor(this.snakeY / CHUNK_SIZE);
     for (let i = 0; i < N; i++) {
-      for (let j = i + 2; j < N; j++) {
-        const dx = this.segments[j].x - this.segments[i].x;
-        const dy = this.segments[j].y - this.segments[i].y;
+      const seg = this.segments[i];
+      const scx = Math.floor(seg.x / CHUNK_SIZE);
+      const scy = Math.floor(seg.y / CHUNK_SIZE);
+      const ch = this.chunks.get(`${scx},${scy}`) || this.chunks.get(`${pcx},${pcy}`);
+      if (!ch) continue;
+      for (const tf of ch.terrain) {
+        if (!tf.solid) continue;
+        const dx = seg.x - tf.x;
+        const dy = seg.y - tf.y;
         const d = Math.hypot(dx, dy);
-        if (d < minSegDist && d > 0.01) {
-          const push = (minSegDist - d) * 0.5;
-          const nx = dx / d;
-          const ny = dy / d;
-          this.segments[i].x -= nx * push;
-          this.segments[i].y -= ny * push;
-          this.segments[j].x += nx * push;
-          this.segments[j].y += ny * push;
-        }
-      }
-      // Keep snake head from clipping into non-neck body segments (i >= 4)
-      if (i >= 4) {
-        const hdx = this.snakeX - this.segments[i].x;
-        const hdy = this.snakeY - this.segments[i].y;
-        const hd = Math.hypot(hdx, hdy);
-        const minHeadSeg = SNAKE_HEAD_RADIUS + SNAKE_BODY_RADIUS - 2;
-        if (hd < minHeadSeg && hd > 0.01) {
-          const push = (minHeadSeg - hd) * 0.65;
-          this.segments[i].x -= (hdx / hd) * push;
-          this.segments[i].y -= (hdy / hd) * push;
+        const minD = tf.radius + SNAKE_BODY_RADIUS;
+        if (d < minD && d > 0.01) {
+          const push = minD - d;
+          seg.x += (dx / d) * push;
+          seg.y += (dy / d) * push;
         }
       }
     }
@@ -3775,14 +3904,19 @@ export class GameEngine {
         }
       }
 
-      // Check collision with Snake Body Segments (Neon Electric Barrier Block)
+      // Check collision with Snake Body Segments (Solid Wall vs Enemies — enemies NEVER clip through snake body!)
       for (const seg of this.segments) {
-        const segDist = Math.hypot(seg.x - enemy.x, seg.y - enemy.y);
-        if (segDist < SNAKE_BODY_RADIUS + enemy.radius + 8) {
-          const repelAngle = Math.atan2(enemy.y - seg.y, enemy.x - seg.x);
-          this.applyKnockback(enemy, Math.cos(repelAngle), Math.sin(repelAngle), 290);
+        const dx = enemy.x - seg.x;
+        const dy = enemy.y - seg.y;
+        const segDist = Math.hypot(dx, dy);
+        const minWallDist = SNAKE_BODY_RADIUS + enemy.radius + 4;
+        if (segDist < minWallDist && segDist > 0.01) {
+          // Hard position resolve so enemies physically cannot pass through the snake's coil!
+          const overlap = minWallDist - segDist;
+          enemy.x += (dx / segDist) * overlap;
+          enemy.y += (dy / segDist) * overlap;
+          this.applyKnockback(enemy, dx, dy, 180);
 
-          // Electric neon body shock damage
           this.applyDamageToEnemy(enemy, this.ramDamage * 0.45 * this.globalDamageMult, 'Neon Serpent Hull');
 
           if (now - enemy.lastAttackTime > enemy.attackInterval) {
@@ -3938,8 +4072,22 @@ export class GameEngine {
     if (enemy.hp <= 0) return;
     enemy.aggroed = true;
 
-    const isCrit = Math.random() < this.critChance;
-    let finalDamage = Math.round(amount * (1 + this.abyssDamageBonus) * (isCrit ? 1.85 : 1.0));
+    // Rainbow Godmode: One-Shot Instant Kill on non-Boss, 5x damage on Boss!
+    if (this.rainbowGodTimer > 0) {
+      if (!enemy.isBoss) {
+        const idx = this.enemies.indexOf(enemy);
+        if (idx !== -1) {
+          this.addDamageNumber(enemy.x, enemy.y - 20, '🌈 秒殺!', '#f472b6');
+          this.killEnemy(enemy, idx);
+        }
+        return;
+      } else {
+        amount *= 5.0;
+      }
+    }
+
+    const isCrit = Math.random() < (this.critChance + this.getTempBuffCritAdd());
+    let finalDamage = Math.round(amount * (1 + this.abyssDamageBonus) * this.getTempBuffDmgMult() * (isCrit ? 1.85 : 1.0));
 
     // Elemental Armor-Break & Corrosion vulnerability multipliers
     if (enemy.corrodeTimer && enemy.corrodeTimer > 0) {
@@ -4370,8 +4518,8 @@ export class GameEngine {
   }
 
   private damageSnake(amount: number) {
-    // 1. Invulnerable during Overdrive Burst
-    if (this.overdriveActiveTimer > 0) {
+    // 1. Invulnerable during Overdrive Burst or Rainbow Godmode!
+    if (this.overdriveActiveTimer > 0 || this.rainbowGodTimer > 0) {
       return;
     }
 
@@ -4454,7 +4602,7 @@ export class GameEngine {
     if (amount > 0) {
       this.timeSinceLastDamage = 0;
       this.isAutoHealing = false;
-      this.playerHitFlashTimer = 0.35;
+      this.playerHitFlashTimer = 0.45;
       this.addDamageNumber(this.snakeX, this.snakeY - 40, `-${Math.round(amount)} HP`, '#ef4444');
     }
 
@@ -4514,7 +4662,7 @@ export class GameEngine {
         this.hitStopTimer = 0.04;
         this.encircleFlash = { points: poly, life: 0.55, maxLife: 0.55 };
 
-        const loopDamage = (1850 + this.level * 185) * this.globalDamageMult * (1 + this.segments.length * 0.08);
+        const loopDamage = (3200 + this.level * 320) * this.globalDamageMult * (1 + this.segments.length * 0.14);
         let totalDealt = 0;
         for (const enemy of trapped) {
           this.applyDamageToEnemy(enemy, loopDamage, '蛇環包圍絞殺');
@@ -4523,13 +4671,15 @@ export class GameEngine {
           this.applyElementalStatus(enemy, 'SHOCK');
         }
 
-        this.overdriveGauge = Math.min(100, this.overdriveGauge + 25);
-        this.snakeHp = Math.min(this.snakeMaxHp, this.snakeHp + Math.round(this.snakeMaxHp * 0.15));
+        // Grant massive temporary encirclement damage buff (+50% dmg for 5s!)
+        this.addTempBuff({ id: 'encircle_fury', name: '蛇環絞殺增傷 +50%', icon: '🌀', color: '#facc15', timer: 5.0, dmgMult: 0.50 });
+        this.overdriveGauge = Math.min(100, this.overdriveGauge + 30);
+        this.snakeHp = Math.min(this.snakeMaxHp, this.snakeHp + Math.round(this.snakeMaxHp * 0.18));
         this.actionBanner = {
-          text: `🌀 蛇環包圍絞殺！圈內 ${trapped.length} 敵人遭受 ${totalDealt.toLocaleString()} 高額傷害！`,
+          text: `🌀 蛇環包圍絞殺！圈內 ${trapped.length} 敵人遭受 ${totalDealt.toLocaleString()} 毀滅傷害（+50% 臨時增傷）！`,
           color: '#facc15',
-          timer: 1.8,
-          maxTimer: 1.8,
+          timer: 2.0,
+          maxTimer: 2.0,
         };
 
         for (let a = 0; a < Math.PI * 2; a += 0.25) {
@@ -5124,14 +5274,27 @@ export class GameEngine {
   private drawTacticalOverlay(ctx: CanvasRenderingContext2D, width: number, height: number) {
     ctx.save();
 
-    // Red Damage Alert Vignette when Player Takes Damage!
+    // Vivid Red Screen-Border Frame + Radial Vignette when Player Takes Damage!
     if (this.playerHitFlashTimer > 0) {
-      const alpha = Math.min(0.42, (this.playerHitFlashTimer / 0.35) * 0.42);
-      const hitGrad = ctx.createRadialGradient(width / 2, height / 2, Math.min(width, height) * 0.28, width / 2, height / 2, Math.max(width, height) * 0.72);
+      const ratio = Math.min(1, this.playerHitFlashTimer / 0.45);
+      const hitGrad = ctx.createRadialGradient(width / 2, height / 2, Math.min(width, height) * 0.25, width / 2, height / 2, Math.max(width, height) * 0.72);
       hitGrad.addColorStop(0, 'rgba(0,0,0,0)');
-      hitGrad.addColorStop(1, `rgba(239, 68, 68, ${alpha})`);
+      hitGrad.addColorStop(1, `rgba(239, 68, 68, ${0.55 * ratio})`);
       ctx.fillStyle = hitGrad;
       ctx.fillRect(0, 0, width, height);
+
+      // Crisp Glowing Red Screen Border Frame
+      ctx.strokeStyle = `rgba(239, 68, 68, ${0.95 * ratio})`;
+      ctx.lineWidth = 14 * ratio + 4;
+      ctx.strokeRect(0, 0, width, height);
+    }
+
+    // Animated Rainbow Border Aura during Rainbow Godmode!
+    if (this.rainbowGodTimer > 0) {
+      const hue = (performance.now() * 0.25) % 360;
+      ctx.strokeStyle = `hsla(${hue}, 95%, 60%, 0.9)`;
+      ctx.lineWidth = 12;
+      ctx.strokeRect(0, 0, width, height);
     }
 
     // Golden edge vignette during Overdrive Burst or cyan during Bullet-Time

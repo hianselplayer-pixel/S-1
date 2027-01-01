@@ -150,7 +150,11 @@ export const CardDock: React.FC<CardDockProps> = ({ engine }) => {
           <div className="flex items-center justify-center gap-2 text-xs font-black text-cyan-200">
             <Crosshair className="w-4 h-4 text-cyan-300 animate-spin" />
             <span>
-              已打出【{engine.armedCard.icon} {engine.armedCard.tier > 1 ? `★${engine.armedCard.tier} ` : ''}{engine.armedCard.name}】· 點擊戰場瞄準發射！
+              已裝填【{engine.armedCard.icon} {engine.armedCard.tier > 1 ? `★${engine.armedCard.tier} ` : ''}{engine.armedCard.name}】
+              <span className="ml-1 px-1.5 py-0.5 rounded bg-cyan-500/30 text-yellow-200 font-mono">
+                剩 {engine.armedCard.usesLeft}/{engine.armedCard.maxUses} 次
+              </span>
+              · 點擊戰場發射！
             </span>
           </div>
         ) : engine.cardBurstTimer > 0 ? (
@@ -238,10 +242,14 @@ export const CardDock: React.FC<CardDockProps> = ({ engine }) => {
                       ? '#e879f9'
                       : `${card.color}cc`,
                   }}
-                  className={`relative -mx-2 w-[78px] h-[112px] sm:w-[88px] sm:h-[126px] rounded-xl border-2 p-1.5 flex flex-col justify-between shadow-xl cursor-grab active:cursor-grabbing ${
+                  className={`relative -mx-2 w-[78px] h-[116px] sm:w-[88px] sm:h-[130px] rounded-xl border-2 p-1.5 flex flex-col justify-between shadow-xl cursor-grab active:cursor-grabbing ${
                     isBeingDragged ? 'transition-none shadow-[0_12px_30px_rgba(0,0,0,0.65)]' : 'transition-all duration-150'
                   } ${
-                    card.tier >= 3
+                    card.rarity === 'rainbow'
+                      ? 'bg-gradient-to-br from-rose-600 via-amber-400 via-emerald-500 via-sky-500 to-fuchsia-600 shadow-[0_0_26px_rgba(244,114,182,0.75)] animate-pulse'
+                      : card.rarity === 'gold'
+                      ? 'bg-gradient-to-b from-yellow-500 via-amber-700 to-yellow-950 shadow-[0_0_24px_rgba(250,204,21,0.65)]'
+                      : card.tier >= 3
                       ? 'bg-gradient-to-b from-amber-900 via-fuchsia-950 to-slate-950 shadow-[0_0_20px_rgba(250,204,21,0.45)]'
                       : card.tier === 2
                       ? 'bg-gradient-to-b from-indigo-950 via-slate-900 to-slate-950 shadow-[0_0_12px_rgba(168,85,247,0.3)]'
@@ -251,8 +259,10 @@ export const CardDock: React.FC<CardDockProps> = ({ engine }) => {
                 >
                   {/* PTCG Top Title Strip */}
                   <div className="w-full flex items-center justify-between text-[9px] font-mono border-b border-slate-700/70 pb-0.5 pointer-events-none">
-                    <span className="px-1 rounded bg-slate-950/80 text-slate-300 font-bold">{HOTKEYS[idx]}</span>
-                    <span className={card.tier >= 3 ? 'text-yellow-300 font-black' : 'text-amber-400'}>
+                    <span className="px-1 rounded bg-slate-950/80 text-slate-200 font-bold">
+                      {card.rarity === 'rainbow' ? '🌈神' : card.rarity === 'gold' ? '✨金' : `×${card.usesLeft}`}
+                    </span>
+                    <span className={card.tier >= 3 ? 'text-yellow-200 font-black' : 'text-amber-400'}>
                       {'★'.repeat(card.tier)}
                     </span>
                   </div>

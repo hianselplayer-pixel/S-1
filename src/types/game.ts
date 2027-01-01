@@ -101,6 +101,8 @@ export type CardKind =
   | 'CRYO'
   | 'FLAME'
   | 'GRAVITY'
+  | 'GOLD_BLESSING'
+  | 'RAINBOW_GODMODE'
   | 'COMBO_THERMAL'
   | 'COMBO_ORBITAL'
   | 'COMBO_STORM';
@@ -111,9 +113,25 @@ export interface TacticalCard {
   name: string;
   shortDesc: string;
   tier: number; // 1, 2, 3 (merged!)
+  usesLeft: number;
+  maxUses: number;
+  rarity?: 'normal' | 'gold' | 'rainbow';
   isCombo?: boolean;
   color: string;
   icon: string;
+}
+
+export interface TempBuff {
+  id: string;
+  name: string;
+  icon: string;
+  color: string;
+  timer: number;
+  maxTimer: number;
+  dmgMult?: number;
+  speedMult?: number;
+  critAdd?: number;
+  reloadMult?: number;
 }
 
 export type TurretType = 

@@ -54,6 +54,11 @@ export default function App() {
   const [isPaused, setIsPaused] = useState<boolean>(false);
   const [showSaveModal, setShowSaveModal] = useState<boolean>(false);
   const [showWorldMap, setShowWorldMap] = useState<boolean>(false);
+  const [autoOptimalUpgrade, setAutoOptimalUpgrade] = useState<boolean>(false);
+  const autoUpgradeRef = useRef<boolean>(false);
+  useEffect(() => {
+    autoUpgradeRef.current = autoOptimalUpgrade;
+  }, [autoOptimalUpgrade]);
   const [lastSavedAt, setLastSavedAt] = useState<string>(initialSave.current.savedAt);
   const [saveSlots, setSaveSlots] = useState<SaveSlotSummary[]>(() => listSaveSlots());
 
@@ -168,10 +173,29 @@ export default function App() {
     return () => window.removeEventListener('resize', updateCanvasSize);
   }, [updateCanvasSize]);
 
-  // Handle Level Up
+  // Handle Level Up (supports Auto-Optimal Upgrade when enabled!)
   const handleLevelUp = useCallback(() => {
     if (!engineRef.current) return;
-    const options = generateUpgradeOptions(engineRef.current);
+    const engine = engineRef.current;
+    const options = generateUpgradeOptions(engine);
+    if (autoUpgradeRef.current && options.length > 0) {
+      const rarityScore: Record<string, number> = { legendary: 40, epic: 30, rare: 20, common: 10 };
+      const catScore: Record<string, number> = { head_mount: 15, relic: 14, module_upgrade: 12, snake_hull: 9, module_add: 8, core_defense: 7 };
+      const best = [...options].sort(
+        (a, b) =>
+          (rarityScore[b.rarity] || 0) + (catScore[b.category] || 0) -
+          ((rarityScore[a.rarity] || 0) + (catScore[a.category] || 0))
+      )[0];
+      best.apply();
+      engine.isPaused = false;
+      engine.actionBanner = {
+        text: `🤖 自動最優升級：已選擇【${best.title}】`,
+        color: '#34d399',
+        timer: 1.5,
+        maxTimer: 1.5,
+      };
+      return;
+    }
     setUpgradeOptions(options);
     setGameState('UPGRADING');
   }, []);
@@ -390,6 +414,8 @@ export default function App() {
           <HUD
             engine={engineRef.current}
             onDash={() => engineRef.current?.triggerDash()}
+            autoOptimalUpgrade={autoOptimalUpgrade}
+            onToggleAutoUpgrade={() => setAutoOptimalUpgrade((v) => !v)}
             onOpenWorldMap={() => {
               if (engineRef.current) {
                 engineRef.current.isPaused = true;

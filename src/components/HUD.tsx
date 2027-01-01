@@ -15,9 +15,17 @@ interface HUDProps {
   engine: GameEngine | null;
   onDash: () => void;
   onOpenWorldMap?: () => void;
+  autoOptimalUpgrade?: boolean;
+  onToggleAutoUpgrade?: () => void;
 }
 
-export const HUD: React.FC<HUDProps> = ({ engine, onDash, onOpenWorldMap }) => {
+export const HUD: React.FC<HUDProps> = ({
+  engine,
+  onDash,
+  onOpenWorldMap,
+  autoOptimalUpgrade,
+  onToggleAutoUpgrade,
+}) => {
   if (!engine) return null;
 
   const totalSurvived = Math.floor(engine.stats.timeSurvived);
@@ -181,6 +189,22 @@ export const HUD: React.FC<HUDProps> = ({ engine, onDash, onOpenWorldMap }) => {
             </div>
           )}
 
+          {/* Live Temporary Buffs & Rainbow Godmode Pills */}
+          {engine.tempBuffs.length > 0 && (
+            <div className="flex flex-wrap justify-center gap-1.5 max-w-md">
+              {engine.tempBuffs.map((buff) => (
+                <div
+                  key={buff.id}
+                  className="px-2.5 py-1 rounded-full bg-slate-950/90 border text-[11px] font-bold flex items-center gap-1.5 shadow-md"
+                  style={{ borderColor: `${buff.color}99`, color: buff.color }}
+                >
+                  <span>{buff.icon} {buff.name}</span>
+                  <span className="font-mono text-[10px] text-slate-200">{buff.timer.toFixed(1)}s</span>
+                </div>
+              ))}
+            </div>
+          )}
+
           {/* Live Elemental Reaction Feed */}
           {engine.lastReactionTimer > 0 && engine.lastReactionText && (
             <div className="bg-fuchsia-950/85 border border-fuchsia-400/60 text-fuchsia-200 px-3 py-1 rounded-full text-[11px] font-bold flex items-center gap-2 shadow-md">
@@ -205,6 +229,20 @@ export const HUD: React.FC<HUDProps> = ({ engine, onDash, onOpenWorldMap }) => {
                 style={{ width: `${expPercent}%` }}
               />
             </div>
+            {onToggleAutoUpgrade && (
+              <button
+                onClick={onToggleAutoUpgrade}
+                className={`pointer-events-auto mt-1.5 w-full py-1 px-2 rounded border text-[10px] font-bold flex items-center justify-between cursor-pointer transition-colors ${
+                  autoOptimalUpgrade
+                    ? 'bg-emerald-500/20 border-emerald-400/70 text-emerald-300'
+                    : 'bg-slate-900/70 border-slate-700 text-slate-400 hover:text-slate-200'
+                }`}
+                title="開啟後升級不再一直彈窗，自動選擇最優升級強化！"
+              >
+                <span>🤖 自動選最優升級</span>
+                <span className="font-mono">{autoOptimalUpgrade ? 'ON' : 'OFF'}</span>
+              </button>
+            )}
           </div>
 
           <button
