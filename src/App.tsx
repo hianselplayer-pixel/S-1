@@ -496,6 +496,11 @@ export default function App() {
             onSelect={handleSelectUpgrade}
             onReroll={handleReroll}
             rerollsAvailable={rerollsAvailable}
+            onAutoPickAndEnable={(best) => {
+              setAutoOptimalUpgrade(true);
+              autoUpgradeRef.current = true;
+              handleSelectUpgrade(best);
+            }}
           />
         )}
 

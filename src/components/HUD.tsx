@@ -232,15 +232,15 @@ export const HUD: React.FC<HUDProps> = ({
             {onToggleAutoUpgrade && (
               <button
                 onClick={onToggleAutoUpgrade}
-                className={`pointer-events-auto mt-1.5 w-full py-1 px-2 rounded border text-[10px] font-bold flex items-center justify-between cursor-pointer transition-colors ${
+                className={`pointer-events-auto mt-2 w-full py-1.5 px-2.5 rounded-md border text-[11px] font-black flex items-center justify-between cursor-pointer transition-all ${
                   autoOptimalUpgrade
-                    ? 'bg-emerald-500/20 border-emerald-400/70 text-emerald-300'
-                    : 'bg-slate-900/70 border-slate-700 text-slate-400 hover:text-slate-200'
+                    ? 'bg-emerald-500/25 border-emerald-400 text-emerald-200 shadow-[0_0_12px_rgba(16,185,129,0.4)]'
+                    : 'bg-amber-500/15 border-amber-400/60 text-amber-200 hover:bg-amber-500/25'
                 }`}
                 title="開啟後升級不再一直彈窗，自動選擇最優升級強化！"
               >
                 <span>🤖 自動選最優升級</span>
-                <span className="font-mono">{autoOptimalUpgrade ? 'ON' : 'OFF'}</span>
+                <span className="font-mono px-1.5 py-0.5 rounded bg-black/40">{autoOptimalUpgrade ? 'ON' : 'OFF'}</span>
               </button>
             )}
           </div>

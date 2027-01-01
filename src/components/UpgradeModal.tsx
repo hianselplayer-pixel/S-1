@@ -12,6 +12,18 @@ interface UpgradeModalProps {
   onSelect: (option: UpgradeOption) => void;
   onReroll: () => void;
   rerollsAvailable: number;
+  onAutoPickAndEnable?: (best: UpgradeOption) => void;
+}
+
+function pickOptimalOption(options: UpgradeOption[]): UpgradeOption | null {
+  if (!options.length) return null;
+  const rarityScore: Record<string, number> = { legendary: 40, epic: 30, rare: 20, common: 10 };
+  const catScore: Record<string, number> = { head_mount: 15, relic: 14, module_upgrade: 12, snake_hull: 9, module_add: 8, core_defense: 7 };
+  return [...options].sort(
+    (a, b) =>
+      (rarityScore[b.rarity] || 0) + (catScore[b.category] || 0) -
+      ((rarityScore[a.rarity] || 0) + (catScore[a.category] || 0))
+  )[0];
 }
 
 export const UpgradeModal: React.FC<UpgradeModalProps> = ({
@@ -19,17 +31,24 @@ export const UpgradeModal: React.FC<UpgradeModalProps> = ({
   onSelect,
   onReroll,
   rerollsAvailable,
+  onAutoPickAndEnable,
 }) => {
+  const bestOption = pickOptimalOption(options);
+
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
       if (e.key === '1' && options[0]) onSelect(options[0]);
       if (e.key === '2' && options[1]) onSelect(options[1]);
       if (e.key === '3' && options[2]) onSelect(options[2]);
       if (e.key === 'r' && rerollsAvailable > 0) onReroll();
+      if ((e.key === 'a' || e.key === 'A') && bestOption) {
+        if (onAutoPickAndEnable) onAutoPickAndEnable(bestOption);
+        else onSelect(bestOption);
+      }
     };
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [options, onSelect, onReroll, rerollsAvailable]);
+  }, [options, onSelect, onReroll, rerollsAvailable, bestOption, onAutoPickAndEnable]);
 
   const getRarityBadge = (rarity: UpgradeOption['rarity']) => {
     switch (rarity) {
@@ -94,7 +113,14 @@ export const UpgradeModal: React.FC<UpgradeModalProps> = ({
               )}`}
             >
               <div className="flex items-center justify-between text-xs mb-3">
-                {getRarityBadge(opt.rarity)}
+                <div className="flex items-center gap-1.5">
+                  {getRarityBadge(opt.rarity)}
+                  {bestOption?.id === opt.id && (
+                    <span className="px-1.5 py-0.5 rounded bg-emerald-500/20 border border-emerald-400/60 text-emerald-300 text-[10px] font-black">
+                      ⭐ 最優推薦
+                    </span>
+                  )}
+                </div>
                 <span className="font-mono text-slate-500 text-xs">[{idx + 1}]</span>
               </div>
 
@@ -130,12 +156,22 @@ export const UpgradeModal: React.FC<UpgradeModalProps> = ({
           ))}
         </div>
 
-        {/* Footer actions: Reroll */}
-        <div className="mt-6 flex items-center gap-4">
+        {/* Footer actions: Auto-Optimal + Reroll */}
+        <div className="mt-6 flex flex-wrap items-center justify-center gap-3">
+          {bestOption && onAutoPickAndEnable && (
+            <button
+              onClick={() => onAutoPickAndEnable(bestOption)}
+              className="flex items-center gap-2 px-5 py-2.5 rounded-lg border-2 border-emerald-400/80 bg-emerald-500/20 hover:bg-emerald-500/35 text-emerald-200 text-xs sm:text-sm font-black shadow-[0_0_18px_rgba(16,185,129,0.35)] transition-all cursor-pointer"
+            >
+              <Sparkles className="w-4 h-4 text-emerald-300" />
+              <span>🤖 自動選最優解（並開啟後續自動升級）</span>
+              <kbd className="hidden sm:inline px-1.5 py-0.5 bg-emerald-950/90 border border-emerald-500/50 rounded text-[10px] text-emerald-300 font-mono">[A]</kbd>
+            </button>
+          )}
           <button
             onClick={onReroll}
             disabled={rerollsAvailable <= 0}
-            className={`flex items-center gap-2 px-4 py-2 rounded-lg border text-xs font-medium transition-all ${
+            className={`flex items-center gap-2 px-4 py-2.5 rounded-lg border text-xs font-medium transition-all ${
               rerollsAvailable > 0
                 ? 'bg-slate-900 hover:bg-slate-800 border-slate-700 text-slate-200 cursor-pointer'
                 : 'bg-slate-950 border-slate-800 text-slate-600 cursor-not-allowed'
