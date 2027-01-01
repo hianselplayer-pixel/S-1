@@ -684,15 +684,22 @@ export function getActiveTalismanCombos(equippedIds: string[]): TalismanCombo[] 
   return combos;
 }
 
+function prestigeHexCurve(raw: number, halfPoint: number): number {
+  if (raw <= 0) return 6;
+  // Steep asymptotic curve: starter ~15-25, SSR ~45-65, only full high-star UR + Chain Combos can approach 90-100!
+  const v = 6 + 94 * (raw / (raw + halfPoint));
+  return Math.min(100, Math.round(v));
+}
+
 export function getCombinedHexStats(inventory: GachaInventory): HexStats {
   const stats = getCombinedGachaStats(inventory);
   return {
-    atk: Math.min(100, Math.round(25 + (stats.damageMult - 1) * 65 + stats.bossDamageBonus * 40)),
-    def: Math.min(100, Math.round(22 + stats.hpBonus * 0.08 + (stats.ramDamageMult - 1) * 30)),
-    spd: Math.min(100, Math.round(25 + (stats.fireRateMult - 1) * 65 + (1 - stats.dashCooldownMult) * 90)),
-    crit: Math.min(100, Math.round(20 + stats.critBonus * 140)),
-    overdrive: Math.min(100, Math.round(25 + (stats.overdriveGainMult - 1) * 90 + stats.activeCombos.length * 16)),
-    regen: Math.min(100, Math.round(20 + stats.regenHpPerSec * 10 + stats.dodgeHealBonus * 2.5 + stats.magnetBonus * 0.08)),
+    atk: prestigeHexCurve(Math.max(0, stats.damageMult - 1) * 1.1 + stats.bossDamageBonus * 0.9 + stats.pierceBonus * 0.08, 3.6),
+    def: prestigeHexCurve(stats.hpBonus / 950 + Math.max(0, stats.ramDamageMult - 1) * 0.45, 3.4),
+    spd: prestigeHexCurve(Math.max(0, stats.fireRateMult - 1) * 1.1 + Math.max(0, 1 - stats.dashCooldownMult) * 1.8 + stats.speedBonus / 120, 3.2),
+    crit: prestigeHexCurve(stats.critBonus * 2.2, 2.8),
+    overdrive: prestigeHexCurve(Math.max(0, stats.overdriveGainMult - 1) * 1.4 + stats.activeCombos.length * 0.55, 4.2),
+    regen: prestigeHexCurve(stats.regenHpPerSec * 0.09 + stats.dodgeHealBonus * 0.05 + stats.magnetBonus / 650, 3.5),
   };
 }
 

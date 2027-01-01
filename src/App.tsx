@@ -245,7 +245,7 @@ export default function App() {
     engine.stop();
     setShowWorldMap(false);
     setIsPaused(false);
-    setGameState('TITLE_MENU');
+    setGameState('GAME_OVER');
   }, []);
 
   // Start / Restart Run (optionally restoring from a saved RunSnapshot)

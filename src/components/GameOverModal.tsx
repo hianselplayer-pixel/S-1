@@ -39,6 +39,23 @@ export const GameOverModal: React.FC<GameOverModalProps> = ({
     }
   }, [victory]);
 
+  // Space returns to Home Screen, R restarts immediately
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.repeat) return;
+      if (e.code === 'Space') {
+        e.preventDefault();
+        if (onBackToHome) onBackToHome();
+        else onRestart();
+      } else if (e.code === 'KeyR') {
+        e.preventDefault();
+        onRestart();
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [onBackToHome, onRestart]);
+
   const mins = Math.floor(stats.timeSurvived / 60);
   const secs = Math.floor(stats.timeSurvived % 60);
   const timeFormatted = `${mins} 分 ${secs} 秒`;
@@ -48,8 +65,8 @@ export const GameOverModal: React.FC<GameOverModalProps> = ({
   const totalDmg = Math.max(1, stats.damageDealt);
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/85 backdrop-blur-md p-4 animate-in fade-in duration-200">
-      <div className="w-full max-w-xl bg-slate-900 border border-slate-800 rounded-2xl p-6 sm:p-8 flex flex-col shadow-2xl">
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/88 backdrop-blur-md p-4 animate-in fade-in duration-700">
+      <div className="w-full max-w-xl bg-slate-900/95 border border-slate-700/80 rounded-2xl p-6 sm:p-8 flex flex-col shadow-2xl animate-in fade-in slide-in-from-bottom-6 zoom-in-95 duration-700">
         {/* Header Icon & Title */}
         <div className="flex flex-col items-center text-center mb-6">
           <div
@@ -146,10 +163,11 @@ export const GameOverModal: React.FC<GameOverModalProps> = ({
           {onBackToHome && (
             <button
               onClick={onBackToHome}
-              className="w-full sm:flex-1 py-2.5 px-4 rounded-lg bg-cyan-500 hover:bg-cyan-400 text-slate-950 font-bold text-xs sm:text-sm flex items-center justify-center gap-2 transition-colors cursor-pointer shadow-lg shadow-cyan-500/20"
+              className="w-full sm:flex-1 py-2.5 px-4 rounded-lg bg-cyan-500 hover:bg-cyan-400 text-slate-950 font-black text-xs sm:text-sm flex items-center justify-center gap-2 transition-all cursor-pointer shadow-lg shadow-cyan-500/25"
             >
               <Home className="w-4 h-4" />
               <span>回到首頁</span>
+              <kbd className="px-1.5 py-0.5 rounded bg-slate-950/25 text-[10px] font-mono">[Space]</kbd>
             </button>
           )}
           <button
@@ -158,6 +176,7 @@ export const GameOverModal: React.FC<GameOverModalProps> = ({
           >
             <RotateCcw className="w-4 h-4" />
             <span>立即重啟出擊</span>
+            <kbd className="px-1.5 py-0.5 rounded bg-slate-950/50 text-[10px] font-mono text-slate-400">[R]</kbd>
           </button>
 
           <button

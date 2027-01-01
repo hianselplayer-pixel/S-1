@@ -3,7 +3,7 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import React from 'react';
+import React, { useEffect } from 'react';
 import { Play, Wrench, Sparkles, RefreshCw, Zap, Shield, ChevronRight, ChevronLeft, Swords, Flame, Lock, Crown, RotateCcw } from 'lucide-react';
 import { MetaUpgrades } from '../types/game';
 import { getStageConfig } from '../game/stages';
@@ -46,6 +46,22 @@ export const TitleMenu: React.FC<TitleMenuProps> = ({
   const stageCfg = getStageConfig(selectedStage);
   const canPrev = selectedStage > 1;
   const canNext = selectedStage < unlockedStage;
+
+  // Press Space on Title Screen to immediately start / resume!
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.repeat) return;
+      const tag = (e.target as HTMLElement | null)?.tagName;
+      if (tag === 'INPUT' || tag === 'TEXTAREA') return;
+      if (e.code === 'Space') {
+        e.preventDefault();
+        if (activeRun && onResumeGame) onResumeGame();
+        else onStartGame();
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [activeRun, onResumeGame, onStartGame]);
   return (
     <div className="relative min-h-[calc(100vh-53px)] w-full flex items-center justify-center p-5 sm:p-8 bg-[#030712] overflow-hidden select-none">
       {/* ============================================================

@@ -54,7 +54,9 @@ export const GachaModal: React.FC<GachaModalProps> = ({
 }) => {
   const [activeTab, setActiveTab] = useState<'ROLL' | 'ARMORY'>('ROLL');
   const [isRolling, setIsRolling] = useState<boolean>(false);
-  const [wheelPhaseText, setWheelPhaseText] = useState<string>('✨ 星穹已就緒 · 點擊召喚伸手摘星');
+  const [showCinema, setShowCinema] = useState<boolean>(false);
+  const [cinemaDone, setCinemaDone] = useState<boolean>(false);
+  const [wheelPhaseText, setWheelPhaseText] = useState<string>('✨ 星穹已就緒 · 點擊召喚開啟全螢幕摘星 CG');
   const [wheelColor, setWheelColor] = useState<string>('#38bdf8');
   const [wheelBurst, setWheelBurst] = useState<boolean>(false);
   const [wheelHighlightItem, setWheelHighlightItem] = useState<{ name: string; rarity: Rarity; isAvatar: boolean } | null>(null);
@@ -63,6 +65,26 @@ export const GachaModal: React.FC<GachaModalProps> = ({
 
   const rollTimerRef = useRef<number | null>(null);
   const starCanvasRef = useRef<HTMLCanvasElement | null>(null);
+  const cinemaCanvasRef = useRef<HTMLCanvasElement | null>(null);
+  const skipCinemaRef = useRef<(() => void) | null>(null);
+
+  // Space skips or closes the Fullscreen CG Cinema cleanly
+  useEffect(() => {
+    if (!showCinema) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.repeat) return;
+      if (e.code === 'Space' || e.key === 'Escape') {
+        e.preventDefault();
+        if (cinemaDone) {
+          setShowCinema(false);
+        } else if (skipCinemaRef.current) {
+          skipCinemaRef.current();
+        }
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [showCinema, cinemaDone]);
 
   const renderStarBadges = (level: number) => {
     const capped = Math.min(5, Math.max(1, level));
@@ -205,35 +227,95 @@ export const GachaModal: React.FC<GachaModalProps> = ({
     const bestRarity = rarestDrop.rarity;
 
     setIsRolling(true);
+    setShowCinema(true);
+    setCinemaDone(false);
     setPullResults([]);
     setWheelBurst(false);
     setWheelHighlightItem(null);
     setWheelColor('#38bdf8');
-    setWheelPhaseText('🌠 穿越星海 · 正在摘取命運星辰...');
+    setWheelPhaseText('🌠 星門開啟 · 躍遷深空迎接星辰之力...');
     sound.playLevelUp();
 
     const startTime = performance.now();
-    const duration = count === 1 ? (bestRarity === 'UR' ? 2800 : 2100) : (bestRarity === 'UR' ? 3900 : 3300);
+    const duration = count === 1 ? (bestRarity === 'UR' ? 3600 : 2700) : (bestRarity === 'UR' ? 4800 : 4000);
 
-    // Prepare star burst particle pool for 60fps canvas theater
+    // 3D Starfield Warp Stars (220 stars rushing past camera!)
+    const warpStars = Array.from({ length: 220 }, (_, i) => ({
+      angle: ((i * 137.5) % 360) * (Math.PI / 180),
+      z: Math.random(),
+      speed: 0.45 + Math.random() * 1.15,
+      size: 1 + Math.random() * 2.2,
+    }));
+
     const sparks: Array<{ x: number; y: number; vx: number; vy: number; life: number; maxLife: number; color: string; size: number }> = [];
-    const shockwaves: Array<{ x: number; y: number; r: number; maxR: number; life: number; maxLife: number; color: string }> = [];
+    const shockwaves: Array<{ x: number; y: number; r: number; maxR: number; life: number; maxLife: number; color: string; width: number }> = [];
     const pluckedStars = new Set<number>();
+    let shakePower = 4;
+    let whiteFlash = 0;
+    let finalized = false;
 
-    const spawnBurst = (x: number, y: number, color: string, countSparks: number, maxR: number) => {
-      shockwaves.push({ x, y, r: 8, maxR, life: 0.45, maxLife: 0.45, color });
+    const finalizeDrops = () => {
+      if (finalized) return;
+      finalized = true;
+      if (rollTimerRef.current) cancelAnimationFrame(rollTimerRef.current);
+      const results: Array<{ item: SerpentAvatar | Talisman; isNew: boolean; level: number }> = [];
+      onUpdateInventory((prev) => {
+        const newOwnedAvatars = new Set(prev.ownedAvatars);
+        const newOwnedTalismans = new Set(prev.ownedTalismans);
+        const newLevels = { ...prev.talismanLevels };
+
+        for (const chosen of orderedDrops) {
+          const isAvatar = 'skinStyle' in chosen;
+          if (isAvatar) {
+            const isNew = !newOwnedAvatars.has(chosen.id);
+            newOwnedAvatars.add(chosen.id);
+            results.push({ item: chosen, isNew, level: 1 });
+          } else {
+            const isNew = !newOwnedTalismans.has(chosen.id);
+            newOwnedTalismans.add(chosen.id);
+            newLevels[chosen.id] = (newLevels[chosen.id] || 0) + 1;
+            results.push({ item: chosen, isNew, level: newLevels[chosen.id] });
+          }
+        }
+
+        return {
+          ...prev,
+          ownedAvatars: Array.from(newOwnedAvatars),
+          ownedTalismans: Array.from(newOwnedTalismans),
+          talismanLevels: newLevels,
+          pityCounter: prev.pityCounter + count,
+        };
+      });
+
+      setIsRolling(false);
+      setCinemaDone(true);
+      setWheelHighlightItem({ name: rarestDrop.name, rarity: rarestDrop.rarity, isAvatar: 'skinStyle' in rarestDrop });
+      setWheelColor(RARITY_CONFIG[bestRarity].color);
+      setWheelPhaseText(`👑 壓軸最稀有星辰：【${bestRarity}】${rarestDrop.name}`);
+      setPullResults(results);
+      sound.playBossDeath();
+    };
+
+    skipCinemaRef.current = () => {
+      finalizeDrops();
+    };
+
+    const spawnBurst = (x: number, y: number, color: string, countSparks: number, maxR: number, shake: number) => {
+      shakePower = Math.max(shakePower, shake);
+      shockwaves.push({ x, y, r: 10, maxR, life: 0.55, maxLife: 0.55, color, width: 5 });
+      shockwaves.push({ x, y, r: 4, maxR: maxR * 0.65, life: 0.4, maxLife: 0.4, color: '#ffffff', width: 2.5 });
       for (let k = 0; k < countSparks; k++) {
         const a = (k / countSparks) * Math.PI * 2 + Math.random() * 0.4;
-        const spd = 70 + Math.random() * 240;
+        const spd = 120 + Math.random() * 520;
         sparks.push({
           x,
           y,
           vx: Math.cos(a) * spd,
           vy: Math.sin(a) * spd,
-          life: 0.45 + Math.random() * 0.45,
-          maxLife: 0.9,
-          color,
-          size: 2 + Math.random() * 3.5,
+          life: 0.55 + Math.random() * 0.65,
+          maxLife: 1.2,
+          color: k % 5 === 0 ? '#ffffff' : color,
+          size: 2.2 + Math.random() * 4.5,
         });
       }
     };
@@ -242,12 +324,12 @@ export const GachaModal: React.FC<GachaModalProps> = ({
       ctx.save();
       ctx.translate(x, y);
       ctx.shadowColor = glow;
-      ctx.shadowBlur = r * 1.4;
+      ctx.shadowBlur = r * 1.6;
       ctx.fillStyle = color;
       ctx.beginPath();
       for (let i = 0; i < 8; i++) {
         const a = (i * Math.PI) / 4;
-        const rad = i % 2 === 0 ? r : r * 0.28;
+        const rad = i % 2 === 0 ? r : r * 0.26;
         const px = Math.cos(a) * rad;
         const py = Math.sin(a) * rad;
         if (i === 0) ctx.moveTo(px, py);
@@ -257,166 +339,236 @@ export const GachaModal: React.FC<GachaModalProps> = ({
       ctx.fill();
       ctx.fillStyle = '#ffffff';
       ctx.beginPath();
-      ctx.arc(0, 0, r * 0.24, 0, Math.PI * 2);
+      ctx.arc(0, 0, r * 0.28, 0, Math.PI * 2);
       ctx.fill();
       ctx.restore();
     };
 
     let lastNow = startTime;
     const animateStarPluck = (now: number) => {
+      if (finalized) return;
       const dt = Math.min(0.05, (now - lastNow) / 1000);
       lastNow = now;
       const elapsed = now - startTime;
       const p = Math.min(1, elapsed / duration);
 
-      const canvas = starCanvasRef.current;
+      const canvas = cinemaCanvasRef.current;
       if (canvas) {
+        if (canvas.width !== window.innerWidth || canvas.height !== window.innerHeight) {
+          canvas.width = window.innerWidth;
+          canvas.height = window.innerHeight;
+        }
         const ctx = canvas.getContext('2d');
         if (ctx) {
           const w = canvas.width;
           const h = canvas.height;
           const cx = w / 2;
-          const cy = h / 2;
+          const cy = h * 0.46;
           const t = elapsed * 0.001;
 
-          // Deep cosmic warp background
-          ctx.fillStyle = 'rgba(3, 7, 20, 0.34)';
-          ctx.fillRect(0, 0, w, h);
+          // Decay screen shake smoothly
+          shakePower = Math.max(0, shakePower - dt * 26);
+          const sxOff = (Math.random() - 0.5) * shakePower * 2;
+          const syOff = (Math.random() - 0.5) * shakePower * 2;
 
-          // Speed warp starlight lines radiating from center
           ctx.save();
-          ctx.strokeStyle = p > 0.65 && bestRarity === 'UR'
-            ? `hsla(${(elapsed * 0.45) % 360}, 95%, 68%, 0.45)`
-            : p > 0.65 && bestRarity === 'SSR'
-            ? 'rgba(250, 204, 21, 0.42)'
-            : 'rgba(125, 211, 252, 0.28)';
-          ctx.lineWidth = 1.4;
-          for (let i = 0; i < 18; i++) {
-            const a = (i / 18) * Math.PI * 2 + t * 0.6;
-            const r1 = 30 + ((t * 280 + i * 37) % 190);
-            const r2 = r1 + 26 + p * 35;
+          ctx.translate(sxOff, syOff);
+
+          // 1. Deep Cosmic Nebula Backdrop
+          const hue = (elapsed * 0.5) % 360;
+          const isUR = bestRarity === 'UR';
+          const isSSR = bestRarity === 'SSR';
+          const inFinale = p >= (count === 1 ? 0.14 : 0.55);
+          const fp = inFinale ? Math.min(1, (p - (count === 1 ? 0.14 : 0.55)) / (1 - (count === 1 ? 0.14 : 0.55))) : 0;
+          const urEvolved = isUR && fp >= 0.54;
+          const themeCol = urEvolved
+            ? `hsl(${hue}, 95%, 64%)`
+            : inFinale && (isUR || isSSR)
+            ? '#facc15'
+            : inFinale && bestRarity === 'SR'
+            ? '#a855f7'
+            : '#38bdf8';
+
+          const bgGrad = ctx.createRadialGradient(cx, cy, 20, cx, cy, Math.max(w, h) * 0.78);
+          bgGrad.addColorStop(0, urEvolved ? `hsla(${hue}, 80%, 24%, 0.96)` : inFinale && isSSR ? 'rgba(66, 32, 6, 0.96)' : 'rgba(12, 24, 54, 0.96)');
+          bgGrad.addColorStop(0.5, 'rgba(5, 10, 26, 0.97)');
+          bgGrad.addColorStop(1, '#02040a');
+          ctx.fillStyle = bgGrad;
+          ctx.fillRect(-40, -40, w + 80, h + 80);
+
+          // 2. 3D Starfield Hyper-Warp
+          const warpSpeedMult = inFinale && fp > 0.35 && fp < 0.54 ? 0.25 : 1.0 + p * 2.2;
+          ctx.lineCap = 'round';
+          for (const ws of warpStars) {
+            ws.z += dt * ws.speed * warpSpeedMult * 0.65;
+            if (ws.z > 1) ws.z -= 1;
+            const r1 = Math.pow(ws.z, 2.2) * Math.max(w, h) * 0.68;
+            const r2 = r1 + (18 + ws.z * 75) * warpSpeedMult * 0.45;
+            const x1 = cx + Math.cos(ws.angle) * r1;
+            const y1 = cy + Math.sin(ws.angle) * r1;
+            const x2 = cx + Math.cos(ws.angle) * r2;
+            const y2 = cy + Math.sin(ws.angle) * r2;
+            ctx.strokeStyle = urEvolved ? `hsla(${(hue + ws.angle * 40) % 360}, 95%, 72%, ${ws.z * 0.85})` : `rgba(186, 230, 253, ${ws.z * 0.78})`;
+            ctx.lineWidth = ws.size * ws.z;
             ctx.beginPath();
-            ctx.moveTo(cx + Math.cos(a) * r1, cy + Math.sin(a) * r1);
-            ctx.lineTo(cx + Math.cos(a) * r2, cy + Math.sin(a) * r2);
+            ctx.moveTo(x1, y1);
+            ctx.lineTo(x2, y2);
             ctx.stroke();
           }
+
+          // 3. Rising Astral Conduit Beam from bottom (迎接星辰之力!)
+          const beamAlpha = Math.min(1, p * 4) * (inFinale && fp >= 0.54 ? 0.95 : 0.45);
+          const beamW = inFinale && fp >= 0.54 ? 140 + Math.sin(t * 24) * 28 : 54 + p * 35;
+          const beamGrad = ctx.createLinearGradient(cx, h, cx, cy - 120);
+          beamGrad.addColorStop(0, `${themeCol}`);
+          beamGrad.addColorStop(0.65, `${themeCol}55`);
+          beamGrad.addColorStop(1, 'rgba(0,0,0,0)');
+          ctx.save();
+          ctx.globalAlpha = beamAlpha * 0.45;
+          ctx.fillStyle = beamGrad;
+          ctx.fillRect(cx - beamW / 2, cy - 120, beamW, h - (cy - 120) + 40);
           ctx.restore();
 
-          // Orbiting plucked star constellation row at top/bottom for 10-pull
-          const leadCount = orderedDrops.length - 1;
-          const leadEndP = count === 1 ? 0.0 : 0.56;
+          // Rotating Celestial Magic Ring at Center
+          ctx.save();
+          ctx.translate(cx, cy);
+          ctx.rotate(t * (inFinale ? 1.8 : 0.7));
+          ctx.strokeStyle = `${themeCol}88`;
+          ctx.lineWidth = 2.5;
+          ctx.setLineDash([14, 10]);
+          ctx.beginPath();
+          ctx.arc(0, 0, Math.min(w, h) * 0.22, 0, Math.PI * 2);
+          ctx.stroke();
+          ctx.rotate(-t * 3.2);
+          ctx.strokeStyle = '#ffffff66';
+          ctx.lineWidth = 1.6;
+          ctx.setLineDash([6, 12]);
+          ctx.beginPath();
+          ctx.arc(0, 0, Math.min(w, h) * 0.16, 0, Math.PI * 2);
+          ctx.stroke();
+          ctx.setLineDash([]);
+          ctx.restore();
 
+          // 4. Act 2: Pluck 9 Leading Stars into a Sweeping Constellation Arc!
+          const leadCount = orderedDrops.length - 1;
+          const leadEndP = count === 1 ? 0.0 : 0.54;
           for (let i = 0; i < leadCount; i++) {
             const item = orderedDrops[i];
             const itemCol = RARITY_CONFIG[item.rarity].color;
-            const starStartP = (i / leadCount) * (leadEndP * 0.85);
-            const starLandP = starStartP + 0.14;
-            const slotX = 46 + (i / Math.max(1, leadCount - 1)) * (w - 92);
-            const slotY = h - 34;
+            const starStartP = 0.06 + (i / leadCount) * (leadEndP - 0.14);
+            const starLandP = starStartP + 0.12;
+            const arcT = (i / Math.max(1, leadCount - 1)) - 0.5;
+            const slotX = cx + arcT * Math.min(w * 0.72, 760);
+            const slotY = h * 0.78 - Math.cos(arcT * Math.PI) * 34;
 
             if (p >= starStartP && p < starLandP) {
               const sp = (p - starStartP) / (starLandP - starStartP);
-              const sx = (i % 2 === 0 ? -20 : w + 20) + (slotX - (i % 2 === 0 ? -20 : w + 20)) * sp;
-              const sy = -15 + (slotY + 15) * (sp * sp);
-              // Shooting comet tail
-              ctx.strokeStyle = itemCol;
-              ctx.lineWidth = 3;
+              const startX = i % 2 === 0 ? -60 : w + 60;
+              const startY = -40;
+              const sx = startX + (slotX - startX) * sp;
+              const sy = startY + (slotY - startY) * (sp * sp);
+              const tailGrad = ctx.createLinearGradient(sx, sy, startX, startY);
+              tailGrad.addColorStop(0, itemCol);
+              tailGrad.addColorStop(1, 'rgba(0,0,0,0)');
+              ctx.strokeStyle = tailGrad;
+              ctx.lineWidth = 5;
               ctx.beginPath();
               ctx.moveTo(sx, sy);
-              ctx.lineTo(sx - (slotX - cx) * 0.18, sy - 24);
+              ctx.lineTo(sx + (startX - sx) * 0.25, sy + (startY - sy) * 0.25);
               ctx.stroke();
-              drawFourPointStar(ctx, sx, sy, 11, itemCol, itemCol);
+              drawFourPointStar(ctx, sx, sy, 16, itemCol, itemCol);
             } else if (p >= starLandP) {
               if (!pluckedStars.has(i)) {
                 pluckedStars.add(i);
-                spawnBurst(slotX, slotY, itemCol, 10, 42);
+                spawnBurst(slotX, slotY, itemCol, 16, 75, 5.5);
                 sound.playPickup();
               }
-              // Plucked mini-star resting in constellation bar
-              drawFourPointStar(ctx, slotX, slotY, 9 + Math.sin(t * 6 + i) * 1.2, itemCol, itemCol);
+              drawFourPointStar(ctx, slotX, slotY, 13 + Math.sin(t * 7 + i) * 2, itemCol, itemCol);
             }
           }
 
-          // THE GRAND FINALE: LAST STAR = RAREST PULL!
-          const finaleStartP = count === 1 ? 0.08 : 0.54;
-          if (p >= finaleStartP) {
-            const fp = Math.min(1, (p - finaleStartP) / (1 - finaleStartP));
-            const isUR = bestRarity === 'UR';
-            const isSSR = bestRarity === 'SSR';
-            const urEvolved = isUR && fp >= 0.52;
-            const hue = (elapsed * 0.55) % 360;
-            const finalCol = urEvolved
-              ? `hsl(${hue}, 95%, 64%)`
-              : isUR
-              ? '#facc15' // UR Fakeout Gold Star before shattering into Rainbow!
-              : RARITY_CONFIG[bestRarity].color;
-
-            // Star arcs dramatically from top-right sky down to exact center (cx, cy)
-            const moveP = Math.min(1, fp / 0.55);
+          // 5. Act 3 & 4: GRAND FINALE — LAST STAR = RAREST PULL + MASSIVE SCREEN SHAKE!
+          if (inFinale) {
+            const moveP = Math.min(1, fp / 0.48);
             const easeOut = 1 - Math.pow(1 - moveP, 3);
-            const sx = w * 0.88 + (cx - w * 0.88) * easeOut;
-            const sy = 14 + (cy - 14) * easeOut - Math.sin(moveP * Math.PI) * 32;
+            const startX = w * 0.86;
+            const startY = -80;
+            const sx = startX + (cx - startX) * easeOut;
+            const sy = startY + (cy - startY) * easeOut - Math.sin(moveP * Math.PI) * 70;
 
-            // Blazing comet trail while descending
-            if (moveP < 0.98) {
-              const tailGrad = ctx.createLinearGradient(sx, sy, sx + 120, sy - 75);
-              tailGrad.addColorStop(0, finalCol);
+            // Colossal blazing comet tail
+            if (moveP < 0.99) {
+              const tailGrad = ctx.createLinearGradient(sx, sy, sx + 260, sy - 160);
+              tailGrad.addColorStop(0, '#ffffff');
+              tailGrad.addColorStop(0.25, themeCol);
               tailGrad.addColorStop(1, 'rgba(0,0,0,0)');
               ctx.strokeStyle = tailGrad;
-              ctx.lineWidth = isUR || isSSR ? 9 : 6;
+              ctx.lineWidth = isUR || isSSR ? 18 : 11;
               ctx.beginPath();
               ctx.moveTo(sx, sy);
-              ctx.lineTo(sx + 120, sy - 75);
+              ctx.lineTo(sx + 260, sy - 160);
               ctx.stroke();
             }
 
-            // Trigger Supernova Burst when star reaches center / evolves!
-            if (fp >= 0.52 && !pluckedStars.has(999)) {
+            // Suspenseful rumble right before UR shatter
+            if (isUR && fp > 0.36 && fp < 0.54) {
+              shakePower = Math.max(shakePower, 10 + (fp - 0.36) * 55);
+            }
+
+            // Supernova Impact Detonation!
+            if (fp >= 0.54 && !pluckedStars.has(999)) {
               pluckedStars.add(999);
-              spawnBurst(cx, cy, finalCol, isUR ? 48 : isSSR ? 34 : 22, isUR ? 240 : 170);
+              whiteFlash = isUR ? 0.95 : isSSR ? 0.72 : 0.42;
+              spawnBurst(cx, cy, themeCol, isUR ? 90 : isSSR ? 64 : 36, Math.max(w, h) * 0.55, isUR ? 28 : isSSR ? 18 : 10);
               setWheelBurst(true);
               sound.playLoopResonance();
             }
 
-            // Giant Radiant Lens Flare Cross on SSR / UR finale!
-            if (fp >= 0.52 && (isSSR || isUR)) {
-              const flareScale = Math.min(1, (fp - 0.52) / 0.25);
+            // God-Rays & Fullscreen Lens Flare Cross on Finale Burst
+            if (fp >= 0.54) {
+              const flareP = Math.min(1, (fp - 0.54) / 0.25);
               ctx.save();
               ctx.translate(cx, cy);
-              ctx.strokeStyle = finalCol;
-              ctx.globalAlpha = 0.75 * flareScale;
-              ctx.lineWidth = isUR ? 5 : 3.5;
+              ctx.strokeStyle = themeCol;
+              ctx.globalAlpha = 0.85 * flareP;
+              ctx.lineWidth = isUR ? 10 : isSSR ? 7 : 4;
               ctx.beginPath();
-              ctx.moveTo(-w * 0.45 * flareScale, 0);
-              ctx.lineTo(w * 0.45 * flareScale, 0);
-              ctx.moveTo(0, -h * 0.45 * flareScale);
-              ctx.lineTo(0, h * 0.45 * flareScale);
+              ctx.moveTo(-w * 0.65 * flareP, 0);
+              ctx.lineTo(w * 0.65 * flareP, 0);
+              ctx.moveTo(0, -h * 0.65 * flareP);
+              ctx.lineTo(0, h * 0.65 * flareP);
               ctx.stroke();
-              // Expanding prismatic aura rings
-              ctx.lineWidth = 2.5;
+
+              // Diagonal starlight rays
+              ctx.lineWidth = isUR ? 4 : 2.5;
+              const diag = Math.min(w, h) * 0.42 * flareP;
               ctx.beginPath();
-              ctx.arc(0, 0, 44 + Math.sin(t * 14) * 6, 0, Math.PI * 2);
+              ctx.moveTo(-diag, -diag);
+              ctx.lineTo(diag, diag);
+              ctx.moveTo(diag, -diag);
+              ctx.lineTo(-diag, diag);
               ctx.stroke();
               ctx.restore();
             }
 
-            const starSize = fp < 0.52 ? 16 + fp * 24 : 28 + Math.sin(t * 16) * 4;
-            drawFourPointStar(ctx, sx, sy, starSize, finalCol, finalCol);
+            const starSize = fp < 0.54 ? 26 + fp * 42 : 46 + Math.sin(t * 18) * 6;
+            drawFourPointStar(ctx, sx, sy, starSize, themeCol, themeCol);
 
-            // Live status text synced with finale
-            setWheelColor(finalCol);
+            setWheelColor(themeCol);
             if (urEvolved) {
-              setWheelPhaseText(`🌈 摘星破界！！最後一顆爆發【UR】虹彩創世星！！`);
-            } else if (isUR) {
-              setWheelPhaseText('✨ 最後一顆巨星墜落...金光出現裂痕？！');
-            } else if (isSSR && fp >= 0.52) {
-              setWheelPhaseText('⭐ 摘星成功！！最後一顆綻放【SSR】黃金超新星！！');
-            } else if (fp >= 0.52) {
-              setWheelPhaseText(`🌟 最後一顆星辰摘取完成 · 【${bestRarity}】降臨！`);
+              setWheelPhaseText('🌈 破界降臨！！迎接【UR】虹彩創世星辰之力！！');
+            } else if (isUR && fp >= 0.32) {
+              setWheelPhaseText('⚡ 壓軸金星劇烈震盪...星核出現虹彩裂隙！！');
+            } else if (isSSR && fp >= 0.54) {
+              setWheelPhaseText('⭐ 黃金超新星綻放！！迎接【SSR】傳奇星辰之力！！');
+            } else if (fp >= 0.54) {
+              setWheelPhaseText(`🌟 最後一顆星辰已摘取 · 【${bestRarity}】降臨！`);
+            } else {
+              setWheelPhaseText('☄️ 壓軸巨星劃破天際 · 準備迎接星辰之力！');
             }
           }
 
-          // Update & draw shockwaves
+          // 6. Shockwaves & Sparks
           for (let i = shockwaves.length - 1; i >= 0; i--) {
             const sw = shockwaves[i];
             sw.life -= dt;
@@ -427,14 +579,13 @@ export const GachaModal: React.FC<GachaModalProps> = ({
             const sp = 1 - sw.life / sw.maxLife;
             ctx.strokeStyle = sw.color;
             ctx.globalAlpha = 1 - sp;
-            ctx.lineWidth = 3 * (1 - sp) + 1;
+            ctx.lineWidth = sw.width * (1 - sp) + 1;
             ctx.beginPath();
             ctx.arc(sw.x, sw.y, sw.r + (sw.maxR - sw.r) * sp, 0, Math.PI * 2);
             ctx.stroke();
             ctx.globalAlpha = 1;
           }
 
-          // Update & draw starlight sparks
           for (let i = sparks.length - 1; i >= 0; i--) {
             const s = sparks[i];
             s.life -= dt;
@@ -453,47 +604,22 @@ export const GachaModal: React.FC<GachaModalProps> = ({
             ctx.fill();
             ctx.globalAlpha = 1;
           }
+
+          // 7. Blinding Supernova White Flash
+          if (whiteFlash > 0) {
+            whiteFlash = Math.max(0, whiteFlash - dt * 2.1);
+            ctx.fillStyle = `rgba(255, 255, 255, ${whiteFlash})`;
+            ctx.fillRect(-40, -40, w + 80, h + 80);
+          }
+
+          ctx.restore();
         }
       }
 
       if (p < 1) {
         rollTimerRef.current = requestAnimationFrame(animateStarPluck);
       } else {
-        const results: Array<{ item: SerpentAvatar | Talisman; isNew: boolean; level: number }> = [];
-        onUpdateInventory((prev) => {
-          const newOwnedAvatars = new Set(prev.ownedAvatars);
-          const newOwnedTalismans = new Set(prev.ownedTalismans);
-          const newLevels = { ...prev.talismanLevels };
-
-          for (const chosen of orderedDrops) {
-            const isAvatar = 'skinStyle' in chosen;
-            if (isAvatar) {
-              const isNew = !newOwnedAvatars.has(chosen.id);
-              newOwnedAvatars.add(chosen.id);
-              results.push({ item: chosen, isNew, level: 1 });
-            } else {
-              const isNew = !newOwnedTalismans.has(chosen.id);
-              newOwnedTalismans.add(chosen.id);
-              newLevels[chosen.id] = (newLevels[chosen.id] || 0) + 1;
-              results.push({ item: chosen, isNew, level: newLevels[chosen.id] });
-            }
-          }
-
-          return {
-            ...prev,
-            ownedAvatars: Array.from(newOwnedAvatars),
-            ownedTalismans: Array.from(newOwnedTalismans),
-            talismanLevels: newLevels,
-            pityCounter: prev.pityCounter + count,
-          };
-        });
-
-        setIsRolling(false);
-        setWheelHighlightItem({ name: rarestDrop.name, rarity: rarestDrop.rarity, isAvatar: 'skinStyle' in rarestDrop });
-        setWheelColor(RARITY_CONFIG[bestRarity].color);
-        setWheelPhaseText(`👑 壓軸最稀有星辰：【${bestRarity}】${rarestDrop.name}`);
-        setPullResults(results);
-        sound.playBossDeath();
+        finalizeDrops();
       }
     };
 
@@ -1242,6 +1368,68 @@ export const GachaModal: React.FC<GachaModalProps> = ({
           )}
         </div>
       </div>
+
+      {/* FULLSCREEN CG-GRADE STAR-PLUCKING CINEMA OVERLAY */}
+      {showCinema && (
+        <div className="fixed inset-0 z-[80] bg-[#02040a] flex items-center justify-center overflow-hidden select-none animate-in fade-in duration-200">
+          <canvas ref={cinemaCanvasRef} className="w-full h-full block" />
+
+          {/* Top-right Skip button while CG plays */}
+          {!cinemaDone && (
+            <button
+              onClick={() => skipCinemaRef.current?.()}
+              className="absolute top-6 right-6 z-20 px-4 py-2 rounded-full bg-slate-950/75 hover:bg-slate-900 border border-slate-600/70 text-slate-200 text-xs font-bold backdrop-blur-md cursor-pointer transition-all"
+            >
+              跳過演出 [Space] ⏭
+            </button>
+          )}
+
+          {/* Bottom Cinematic Subtitle */}
+          <div
+            className="absolute bottom-10 left-1/2 -translate-x-1/2 z-20 px-5 py-2 rounded-full bg-slate-950/85 border backdrop-blur-md text-sm sm:text-base font-black tracking-wide shadow-2xl"
+            style={{ borderColor: `${wheelColor}99`, color: wheelColor, boxShadow: `0 0 24px ${wheelColor}55` }}
+          >
+            {wheelPhaseText}
+          </div>
+
+          {/* Finale Reveal Card + Continue Button */}
+          {cinemaDone && wheelHighlightItem && (
+            <div className="absolute inset-0 z-30 flex flex-col items-center justify-center bg-slate-950/45 backdrop-blur-[2px] p-4 animate-in fade-in zoom-in-95 duration-500">
+              <div
+                className="px-8 py-6 rounded-3xl bg-slate-950/92 border-2 flex flex-col items-center text-center shadow-2xl max-w-md w-full"
+                style={{
+                  borderColor: RARITY_CONFIG[wheelHighlightItem.rarity].border,
+                  boxShadow: `0 0 60px ${RARITY_CONFIG[wheelHighlightItem.rarity].glow}`,
+                }}
+              >
+                <span className="text-xs font-black tracking-[0.2em] text-amber-300 mb-2">
+                  👑 最後一顆 · 本次最稀有星辰降臨
+                </span>
+                <span
+                  className="text-sm font-black px-3.5 py-1 rounded-full font-mono text-slate-950 mb-3"
+                  style={{ backgroundColor: RARITY_CONFIG[wheelHighlightItem.rarity].color }}
+                >
+                  {RARITY_CONFIG[wheelHighlightItem.rarity].label}
+                </span>
+                <h3 className="text-2xl sm:text-3xl font-black text-white mb-2">
+                  {wheelHighlightItem.name}
+                </h3>
+                <p className="text-xs text-slate-300 mb-6">
+                  {wheelHighlightItem.isAvatar ? '作戰巨蛇專屬機型造型已收入機庫' : '遠古幾何符文已收入並自動突破升星'}
+                </p>
+                <button
+                  onClick={() => setShowCinema(false)}
+                  className="w-full py-3 px-6 rounded-xl bg-gradient-to-r from-amber-400 via-yellow-300 to-cyan-400 hover:brightness-110 text-slate-950 font-black text-sm flex items-center justify-center gap-2 shadow-xl cursor-pointer transition-all"
+                >
+                  <Sparkles className="w-4 h-4" />
+                  <span>收下星辰之力並查看全部收穫</span>
+                  <kbd className="px-1.5 py-0.5 rounded bg-slate-950/25 text-[10px] font-mono">[Space]</kbd>
+                </button>
+              </div>
+            </div>
+          )}
+        </div>
+      )}
     </div>
   );
 };
