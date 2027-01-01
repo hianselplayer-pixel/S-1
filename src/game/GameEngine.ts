@@ -2926,6 +2926,29 @@ export class GameEngine {
             }
           }
         }
+        // Solid physical collision with Resonant Power Stones (包圍星石實體碰撞!)
+        if (ch.resonantStones) {
+          for (const stone of ch.resonantStones) {
+            const dist = Math.hypot(this.snakeX - stone.x, this.snakeY - stone.y);
+            const minDist = stone.radius + SNAKE_HEAD_RADIUS;
+            if (dist < minDist && dist > 0.01) {
+              const push = minDist - dist;
+              this.snakeX += ((this.snakeX - stone.x) / dist) * push;
+              this.snakeY += ((this.snakeY - stone.y) / dist) * push;
+            }
+          }
+        }
+      }
+    }
+    // Solid physical collision with Boss HP-Lock Pillars (鎖血柱實體碰撞!)
+    for (const pillar of this.bossPillars) {
+      if (pillar.broken) continue;
+      const dist = Math.hypot(this.snakeX - pillar.x, this.snakeY - pillar.y);
+      const minDist = pillar.radius + SNAKE_HEAD_RADIUS;
+      if (dist < minDist && dist > 0.01) {
+        const push = minDist - dist;
+        this.snakeX += ((this.snakeX - pillar.x) / dist) * push;
+        this.snakeY += ((this.snakeY - pillar.y) / dist) * push;
       }
     }
 
@@ -2997,6 +3020,33 @@ export class GameEngine {
         const dy = seg.y - tf.y;
         const d = Math.hypot(dx, dy);
         const minD = tf.radius + SNAKE_BODY_RADIUS;
+        if (d < minD && d > 0.01) {
+          const push = minD - d;
+          seg.x += (dx / d) * push;
+          seg.y += (dy / d) * push;
+        }
+      }
+      // Snake body wraps tightly around Resonant Power Stones without clipping inside!
+      if (ch.resonantStones) {
+        for (const stone of ch.resonantStones) {
+          const dx = seg.x - stone.x;
+          const dy = seg.y - stone.y;
+          const d = Math.hypot(dx, dy);
+          const minD = stone.radius + SNAKE_BODY_RADIUS;
+          if (d < minD && d > 0.01) {
+            const push = minD - d;
+            seg.x += (dx / d) * push;
+            seg.y += (dy / d) * push;
+          }
+        }
+      }
+      // Snake body wraps tightly around Boss HP-Lock Pillars without clipping inside!
+      for (const pillar of this.bossPillars) {
+        if (pillar.broken) continue;
+        const dx = seg.x - pillar.x;
+        const dy = seg.y - pillar.y;
+        const d = Math.hypot(dx, dy);
+        const minD = pillar.radius + SNAKE_BODY_RADIUS;
         if (d < minD && d > 0.01) {
           const push = minD - d;
           seg.x += (dx / d) * push;
