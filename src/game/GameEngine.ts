@@ -181,6 +181,8 @@ export class GameEngine {
   public blackHoles: { x: number; y: number; radius: number; life: number; maxLife: number; damage: number; tickTimer: number }[] = [];
   // Staggered multi-burst volley queue for juicy 3-wave railgun barrages!
   private delayedVolleys: { delay: number; angle: number; count: number; tier: number; power: number }[] = [];
+  // Single-lane rapid-fire burst queue for Ranged Basic Attack (普攻單一彈道連射!)
+  private basicBurstQueue: { delay: number; angle: number; damage: number; color: string }[] = [];
 
   // Temporary Buffs & Rainbow Godmode (限時無敵秒殺)
   public tempBuffs: TempBuff[] = [];
@@ -713,45 +715,58 @@ export class GameEngine {
 
     // Consume 1 discrete Brawl-Stars ammo bar
     this.ammo = Math.max(0, this.ammo - 1);
-    this.primaryAttackCooldown = 0.24;
+    this.primaryAttackCooldown = 0.28;
 
     const angle = this.aimAngle;
     const burstMult = this.getCardBurstMult();
-    const headPower = 1 + this.headWeapons.reduce((acc, w) => acc + (w.level - 1) * 0.18, 0);
-    const baseDmg = (95 + this.level * 12) * headPower * this.globalDamageMult * this.getStanceDamageMult() * burstMult;
+    const headPower = 1 + this.headWeapons.reduce((acc, w) => acc + (w.level - 1) * 0.22, 0);
+    const boltDmg =
+      (260 + this.level * 32) *
+      headPower *
+      this.globalDamageMult *
+      this.getStanceDamageMult() *
+      this.getTempBuffDmgMult() *
+      burstMult;
+    const shotColor = burstMult > 1 ? '#facc15' : '#38bdf8';
 
-    // Fire crisp 3-bolt aimed spread + close-range crescent slash!
-    const spread = [-0.14, 0, 0.14];
-    for (const off of spread) {
-      const a = angle + off;
-      this.projectiles.push({
-        id: Math.random().toString(),
-        x: this.snakeX + Math.cos(a) * 26,
-        y: this.snakeY + Math.sin(a) * 26,
-        vx: Math.cos(a) * 760,
-        vy: Math.sin(a) * 760,
-        radius: 6,
-        damage: baseDmg * (off === 0 ? 1.15 : 0.85),
-        color: burstMult > 1 ? '#facc15' : '#38bdf8',
-        source: 'player',
-        duration: 0.72,
-        pierceLeft: 1,
-        shape: 'shard',
-        bulletPattern: 'linear',
+    // 1. Single-lane 5-round rapid-fire heavy burst (普攻遠程：更大、更痛、單一彈道連射!)
+    for (let s = 0; s < 5; s++) {
+      this.basicBurstQueue.push({
+        delay: s * 0.052,
+        angle,
+        damage: boltDmg,
+        color: shotColor,
       });
     }
-    this.addMuzzleFlash(this.snakeX, this.snakeY, angle, 'GATLING', burstMult > 1 ? '#facc15' : '#38bdf8');
+
+    // 2. Real Close-Range Crescent Cleave (155px) that actually damages enemies in front!
+    const cleaveR = 155;
     this.slashArcs.push({
       x: this.snakeX,
       y: this.snakeY,
       angle,
-      radius: 135,
-      life: 0.16,
-      maxLife: 0.16,
-      color: burstMult > 1 ? '#facc15' : '#38bdf8',
+      radius: cleaveR,
+      life: 0.18,
+      maxLife: 0.18,
+      color: shotColor,
     });
+    for (const enemy of this.enemies) {
+      const dx = enemy.x - this.snakeX;
+      const dy = enemy.y - this.snakeY;
+      const dist = Math.hypot(dx, dy);
+      if (dist <= cleaveR + enemy.radius) {
+        const angToE = Math.atan2(dy, dx);
+        let diff = angToE - angle;
+        while (diff > Math.PI) diff -= Math.PI * 2;
+        while (diff < -Math.PI) diff += Math.PI * 2;
+        if (Math.abs(diff) <= 0.85 || dist < 60) {
+          this.applyDamageToEnemy(enemy, boltDmg * 1.45, 'Basic Melee Cleave');
+          if (dist > 1) this.applyKnockback(enemy, dx, dy, 320);
+        }
+      }
+    }
     sound.playDash();
-    this.screenShake = Math.max(this.screenShake, 3.5);
+    this.screenShake = Math.max(this.screenShake, 4.5);
   }
 
   /**
@@ -1753,6 +1768,33 @@ export class GameEngine {
       this.cardBurstTimer = Math.max(0, this.cardBurstTimer - rawDt);
       if (this.cardBurstTimer <= 0) {
         this.cardBurstStacks = 0;
+      }
+    }
+
+    // Process Single-Lane Rapid-Fire Ranged Basic Attack Burst!
+    for (let i = this.basicBurstQueue.length - 1; i >= 0; i--) {
+      const b = this.basicBurstQueue[i];
+      b.delay -= rawDt;
+      if (b.delay <= 0) {
+        const speed = 980;
+        const duration = 0.72; // Exact 705px travel range matching the 1:1 aim corridor!
+        this.projectiles.push({
+          id: Math.random().toString(),
+          x: this.snakeX + Math.cos(b.angle) * 28,
+          y: this.snakeY + Math.sin(b.angle) * 28,
+          vx: Math.cos(b.angle) * speed,
+          vy: Math.sin(b.angle) * speed,
+          radius: 13, // Big, bold, high-impact energy bolt!
+          damage: b.damage,
+          color: b.color,
+          source: 'player',
+          duration,
+          pierceLeft: 2,
+          shape: 'shard',
+          bulletPattern: 'linear',
+        });
+        this.addMuzzleFlash(this.snakeX, this.snakeY, b.angle, 'GATLING', b.color);
+        this.basicBurstQueue.splice(i, 1);
       }
     }
 
@@ -5200,17 +5242,39 @@ export class GameEngine {
       ctx.save();
 
       if (!armed) {
-        // Basic Shot true range corridor (680px length, 18px half-width)
+        // Exact Basic Attack Preview: 705px single-lane heavy burst corridor (half-width 15px) + 155px melee cleave arc
         ctx.rotate(angle);
-        const len = 680;
+        const len = 705;
+        const halfW = 15;
         const grad = ctx.createLinearGradient(28, 0, len, 0);
-        grad.addColorStop(0, 'rgba(56, 189, 248, 0.34)');
-        grad.addColorStop(1, 'rgba(56, 189, 248, 0.08)');
+        grad.addColorStop(0, 'rgba(56, 189, 248, 0.38)');
+        grad.addColorStop(1, 'rgba(56, 189, 248, 0.12)');
         ctx.fillStyle = grad;
-        ctx.fillRect(28, -14, len - 28, 28);
-        ctx.strokeStyle = 'rgba(56, 189, 248, 0.85)';
+        ctx.fillRect(28, -halfW, len - 28, halfW * 2);
+        ctx.strokeStyle = 'rgba(56, 189, 248, 0.92)';
+        ctx.lineWidth = 2.2;
+        ctx.strokeRect(28, -halfW, len - 28, halfW * 2);
+
+        // Center bullet-stream guide line
+        ctx.strokeStyle = 'rgba(224, 242, 254, 0.85)';
+        ctx.setLineDash([10, 6]);
+        ctx.lineWidth = 1.5;
+        ctx.beginPath();
+        ctx.moveTo(28, 0);
+        ctx.lineTo(len, 0);
+        ctx.stroke();
+        ctx.setLineDash([]);
+
+        // Close-range melee cleave arc (155px, ±0.85 rad)
+        ctx.fillStyle = 'rgba(250, 204, 21, 0.16)';
+        ctx.strokeStyle = 'rgba(250, 204, 21, 0.75)';
         ctx.lineWidth = 2;
-        ctx.strokeRect(28, -14, len - 28, 28);
+        ctx.beginPath();
+        ctx.moveTo(0, 0);
+        ctx.arc(0, 0, 155, -0.85, 0.85);
+        ctx.closePath();
+        ctx.fill();
+        ctx.stroke();
       } else if (armed.kind === 'VOLLEY') {
         // Exact 3-Wave Railgun fan: ±0.35 rad, 660px true projectile travel distance
         ctx.rotate(angle);
