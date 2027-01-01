@@ -235,6 +235,28 @@ export const TALISMANS: Record<string, Talisman> = {
     combatPower: 980,
     stats: { dashCooldownMult: 0.60, fireRateMult: 0.35, damageMult: 0.2 },
   },
+  ouroboros_coil: {
+    id: 'ouroboros_coil',
+    name: '銜尾蛇・無盡絞殺環',
+    title: '永恆星環絞索',
+    rarity: 'UR',
+    color: '#ec4899',
+    icon: 'Disc',
+    description: '大幅增幅近戰衝撞與蛇環絞殺爆發，附帶超高暴擊與全傷加成！',
+    combatPower: 1180,
+    stats: { damageMult: 0.42, ramDamageMult: 1.8, critBonus: 0.22 },
+  },
+  astral_dragon_heart: {
+    id: 'astral_dragon_heart',
+    name: '星龍之心',
+    title: '太古蒼龍龍核',
+    rarity: 'UR',
+    color: '#ec4899',
+    icon: 'Flame',
+    description: '星龍心核跳動不息，全傷 +40%、生命 +380 並持續再生 +14 HP/s！',
+    combatPower: 1220,
+    stats: { damageMult: 0.40, hpBonus: 380, regenHpPerSec: 14, bossDamageBonus: 0.25 },
+  },
 
   // --- SSR TIER (Gold / Amber, #f59e0b) ---
   singularity_lens: {
@@ -303,6 +325,39 @@ export const TALISMANS: Record<string, Talisman> = {
     combatPower: 640,
     stats: { hpBonus: 300, regenHpPerSec: 6 },
   },
+  crimson_frenzy_sigil: {
+    id: 'crimson_frenzy_sigil',
+    name: '緋紅狂襲印',
+    title: '血月超頻戰紋',
+    rarity: 'SSR',
+    color: '#f59e0b',
+    icon: 'Flame',
+    description: '進入極限狂攻節奏，攻速 +38%、暴擊率 +18%、全傷 +16%！',
+    combatPower: 740,
+    stats: { fireRateMult: 0.38, critBonus: 0.18, damageMult: 0.16 },
+  },
+  glacial_domain_core: {
+    id: 'glacial_domain_core',
+    name: '永凍領域核',
+    title: '極寒結界晶柱',
+    rarity: 'SSR',
+    color: '#f59e0b',
+    icon: 'Snowflake',
+    description: '展開絕對零度場域，傷害 +26%、生命 +260、磁吸 +140！',
+    combatPower: 710,
+    stats: { damageMult: 0.26, hpBonus: 260, magnetBonus: 140 },
+  },
+  thunder_chain_matrix: {
+    id: 'thunder_chain_matrix',
+    name: '雷鏈矩陣',
+    title: '高壓連鎖導軌',
+    rarity: 'SSR',
+    color: '#f59e0b',
+    icon: 'Zap',
+    description: '彈藥貫穿 +2、連射 +28%、暴擊 +14%，輕鬆觸發雷霆連鎖！',
+    combatPower: 730,
+    stats: { pierceBonus: 2, fireRateMult: 0.28, critBonus: 0.14 },
+  },
 
   // --- SR TIER (Neon Purple, #a855f7) ---
   nanite_hull_matrix: {
@@ -348,6 +403,39 @@ export const TALISMANS: Record<string, Talisman> = {
     description: '每擊潰一組幾何敵人即時轉換微量生命，並提供 4 HP/s 自動修復！',
     combatPower: 490,
     stats: { regenHpPerSec: 8, hpBonus: 160 },
+  },
+  shadow_step_crest: {
+    id: 'shadow_step_crest',
+    name: '瞬影步紋',
+    title: '相位閃襲徽章',
+    rarity: 'SR',
+    color: '#a855f7',
+    icon: 'Zap',
+    description: '大幅縮減衝刺冷卻 28%，並賦予 +14% 致命暴擊！',
+    combatPower: 510,
+    stats: { dashCooldownMult: 0.72, critBonus: 0.14 },
+  },
+  titan_ram_emblem: {
+    id: 'titan_ram_emblem',
+    name: '破城衝角章',
+    title: '重裝近戰印記',
+    rarity: 'SR',
+    color: '#a855f7',
+    icon: 'Shield',
+    description: '近戰衝撞威力暴增 130%，額外提供 +240 最大生命！',
+    combatPower: 520,
+    stats: { ramDamageMult: 1.3, hpBonus: 240 },
+  },
+  star_harvest_orb: {
+    id: 'star_harvest_orb',
+    name: '星屑汲取珠',
+    title: '星輝能量收集核',
+    rarity: 'SR',
+    color: '#a855f7',
+    icon: 'Sparkles',
+    description: '大幅擴大磁吸半徑 +180，兼顧 +14% 傷害與 +6 HP/s 再生！',
+    combatPower: 470,
+    stats: { magnetBonus: 180, damageMult: 0.14, regenHpPerSec: 6 },
   },
   kinetic_accelerator: {
     id: 'kinetic_accelerator',
@@ -547,6 +635,43 @@ export function getActiveTalismanCombos(equippedIds: string[]): TalismanCombo[] 
       color: '#f59e0b',
     });
   }
+  if ((tagCounts['雷霆'] || 0) >= 1 && (tagCounts['星蝕'] || 0) >= 1) {
+    combos.push({
+      id: 'thunder_eclipse',
+      name: '連鎖符文：雷霆星蝕・超導核爆',
+      requirement: '雷霆 ≥ 1 且 星蝕 ≥ 1',
+      effect: '暴擊 +14% · 全傷害 +18%',
+      color: '#fb923c',
+    });
+  }
+  if ((tagCounts['鐵壁'] || 0) >= 1 && (tagCounts['疾風'] || 0) >= 1) {
+    combos.push({
+      id: 'bastion_gale',
+      name: '連鎖符文：鐵壁疾風・霸體突擊',
+      requirement: '鐵壁 ≥ 1 且 疾風 ≥ 1',
+      effect: '近戰衝撞 +80% · 閃避冷卻 -15%',
+      color: '#34d399',
+    });
+  }
+  const maxSameTag = Math.max(0, ...Object.values(tagCounts));
+  if (maxSameTag >= 4) {
+    combos.push({
+      id: 'mono_domain',
+      name: '連鎖符文：四星同源・極限領域',
+      requirement: '任一同系護符 ≥ 4',
+      effect: '全傷害 +32% · 暴擊 +12%',
+      color: '#c084fc',
+    });
+  }
+  if (equippedIds.length >= 6) {
+    combos.push({
+      id: 'hex_array',
+      name: '連鎖符文：六星萬象・星穹大陣',
+      requirement: '裝備滿 6 個護符槽位',
+      effect: '全傷害 +22% · 攻速 +18% · 生命 +250',
+      color: '#22d3ee',
+    });
+  }
   if (equippedIds.length >= 3) {
     combos.push({
       id: 'trinity_overdrive',
@@ -622,6 +747,19 @@ export function getCombinedGachaStats(inventory: GachaInventory): CombinedGachaS
     } else if (combo.id === 'trinity_overdrive') {
       damageMult += 0.15;
       overdriveGainMult += 0.25;
+    } else if (combo.id === 'thunder_eclipse') {
+      critBonus += 0.14;
+      damageMult += 0.18;
+    } else if (combo.id === 'bastion_gale') {
+      ramDamageMult += 0.80;
+      dashCooldownMult *= 0.85;
+    } else if (combo.id === 'mono_domain') {
+      damageMult += 0.32;
+      critBonus += 0.12;
+    } else if (combo.id === 'hex_array') {
+      damageMult += 0.22;
+      fireRateMult += 0.18;
+      hpBonus += 250;
     }
   }
 
@@ -646,5 +784,88 @@ export function getCombinedGachaStats(inventory: GachaInventory): CombinedGachaS
     parryWindowBonus,
     dodgeHealBonus,
     activeCombos,
+  };
+}
+
+export interface OptimalLoadoutResult {
+  equippedTalismans: string[];
+  score: number;
+  activeCombos: TalismanCombo[];
+  effectiveDpsMult: number;
+}
+
+function evaluateLoadoutScore(inventory: GachaInventory, equipped: string[]): { score: number; dpsMult: number; combos: TalismanCombo[] } {
+  const stats = getCombinedGachaStats({ ...inventory, equippedTalismans: equipped });
+  const effCrit = Math.min(1, 0.15 + stats.critBonus);
+  const dpsMult =
+    stats.damageMult *
+    stats.fireRateMult *
+    (1 + effCrit * 0.85) *
+    (1 + stats.bossDamageBonus * 0.45) *
+    (1 + stats.pierceBonus * 0.07);
+  const sustainMult =
+    1 +
+    stats.hpBonus / 3200 +
+    stats.regenHpPerSec * 0.012 +
+    Math.max(0, stats.ramDamageMult - 1) * 0.12 +
+    (1 - stats.dashCooldownMult) * 0.15;
+  const comboSynergy = 1 + stats.activeCombos.length * 0.06;
+  return {
+    score: Math.round(dpsMult * sustainMult * comboSynergy * 1000),
+    dpsMult,
+    combos: stats.activeCombos,
+  };
+}
+
+/**
+ * Computes the mathematically strongest 6-slot Talisman loadout from owned talismans,
+ * factoring in Star Levels (stackFactor), Damage × FireRate × Crit × BossDmg, Affixes, and Chain Combos!
+ */
+export function computeOptimalTalismanLoadout(inventory: GachaInventory, maxSlots: number = 6): OptimalLoadoutResult {
+  const owned = inventory.ownedTalismans.filter((id) => Boolean(TALISMANS[id]));
+  if (owned.length === 0) {
+    return { equippedTalismans: [], score: 0, activeCombos: [], effectiveDpsMult: 1 };
+  }
+
+  // Step 1: Greedy build slot-by-slot (allows both diverse Chain Combos AND high-star stacking!)
+  const best: string[] = [];
+  for (let slot = 0; slot < maxSlots; slot++) {
+    let bestId = owned[0];
+    let bestVal = -1;
+    for (const id of owned) {
+      const ev = evaluateLoadoutScore(inventory, [...best, id]);
+      if (ev.score > bestVal) {
+        bestVal = ev.score;
+        bestId = id;
+      }
+    }
+    best.push(bestId);
+  }
+
+  // Step 2: Coordinate-descent local swap search to unlock multi-piece Chain Combos (e.g. 4-piece Mono Domain)
+  let currentEval = evaluateLoadoutScore(inventory, best);
+  for (let round = 0; round < 3; round++) {
+    let improved = false;
+    for (let s = 0; s < best.length; s++) {
+      for (const id of owned) {
+        if (best[s] === id) continue;
+        const trial = [...best];
+        trial[s] = id;
+        const ev = evaluateLoadoutScore(inventory, trial);
+        if (ev.score > currentEval.score) {
+          best[s] = id;
+          currentEval = ev;
+          improved = true;
+        }
+      }
+    }
+    if (!improved) break;
+  }
+
+  return {
+    equippedTalismans: best,
+    score: currentEval.score,
+    activeCombos: currentEval.combos,
+    effectiveDpsMult: currentEval.dpsMult,
   };
 }

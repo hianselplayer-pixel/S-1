@@ -28,6 +28,7 @@ import {
   SERPENT_AVATARS,
   TALISMANS,
   calculateCombatPower,
+  computeOptimalTalismanLoadout,
   getCombinedGachaStats,
   getCombinedHexStats,
   getTalismanProfile,
@@ -53,14 +54,43 @@ export const GachaModal: React.FC<GachaModalProps> = ({
 }) => {
   const [activeTab, setActiveTab] = useState<'ROLL' | 'ARMORY'>('ROLL');
   const [isRolling, setIsRolling] = useState<boolean>(false);
-  const [reelItems, setReelItems] = useState<Array<{ name: string; rarity: Rarity; isAvatar: boolean }>>([
-    { name: 'SV-01 先鋒獵手', rarity: 'SR', isAvatar: true },
-    { name: '超立方體共振核心', rarity: 'UR', isAvatar: false },
-    { name: '超頻量子線圈', rarity: 'SSR', isAvatar: false },
-  ]);
+  const [wheelAngle, setWheelAngle] = useState<number>(0);
+  const [innerRingAngle, setInnerRingAngle] = useState<number>(0);
+  const [wheelPhaseText, setWheelPhaseText] = useState<string>('準備就緒 · 啟動星環共鳴召喚');
+  const [wheelColor, setWheelColor] = useState<string>('#38bdf8');
+  const [wheelBurst, setWheelBurst] = useState<boolean>(false);
+  const [wheelHighlightItem, setWheelHighlightItem] = useState<{ name: string; rarity: Rarity; isAvatar: boolean } | null>(null);
+  const [autoEquipMsg, setAutoEquipMsg] = useState<string | null>(null);
   const [pullResults, setPullResults] = useState<Array<{ item: SerpentAvatar | Talisman; isNew: boolean; level: number }>>([]);
 
   const rollTimerRef = useRef<number | null>(null);
+
+  const renderStarBadges = (level: number) => {
+    const capped = Math.min(5, Math.max(1, level));
+    return (
+      <span className="inline-flex items-center gap-0.5 text-amber-300 font-mono font-black">
+        {Array.from({ length: capped }).map((_, idx) => (
+          <Star key={idx} className="w-3 h-3 fill-amber-300 text-amber-300" />
+        ))}
+        {level > 5 && <span className="text-[10px] text-amber-200">+{level - 5}</span>}
+        <span className="text-[10px] ml-0.5">★{level}</span>
+      </span>
+    );
+  };
+
+  const handleAutoEquipBest = () => {
+    const best = computeOptimalTalismanLoadout(inventory, MAX_TALISMAN_SLOTS);
+    if (best.equippedTalismans.length === 0) return;
+    onUpdateInventory((prev) => ({
+      ...prev,
+      equippedTalismans: best.equippedTalismans,
+    }));
+    sound.playLevelUp();
+    const comboNames = best.activeCombos.map((c) => c.name.replace(/^.*?：/, '')).slice(0, 3).join('、');
+    setAutoEquipMsg(
+      `🤖 已自動配裝最強組合！有效火力 ×${best.effectiveDpsMult.toFixed(2)} · 啟動 ${best.activeCombos.length} 條連鎖符文${comboNames ? `（${comboNames}）` : ''}`
+    );
+  };
 
   const totalCP = calculateCombatPower(inventory);
   const combinedStats = getCombinedGachaStats(inventory);
@@ -76,6 +106,8 @@ export const GachaModal: React.FC<GachaModalProps> = ({
     };
   }, []);
 
+  const WHEEL_SLOTS: Rarity[] = ['R', 'SR', 'R', 'SSR', 'R', 'SR', 'UR', 'R', 'SR', 'SSR', 'R', 'SR'];
+
   const handleRoll = (count: 1 | 10) => {
     const cost = count === 1 ? PULL_COST_1X : PULL_COST_10X;
     if (scrapCount < cost) {
@@ -84,63 +116,104 @@ export const GachaModal: React.FC<GachaModalProps> = ({
     }
     onDeductScrap(cost);
 
-    setIsRolling(true);
-    setPullResults([]);
-    sound.playLevelUp();
-
-    const startTime = performance.now();
-    const duration = count === 1 ? 2000 : 2800;
-
     const allAvatars = Object.values(SERPENT_AVATARS);
     const allTalismans = Object.values(TALISMANS);
     const pool = [...allAvatars, ...allTalismans];
 
-    const animateReel = (now: number) => {
-      const elapsed = now - startTime;
-      const progress = Math.min(1, elapsed / duration);
+    // Pre-roll actual drops so the orbital roulette wheel dramatically telegraphs & lands on the TRUE result!
+    const plannedDrops: Array<SerpentAvatar | Talisman> = [];
+    for (let i = 0; i < count; i++) {
+      const rand = Math.random();
+      let chosen: SerpentAvatar | Talisman;
+      // 10-pull guarantees at least 1 SR+ on last slot
+      if (rand < 0.06) {
+        const urPool = pool.filter((p) => p.rarity === 'UR');
+        chosen = urPool[Math.floor(Math.random() * urPool.length)];
+      } else if (rand < 0.28) {
+        const ssrPool = pool.filter((p) => p.rarity === 'SSR');
+        chosen = ssrPool[Math.floor(Math.random() * ssrPool.length)];
+      } else if (rand < 0.68 || (count === 10 && i === count - 1 && !plannedDrops.some((d) => d.rarity !== 'R'))) {
+        const srPool = pool.filter((p) => p.rarity === 'SR');
+        chosen = srPool[Math.floor(Math.random() * srPool.length)];
+      } else {
+        const rPool = pool.filter((p) => p.rarity === 'R');
+        chosen = rPool[Math.floor(Math.random() * rPool.length)];
+      }
+      plannedDrops.push(chosen);
+    }
 
-      if (Math.random() < 0.45) {
-        const randItem = pool[Math.floor(Math.random() * pool.length)];
-        const isAv = 'skinStyle' in randItem;
-        setReelItems((prev) => [
-          { name: randItem.name, rarity: randItem.rarity, isAvatar: isAv },
-          ...prev.slice(0, 4),
-        ]);
+    const rarityRank: Record<Rarity, number> = { R: 1, SR: 2, SSR: 3, UR: 4 };
+    const topDrop = [...plannedDrops].sort((a, b) => rarityRank[b.rarity] - rarityRank[a.rarity])[0];
+    const bestRarity = topDrop.rarity;
+
+    // Pick a wheel node matching bestRarity so pointer at top (0 deg) lands EXACTLY on that rarity node!
+    const matchingIndices = WHEEL_SLOTS.map((r, idx) => (r === bestRarity ? idx : -1)).filter((idx) => idx >= 0);
+    const targetSlotIdx = matchingIndices[Math.floor(Math.random() * matchingIndices.length)];
+    const targetSlotDeg = targetSlotIdx * 30;
+    const baseSpins = bestRarity === 'UR' ? 7 : bestRarity === 'SSR' ? 6 : 5;
+    const finalAngle = baseSpins * 360 + (360 - targetSlotDeg);
+
+    setIsRolling(true);
+    setPullResults([]);
+    setWheelBurst(false);
+    setWheelHighlightItem(null);
+    setWheelColor('#38bdf8');
+    setWheelPhaseText('⚡ 星環軌道加速旋轉中...');
+    sound.playLevelUp();
+
+    const startTime = performance.now();
+    const duration = bestRarity === 'UR' ? 3100 : bestRarity === 'SSR' ? 2700 : 2100;
+    const startAngle = wheelAngle % 360;
+
+    const animateWheel = (now: number) => {
+      const elapsed = now - startTime;
+      const p = Math.min(1, elapsed / duration);
+      // Cubic ease-out deceleration with dramatic UR fakeout surge at p = 0.65!
+      let eased = 1 - Math.pow(1 - p, 3.2);
+      if (bestRarity === 'UR' && p > 0.62 && p < 0.88) {
+        // Brief suspense pause then rainbow overdrive snap!
+        const sub = (p - 0.62) / 0.26;
+        eased = 0.82 + Math.sin(sub * Math.PI * 0.5) * 0.16;
       }
 
-      if (progress < 1) {
-        rollTimerRef.current = requestAnimationFrame(animateReel);
-      } else {
-        // Roll drops (UR: 5%, SSR: 20%, SR: 40%, R: 35% -> total 100%)
-        const results: Array<{ item: SerpentAvatar | Talisman; isNew: boolean; level: number }> = [];
+      const curAngle = startAngle + (finalAngle - startAngle) * eased;
+      setWheelAngle(curAngle);
+      setInnerRingAngle((bestRarity === 'SSR' || bestRarity === 'UR' ? -1 : 1) * curAngle * 1.45);
 
+      // Dynamic Result-Linked Visual Telegraphing!
+      if (p < 0.45) {
+        setWheelColor('#38bdf8');
+        setWheelPhaseText('🌀 量子星核充能加速中...');
+      } else if (bestRarity === 'UR' && p >= 0.64) {
+        const hue = Math.round((elapsed * 0.55) % 360);
+        setWheelColor(`hsl(${hue}, 95%, 62%)`);
+        setWheelBurst(true);
+        setWheelPhaseText('🌈 頻率過載破界！！UR 極限奇異點逆轉降臨！！');
+      } else if (bestRarity === 'UR' && p >= 0.45) {
+        setWheelColor('#f59e0b');
+        setWheelPhaseText('✨ 金色訊號鎖定...等等、核心出現虹彩裂隙？！');
+      } else if (bestRarity === 'SSR' && p >= 0.50) {
+        setWheelColor('#f59e0b');
+        setWheelBurst(true);
+        setWheelPhaseText('🔥 黃金超頻共鳴！SSR 傳奇頻率鎖定！！');
+      } else if (bestRarity === 'SR' && p >= 0.55) {
+        setWheelColor('#a855f7');
+        setWheelPhaseText('💜 高階紫晶軌道穩定鎖定中...');
+      } else if (p >= 0.55) {
+        setWheelColor('#38bdf8');
+        setWheelPhaseText('🔹 常規星軌減速對準中...');
+      }
+
+      if (p < 1) {
+        rollTimerRef.current = requestAnimationFrame(animateWheel);
+      } else {
+        const results: Array<{ item: SerpentAvatar | Talisman; isNew: boolean; level: number }> = [];
         onUpdateInventory((prev) => {
           const newOwnedAvatars = new Set(prev.ownedAvatars);
           const newOwnedTalismans = new Set(prev.ownedTalismans);
           const newLevels = { ...prev.talismanLevels };
 
-          for (let i = 0; i < count; i++) {
-            const rand = Math.random();
-            let chosen: SerpentAvatar | Talisman;
-
-            if (rand < 0.05) {
-              // UR (5%)
-              const urPool = pool.filter((p) => p.rarity === 'UR');
-              chosen = urPool[Math.floor(Math.random() * urPool.length)];
-            } else if (rand < 0.25) {
-              // SSR (20%)
-              const ssrPool = pool.filter((p) => p.rarity === 'SSR');
-              chosen = ssrPool[Math.floor(Math.random() * ssrPool.length)];
-            } else if (rand < 0.65) {
-              // SR (40%)
-              const srPool = pool.filter((p) => p.rarity === 'SR');
-              chosen = srPool[Math.floor(Math.random() * srPool.length)];
-            } else {
-              // R (35%)
-              const rPool = pool.filter((p) => p.rarity === 'R');
-              chosen = rPool[Math.floor(Math.random() * rPool.length)];
-            }
-
+          for (const chosen of plannedDrops) {
             const isAvatar = 'skinStyle' in chosen;
             if (isAvatar) {
               const isNew = !newOwnedAvatars.has(chosen.id);
@@ -149,7 +222,7 @@ export const GachaModal: React.FC<GachaModalProps> = ({
             } else {
               const isNew = !newOwnedTalismans.has(chosen.id);
               newOwnedTalismans.add(chosen.id);
-              newLevels[chosen.id] = (newLevels[chosen.id] || 0) + 1; // Duplicate upgrade stack!
+              newLevels[chosen.id] = (newLevels[chosen.id] || 0) + 1;
               results.push({ item: chosen, isNew, level: newLevels[chosen.id] });
             }
           }
@@ -164,12 +237,15 @@ export const GachaModal: React.FC<GachaModalProps> = ({
         });
 
         setIsRolling(false);
+        setWheelHighlightItem({ name: topDrop.name, rarity: topDrop.rarity, isAvatar: 'skinStyle' in topDrop });
+        setWheelColor(RARITY_CONFIG[bestRarity].color);
+        setWheelPhaseText(`🎯 召喚鎖定：【${bestRarity}】${topDrop.name}`);
         setPullResults(results);
         sound.playBossDeath();
       }
     };
 
-    rollTimerRef.current = requestAnimationFrame(animateReel);
+    rollTimerRef.current = requestAnimationFrame(animateWheel);
   };
 
   const handleEquipAvatar = (avatarId: string) => {
@@ -330,42 +406,88 @@ export const GachaModal: React.FC<GachaModalProps> = ({
                   <span>SSR 保底推進: {inventory.pityCounter % 10}/10</span>
                 </div>
 
-                {/* Roller Window */}
-                <div className="relative h-44 w-full bg-slate-950 rounded-xl border border-slate-800 flex items-center justify-center overflow-hidden">
-                  <div className="absolute inset-0 bg-gradient-to-b from-cyan-500/10 via-transparent to-cyan-500/10 pointer-events-none z-10" />
-                  <div className="absolute left-0 right-0 top-1/2 -translate-y-1/2 h-16 border-y-2 border-cyan-400/60 bg-cyan-500/10 shadow-[0_0_20px_rgba(6,182,212,0.3)] pointer-events-none z-10" />
+                {/* Orbital Star-Core Roulette Wheel (獨特量子星環輪盤・結果連動特效) */}
+                <div
+                  className="relative h-64 w-full bg-slate-950 rounded-xl border flex flex-col items-center justify-center overflow-hidden transition-all duration-300"
+                  style={{
+                    borderColor: wheelColor,
+                    boxShadow: wheelBurst ? `inset 0 0 42px ${wheelColor}55, 0 0 28px ${wheelColor}66` : `inset 0 0 20px ${wheelColor}22`,
+                  }}
+                >
+                  {/* Top Laser Pointer Needle */}
+                  <div
+                    className="absolute top-2 z-20 w-0 h-0 border-l-[9px] border-r-[9px] border-t-[16px] border-l-transparent border-r-transparent"
+                    style={{ borderTopColor: wheelColor, filter: `drop-shadow(0 0 8px ${wheelColor})` }}
+                  />
 
-                  {/* Slot Roller Reels */}
-                  <div className="flex items-center justify-around w-full px-4 z-0">
-                    {reelItems.slice(0, 3).map((item, idx) => {
-                      const cfg = RARITY_CONFIG[item.rarity];
+                  {/* Outer Rotating 12-Node Orbital Ring */}
+                  <div
+                    className="relative w-44 h-44 rounded-full border-2 flex items-center justify-center"
+                    style={{
+                      borderColor: `${wheelColor}99`,
+                      transform: `rotate(${wheelAngle}deg)`,
+                      boxShadow: `0 0 24px ${wheelColor}44`,
+                    }}
+                  >
+                    {WHEEL_SLOTS.map((rarity, idx) => {
+                      const cfg = RARITY_CONFIG[rarity];
+                      const deg = idx * 30;
+                      const rad = ((deg - 90) * Math.PI) / 180;
+                      const rx = Math.cos(rad) * 74;
+                      const ry = Math.sin(rad) * 74;
                       return (
                         <div
                           key={idx}
-                          className={`flex flex-col items-center justify-center p-3 rounded-xl border-2 w-36 transition-all duration-150 ${
-                            isRolling ? 'scale-95 blur-[0.5px] opacity-80' : 'scale-100'
-                          }`}
+                          className="absolute w-7 h-7 rounded-full border-2 flex items-center justify-center text-[9px] font-black font-mono text-slate-950"
                           style={{
-                            borderColor: cfg.border,
-                            backgroundColor: cfg.bg,
-                            boxShadow: `0 0 15px ${cfg.glow}`,
+                            left: `calc(50% + ${rx}px - 14px)`,
+                            top: `calc(50% + ${ry}px - 14px)`,
+                            backgroundColor: cfg.color,
+                            borderColor: '#ffffffcc',
+                            boxShadow: `0 0 10px ${cfg.glow}`,
+                            transform: `rotate(${-wheelAngle}deg)`,
                           }}
                         >
-                          <span
-                            className="text-[10px] font-black px-2 py-0.5 rounded font-mono mb-1.5 text-slate-950"
-                            style={{ backgroundColor: cfg.color }}
-                          >
-                            {item.rarity}
-                          </span>
-                          <span className="text-xs font-bold text-slate-100 text-center truncate max-w-[120px]">
-                            {item.name}
-                          </span>
-                          <span className="text-[10px] font-mono mt-1" style={{ color: cfg.color }}>
-                            {item.isAvatar ? '作戰巨蛇機型' : '遠古幾何護符'}
-                          </span>
+                          {rarity}
                         </div>
                       );
                     })}
+
+                    {/* Counter-Rotating Inner Geometric Rune Ring */}
+                    <div
+                      className="w-24 h-24 rounded-full border-2 border-dashed flex items-center justify-center"
+                      style={{
+                        borderColor: wheelColor,
+                        transform: `rotate(${innerRingAngle - wheelAngle}deg)`,
+                      }}
+                    />
+                  </div>
+
+                  {/* Center Core Readout */}
+                  <div
+                    className="absolute w-20 h-20 rounded-full bg-slate-950/95 border-2 flex flex-col items-center justify-center text-center px-1 z-10"
+                    style={{ borderColor: wheelColor, boxShadow: `0 0 20px ${wheelColor}88` }}
+                  >
+                    {wheelHighlightItem && !isRolling ? (
+                      <>
+                        <span className="text-[10px] font-black font-mono" style={{ color: RARITY_CONFIG[wheelHighlightItem.rarity].color }}>
+                          {wheelHighlightItem.rarity}
+                        </span>
+                        <span className="text-[10px] font-bold text-slate-100 line-clamp-2 leading-tight">
+                          {wheelHighlightItem.name}
+                        </span>
+                      </>
+                    ) : (
+                      <Sparkles className={`w-6 h-6 ${isRolling ? 'animate-spin' : ''}`} style={{ color: wheelColor }} />
+                    )}
+                  </div>
+
+                  {/* Live Phase Status Banner */}
+                  <div
+                    className="absolute bottom-2 px-3 py-0.5 rounded-full bg-slate-950/90 border text-[11px] font-bold z-20"
+                    style={{ borderColor: `${wheelColor}88`, color: wheelColor }}
+                  >
+                    {wheelPhaseText}
                   </div>
                 </div>
 
@@ -425,12 +547,7 @@ export const GachaModal: React.FC<GachaModalProps> = ({
                             >
                               {res.item.rarity}
                             </span>
-                            {!isAvatar && (
-                              <span className="text-[10px] font-mono font-black text-amber-300 flex items-center gap-0.5">
-                                <Star className="w-3 h-3 fill-amber-300" />
-                                Lv.{res.level}
-                              </span>
-                            )}
+                            {!isAvatar && renderStarBadges(res.level)}
                           </div>
                           <span className="text-xs font-bold text-slate-100 line-clamp-1">{res.item.name}</span>
                           <span className="text-[10px] text-slate-400 mt-1 font-mono">CP +{res.item.combatPower}</span>
@@ -642,15 +759,29 @@ export const GachaModal: React.FC<GachaModalProps> = ({
 
               {/* 1. 6 Talisman Equipment Slots (增加欄位至6格) */}
               <div>
-                <div className="flex items-center justify-between mb-3">
+                <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
                   <h3 className="text-sm font-bold text-slate-200 flex items-center gap-2">
                     <Shield className="w-4 h-4 text-cyan-400" />
                     <span>遠古幾何護符槽位 (共 6 大裝備欄 · 支援重複配戴與星級倍率)</span>
                   </h3>
-                  <span className="text-xs text-cyan-400 font-mono">
-                    已配戴: {inventory.equippedTalismans.length}/6
-                  </span>
+                  <div className="flex items-center gap-2">
+                    <button
+                      onClick={handleAutoEquipBest}
+                      className="px-3 py-1.5 rounded-lg bg-gradient-to-r from-emerald-500 to-cyan-500 hover:from-emerald-400 hover:to-cyan-400 text-slate-950 font-black text-xs flex items-center gap-1.5 shadow-[0_0_14px_rgba(16,185,129,0.4)] transition-all cursor-pointer"
+                    >
+                      <Sparkles className="w-3.5 h-3.5" />
+                      <span>🤖 自動配裝最強組合</span>
+                    </button>
+                    <span className="text-xs text-cyan-400 font-mono">
+                      已配戴: {inventory.equippedTalismans.length}/6
+                    </span>
+                  </div>
                 </div>
+                {autoEquipMsg && (
+                  <div className="mb-3 px-3 py-2 rounded-lg bg-emerald-950/60 border border-emerald-400/50 text-emerald-200 text-xs font-bold">
+                    {autoEquipMsg}
+                  </div>
+                )}
 
                 <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3">
                   {Array.from({ length: MAX_TALISMAN_SLOTS }).map((_, slotIdx) => {
@@ -686,11 +817,11 @@ export const GachaModal: React.FC<GachaModalProps> = ({
                               >
                                 {talisman.rarity}
                               </span>
-                              <span className="text-[10px] font-mono font-bold text-amber-300 flex items-center gap-0.5">
-                                <Star className="w-3 h-3 fill-amber-300" />
-                                Lv.{level}
-                              </span>
+                              {renderStarBadges(level)}
                             </div>
+                            <span className="text-[10px] px-1.5 py-0.5 rounded bg-slate-950/70 border border-slate-700 text-cyan-300 font-bold">
+                              {getTalismanProfile(talisman.id).tag}系
+                            </span>
                             <span className="text-xs font-bold text-slate-100 my-1 line-clamp-2">
                               {talisman.name}
                             </span>
@@ -838,18 +969,18 @@ export const GachaModal: React.FC<GachaModalProps> = ({
                       >
                         <div>
                           <div className="flex items-center justify-between mb-1.5">
-                            <span
-                              className="text-[9px] font-black px-1.5 py-0.5 rounded font-mono text-slate-950"
-                              style={{ backgroundColor: cfg.color }}
-                            >
-                              {talisman.rarity}
-                            </span>
-                            {isOwned && (
-                              <span className="text-[11px] font-mono font-bold text-amber-300 flex items-center gap-0.5">
-                                <Star className="w-3.5 h-3.5 fill-amber-300" />
-                                ★ Lv.{level} (x{level})
+                            <div className="flex items-center gap-1.5">
+                              <span
+                                className="text-[9px] font-black px-1.5 py-0.5 rounded font-mono text-slate-950"
+                                style={{ backgroundColor: cfg.color }}
+                              >
+                                {talisman.rarity}
                               </span>
-                            )}
+                              <span className="text-[9px] px-1.5 py-0.5 rounded bg-slate-950/80 border border-slate-700 text-cyan-300 font-bold">
+                                {getTalismanProfile(talisman.id).tag}系
+                              </span>
+                            </div>
+                            {isOwned && renderStarBadges(level)}
                           </div>
                           <h4 className="text-xs font-bold text-slate-100 flex items-center justify-between">
                             <span>{talisman.name}</span>
