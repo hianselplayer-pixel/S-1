@@ -3,7 +3,7 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import { SerpentAvatar, Talisman, GachaInventory, RARITY_CONFIG, SnakeSkinStyle } from '../types/gacha';
+import { SerpentAvatar, Talisman, GachaInventory, RARITY_CONFIG, SnakeSkinStyle, ElementalAffixType } from '../types/gacha';
 
 export const SERPENT_AVATARS: Record<string, SerpentAvatar> = {
   vanguard_striker: {
@@ -198,9 +198,9 @@ export const TALISMANS: Record<string, Talisman> = {
     rarity: 'UR',
     color: '#ec4899',
     icon: 'Box',
-    description: '四維空間能量共振，全武器攻擊力大幅暴增 45%！',
+    description: '四維空間能量共振，全武器攻擊力大幅暴增 45%，命中疊加【🌌虛空印記】（滿5層觸發奇點坍縮大傷）！',
     combatPower: 960,
-    stats: { damageMult: 0.45, critBonus: 0.15 },
+    stats: { damageMult: 0.45, critBonus: 0.15, onHitElement: { element: 'VOID', chance: 0.55 } },
   },
   primal_geometry_jewel: {
     id: 'primal_geometry_jewel',
@@ -220,9 +220,9 @@ export const TALISMANS: Record<string, Talisman> = {
     rarity: 'UR',
     color: '#ec4899',
     icon: 'Disc',
-    description: '引力奇點撕裂空間，對首領造成 +40% 額外崩解重傷！',
+    description: '引力奇點撕裂空間，對首領 +40% 傷害，命中必定疊加【🌌虛空印記】（滿5層空間坍縮爆傷）！',
     combatPower: 1020,
-    stats: { bossDamageBonus: 0.40, magnetBonus: 200, damageMult: 0.25 },
+    stats: { bossDamageBonus: 0.40, magnetBonus: 200, damageMult: 0.25, onHitElement: { element: 'VOID', chance: 0.75 } },
   },
   quantum_chronos_gear: {
     id: 'quantum_chronos_gear',
@@ -253,9 +253,9 @@ export const TALISMANS: Record<string, Talisman> = {
     rarity: 'UR',
     color: '#ec4899',
     icon: 'Flame',
-    description: '星龍心核跳動不息，全傷 +40%、生命 +380 並持續再生 +14 HP/s！',
+    description: '星龍心核跳動不息，全傷 +40%、生命 +380、命中疊加【🔥熾焰烙印】（滿5層烈焰核爆）！',
     combatPower: 1220,
-    stats: { damageMult: 0.40, hpBonus: 380, regenHpPerSec: 14, bossDamageBonus: 0.25 },
+    stats: { damageMult: 0.40, hpBonus: 380, regenHpPerSec: 14, bossDamageBonus: 0.25, onHitElement: { element: 'BURN', chance: 0.70 } },
   },
 
   // --- SSR TIER (Gold / Amber, #f59e0b) ---
@@ -310,9 +310,9 @@ export const TALISMANS: Record<string, Talisman> = {
     rarity: 'SSR',
     color: '#f59e0b',
     icon: 'Radio',
-    description: '所有爆炸與迫擊砲範圍擴大 50%，威力提升 25%！',
+    description: '爆炸範圍擴大 50%、威力 +25%，命中疊加【🔥熾焰烙印】（滿5層引爆烈焰核爆）！',
     combatPower: 660,
-    stats: { damageMult: 0.25, fireRateMult: 0.15 },
+    stats: { damageMult: 0.25, fireRateMult: 0.15, onHitElement: { element: 'BURN', chance: 0.55 } },
   },
   aegis_bulwark_rune: {
     id: 'aegis_bulwark_rune',
@@ -332,9 +332,9 @@ export const TALISMANS: Record<string, Talisman> = {
     rarity: 'SSR',
     color: '#f59e0b',
     icon: 'Flame',
-    description: '進入極限狂攻節奏，攻速 +38%、暴擊率 +18%、全傷 +16%！',
+    description: '攻速 +38%、暴擊 +18%、命中疊加【🔥熾焰烙印】（滿5層引爆烈焰大傷）！',
     combatPower: 740,
-    stats: { fireRateMult: 0.38, critBonus: 0.18, damageMult: 0.16 },
+    stats: { fireRateMult: 0.38, critBonus: 0.18, damageMult: 0.16, onHitElement: { element: 'BURN', chance: 0.50 } },
   },
   glacial_domain_core: {
     id: 'glacial_domain_core',
@@ -343,9 +343,9 @@ export const TALISMANS: Record<string, Talisman> = {
     rarity: 'SSR',
     color: '#f59e0b',
     icon: 'Snowflake',
-    description: '展開絕對零度場域，傷害 +26%、生命 +260、磁吸 +140！',
+    description: '傷害 +26%、生命 +260，命中疊加【❄️極寒霜印】（滿5層觸發碎冰大爆傷）！',
     combatPower: 710,
-    stats: { damageMult: 0.26, hpBonus: 260, magnetBonus: 140 },
+    stats: { damageMult: 0.26, hpBonus: 260, magnetBonus: 140, onHitElement: { element: 'FROST', chance: 0.60 } },
   },
   thunder_chain_matrix: {
     id: 'thunder_chain_matrix',
@@ -354,9 +354,9 @@ export const TALISMANS: Record<string, Talisman> = {
     rarity: 'SSR',
     color: '#f59e0b',
     icon: 'Zap',
-    description: '彈藥貫穿 +2、連射 +28%、暴擊 +14%，輕鬆觸發雷霆連鎖！',
+    description: '貫穿 +2、連射 +28%，命中疊加【⚡雷鳴印記】（滿5層引爆連鎖天雷）！',
     combatPower: 730,
-    stats: { pierceBonus: 2, fireRateMult: 0.28, critBonus: 0.14 },
+    stats: { pierceBonus: 2, fireRateMult: 0.28, critBonus: 0.14, onHitElement: { element: 'SHOCK', chance: 0.60 } },
   },
 
   // --- SR TIER (Neon Purple, #a855f7) ---
@@ -367,9 +367,9 @@ export const TALISMANS: Record<string, Talisman> = {
     rarity: 'SR',
     color: '#a855f7',
     icon: 'Shield',
-    description: '活體奈米蟲持續流動於蛇身與核心，巨幅強化耐久防禦。',
+    description: '活體奈米蟲強化耐久，命中疊加【☣️蝕甲毒素】（滿5層引爆酸蝕崩解）！',
     combatPower: 460,
-    stats: { hpBonus: 280, regenHpPerSec: 4 },
+    stats: { hpBonus: 280, regenHpPerSec: 4, onHitElement: { element: 'CORRODE', chance: 0.45 } },
   },
   absolute_zero_shard: {
     id: 'absolute_zero_shard',
@@ -378,9 +378,9 @@ export const TALISMANS: Record<string, Talisman> = {
     rarity: 'SR',
     color: '#a855f7',
     icon: 'Snowflake',
-    description: '冰凍光束遲緩效果翻倍，所有受凍敵軍額外承受 +25% 傷害。',
+    description: '傷害 +22%，命中疊加【❄️極寒霜印】（滿5層凍結引爆碎冰大傷）！',
     combatPower: 450,
-    stats: { damageMult: 0.22 },
+    stats: { damageMult: 0.22, onHitElement: { element: 'FROST', chance: 0.45 } },
   },
   antimatter_thruster: {
     id: 'antimatter_thruster',
@@ -534,6 +534,7 @@ export interface CombinedGachaStats {
   parryWindowBonus: number;
   dodgeHealBonus: number;
   activeCombos: TalismanCombo[];
+  elementalInflictRates: Record<ElementalAffixType, number>;
 }
 
 export interface HexStats {
@@ -586,6 +587,16 @@ export function getTalismanProfile(talismanId: string): TalismanProfile {
   if (s.magnetBonus) affixes.push(`【引力】磁吸 +${s.magnetBonus}`);
   if (s.regenHpPerSec) affixes.push(`【再生】回血 +${s.regenHpPerSec}/s`);
   if (s.ramDamageMult) affixes.push(`【破城】衝撞 +${Math.round(s.ramDamageMult * 100)}%`);
+  if (s.onHitElement) {
+    const elLabels: Record<ElementalAffixType, string> = {
+      BURN: '【🔥熾焰疊層】滿5層烈焰核爆',
+      FROST: '【❄️極寒疊層】滿5層碎冰爆傷',
+      SHOCK: '【⚡雷鳴疊層】滿5層天雷連鎖',
+      CORRODE: '【☣️蝕甲疊層】滿5層酸蝕崩解',
+      VOID: '【🌌虛空疊層】滿5層奇點坍縮',
+    };
+    affixes.push(elLabels[s.onHitElement.element]);
+  }
   if (affixes.length === 0) affixes.push('【共振】過載充能 +15%');
 
   const hex: HexStats = {
@@ -717,6 +728,13 @@ export function getCombinedGachaStats(inventory: GachaInventory): CombinedGachaS
   let pierceBonus = 0;
   let bossDamageBonus = 0;
   let regenHpPerSec = 0;
+  const elementalInflictRates: Record<ElementalAffixType, number> = {
+    BURN: 0,
+    FROST: 0,
+    SHOCK: 0,
+    CORRODE: 0,
+    VOID: 0,
+  };
 
   for (const tid of inventory.equippedTalismans) {
     const t = TALISMANS[tid];
@@ -734,6 +752,9 @@ export function getCombinedGachaStats(inventory: GachaInventory): CombinedGachaS
     if (t.stats.pierceBonus) pierceBonus += t.stats.pierceBonus;
     if (t.stats.bossDamageBonus) bossDamageBonus += t.stats.bossDamageBonus * stackFactor;
     if (t.stats.regenHpPerSec) regenHpPerSec += t.stats.regenHpPerSec * stackFactor;
+    if (t.stats.onHitElement) {
+      elementalInflictRates[t.stats.onHitElement.element] += t.stats.onHitElement.chance * stackFactor;
+    }
   }
 
   const activeCombos = getActiveTalismanCombos(inventory.equippedTalismans);
@@ -791,6 +812,7 @@ export function getCombinedGachaStats(inventory: GachaInventory): CombinedGachaS
     parryWindowBonus,
     dodgeHealBonus,
     activeCombos,
+    elementalInflictRates,
   };
 }
 
@@ -816,10 +838,12 @@ function evaluateLoadoutScore(inventory: GachaInventory, equipped: string[]): { 
     stats.regenHpPerSec * 0.012 +
     Math.max(0, stats.ramDamageMult - 1) * 0.12 +
     (1 - stats.dashCooldownMult) * 0.15;
+  const elemRates = stats.elementalInflictRates;
+  const elemSynergy = 1 + (elemRates.BURN + elemRates.FROST + elemRates.SHOCK + elemRates.CORRODE + elemRates.VOID * 1.35) * 0.14;
   const comboSynergy = 1 + stats.activeCombos.length * 0.06;
   return {
-    score: Math.round(dpsMult * sustainMult * comboSynergy * 1000),
-    dpsMult,
+    score: Math.round(dpsMult * sustainMult * comboSynergy * elemSynergy * 1000),
+    dpsMult: dpsMult * elemSynergy,
     combos: stats.activeCombos,
   };
 }

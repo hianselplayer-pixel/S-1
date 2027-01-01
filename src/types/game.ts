@@ -206,6 +206,7 @@ export interface Enemy {
   type: EnemyType;
   x: number;
   y: number;
+  elementalStacks?: Partial<Record<'BURN' | 'FROST' | 'SHOCK' | 'CORRODE' | 'VOID', number>>;
   angle: number;
   rotation: number;
   rotationSpeed: number;

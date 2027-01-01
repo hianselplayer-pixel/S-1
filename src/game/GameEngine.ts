@@ -4573,6 +4573,75 @@ export class GameEngine {
       );
     }
 
+    // Stackable Talisman Elemental Affixes (詞條疊層引爆大傷: BURN / FROST / SHOCK / CORRODE / VOID -> 滿5層引爆!)
+    if (
+      enemy.hp > 0 &&
+      showNumber &&
+      !weaponName.startsWith('屬性疊層引爆') &&
+      this.gachaStats?.elementalInflictRates
+    ) {
+      const rates = this.gachaStats.elementalInflictRates;
+      const elList: Array<'BURN' | 'FROST' | 'SHOCK' | 'CORRODE' | 'VOID'> = ['BURN', 'FROST', 'SHOCK', 'CORRODE', 'VOID'];
+      for (const el of elList) {
+        const rate = rates[el] || 0;
+        if (rate <= 0) continue;
+        const addStacks = Math.floor(rate) + (Math.random() < (rate % 1) ? 1 : 0);
+        if (addStacks <= 0) continue;
+        if (!enemy.elementalStacks) enemy.elementalStacks = {};
+        enemy.elementalStacks[el] = (enemy.elementalStacks[el] || 0) + addStacks;
+        if (el !== 'VOID') {
+          this.applyElementalStatus(enemy, el);
+        }
+
+        // 5-Stack Detonation -> Massive Elemental Burst Damage!
+        if ((enemy.elementalStacks[el] || 0) >= 5) {
+          enemy.elementalStacks[el] = 0;
+          const elCfg: Record<
+            'BURN' | 'FROST' | 'SHOCK' | 'CORRODE' | 'VOID',
+            { label: string; color: string; mult: number; radius: number }
+          > = {
+            BURN: { label: '🔥 5層烈焰核爆!', color: '#f97316', mult: 1.15, radius: 210 },
+            FROST: { label: '❄️ 5層絕對碎冰!', color: '#38bdf8', mult: 1.1, radius: 195 },
+            SHOCK: { label: '⚡ 5層天雷貫穿!', color: '#facc15', mult: 1.15, radius: 230 },
+            CORRODE: { label: '☣️ 5層酸蝕崩解!', color: '#84cc16', mult: 1.1, radius: 200 },
+            VOID: { label: '🌌 5層奇點坍縮!', color: '#e879f9', mult: 1.45, radius: 245 },
+          };
+          const cfg = elCfg[el];
+          const burstDmg =
+            (1500 + this.level * 170) *
+            cfg.mult *
+            (1 + Math.min(2.0, rate * 0.35)) *
+            this.globalDamageMult *
+            this.getTempBuffDmgMult();
+
+          this.slashArcs.push({
+            x: enemy.x,
+            y: enemy.y,
+            angle: 0,
+            radius: cfg.radius,
+            life: 0.38,
+            maxLife: 0.38,
+            color: cfg.color,
+            fullCircle: true,
+          });
+          this.addDamageNumber(enemy.x, enemy.y - enemy.radius - 26, `${cfg.label} ${Math.round(burstDmg)}`, cfg.color);
+          this.screenShake = Math.max(this.screenShake, 7);
+
+          this.applyDamageToEnemy(enemy, burstDmg, `屬性疊層引爆-${el}`, false);
+          for (const other of this.enemies) {
+            if (other !== enemy && other.hp > 0 && Math.hypot(other.x - enemy.x, other.y - enemy.y) <= cfg.radius + other.radius) {
+              this.applyDamageToEnemy(other, burstDmg * 0.62, `屬性疊層引爆-${el}`, false);
+              if (el === 'SHOCK') {
+                this.addLightningEffect(enemy.x, enemy.y, other.x, other.y, cfg.color);
+              } else if (el === 'FROST' && !other.isBoss) {
+                other.stunTimer = Math.max(other.stunTimer || 0, 1.2);
+              }
+            }
+          }
+        }
+      }
+    }
+
     this.addParticle(
       enemy.x,
       enemy.y,
@@ -8029,6 +8098,26 @@ export class GameEngine {
         ? `★ Lv.${eLvl} ${enemy.displayName || ''}`
         : `Lv.${eLvl} ${enemy.displayName || ''}`;
       ctx.fillText(lvlText, enemy.x, enemy.y - yOffset - 4);
+
+      // Show live Elemental Stack Counters above enemy (e.g. 🔥3 ❄️4 🌌2)
+      if (enemy.elementalStacks) {
+        const iconMap: Record<string, string> = {
+          BURN: '🔥',
+          FROST: '❄️',
+          SHOCK: '⚡',
+          CORRODE: '☣️',
+          VOID: '🌌',
+        };
+        const stackParts: string[] = [];
+        for (const [el, cnt] of Object.entries(enemy.elementalStacks)) {
+          if (cnt && cnt > 0) stackParts.push(`${iconMap[el] || ''}${cnt}/5`);
+        }
+        if (stackParts.length > 0) {
+          ctx.font = 'bold 11px "Segoe UI", sans-serif';
+          ctx.fillStyle = '#fef08a';
+          ctx.fillText(stackParts.join(' '), enemy.x, enemy.y - yOffset - 18);
+        }
+      }
     }
   }
 

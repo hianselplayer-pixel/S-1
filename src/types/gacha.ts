@@ -68,6 +68,8 @@ export interface SerpentAvatar {
   };
 }
 
+export type ElementalAffixType = 'BURN' | 'FROST' | 'SHOCK' | 'CORRODE' | 'VOID';
+
 export interface Talisman {
   id: string;
   name: string;
@@ -88,6 +90,10 @@ export interface Talisman {
     pierceBonus?: number;
     bossDamageBonus?: number;
     regenHpPerSec?: number;
+    onHitElement?: {
+      element: ElementalAffixType;
+      chance: number; // 0..1+ (stacks with star level!)
+    };
   };
 }
 
