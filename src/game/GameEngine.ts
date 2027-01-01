@@ -435,40 +435,43 @@ export class GameEngine {
 
   private setupInputs() {
     window.addEventListener('keydown', (e) => {
+      if (!this.isRunning) return;
       const k = e.key.toLowerCase();
       this.keys[k] = true;
-      if (e.code === 'Space' || k === 'k') {
+      // Also support physical WASD keys when Windows Chinese IME is active!
+      if (e.code === 'KeyW') this.keys['w'] = true;
+      if (e.code === 'KeyA') this.keys['a'] = true;
+      if (e.code === 'KeyS') this.keys['s'] = true;
+      if (e.code === 'KeyD') this.keys['d'] = true;
+      if (e.code === 'Space' || k === 'k' || e.code === 'KeyK') {
         this.triggerDash();
       }
-      if (e.key === 'Shift' || k === 'j') {
+      if (e.key === 'Shift' || k === 'j' || e.code === 'KeyJ') {
         this.startBlock();
       }
-      if (k === 'f') {
+      if (k === 'f' || e.code === 'KeyF') {
         this.triggerPrimaryAttack();
       }
-      if (k === 'r') {
+      if (k === 'r' || e.code === 'KeyR') {
         this.triggerGravityPulse();
       }
-      if (k === 'e' || k === 'q') {
+      if (k === 'e' || k === 'q' || e.code === 'KeyE' || e.code === 'KeyQ') {
         this.triggerOverdriveBurst();
       }
-      if (k === 'm') {
-        if (this.onToggleWorldMap) this.onToggleWorldMap();
-      }
       // Card quick-play hotkeys (Z, X, C, V, B) & Quick Merge (G)
-      const cardKeys = ['z', 'x', 'c', 'v', 'b'];
-      const cardIdx = cardKeys.indexOf(k);
+      const cardCodes = ['KeyZ', 'KeyX', 'KeyC', 'KeyV', 'KeyB'];
+      const cardIdx = cardCodes.indexOf(e.code);
       if (cardIdx !== -1 && this.hand[cardIdx]) {
         this.playCard(this.hand[cardIdx].id);
       }
-      if (k === 'g') {
+      if (k === 'g' || e.code === 'KeyG') {
         this.autoMergeAvailable();
       }
-      if (k === '1') {
+      if (k === '1' || e.code === 'Digit1') {
         this.setStance('ASSAULT');
-      } else if (k === '2') {
+      } else if (k === '2' || e.code === 'Digit2') {
         this.setStance('AEGIS');
-      } else if (k === '3') {
+      } else if (k === '3' || e.code === 'Digit3') {
         this.setStance('SINGULARITY');
       } else if (e.key === 'Tab') {
         e.preventDefault();
@@ -479,7 +482,11 @@ export class GameEngine {
     window.addEventListener('keyup', (e) => {
       const k = e.key.toLowerCase();
       this.keys[k] = false;
-      if (e.key === 'Shift' || k === 'j') {
+      if (e.code === 'KeyW') this.keys['w'] = false;
+      if (e.code === 'KeyA') this.keys['a'] = false;
+      if (e.code === 'KeyS') this.keys['s'] = false;
+      if (e.code === 'KeyD') this.keys['d'] = false;
+      if (e.key === 'Shift' || k === 'j' || e.code === 'KeyJ') {
         this.stopBlock();
       }
     });

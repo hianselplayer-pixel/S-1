@@ -173,6 +173,34 @@ export default function App() {
     return () => window.removeEventListener('resize', updateCanvasSize);
   }, [updateCanvasSize]);
 
+  // Global World Map Hotkey (M key works even with Chinese IME active, Esc closes map)
+  useEffect(() => {
+    const onGlobalKeyDown = (e: KeyboardEvent) => {
+      if (e.repeat) return;
+      if (gameState !== 'PLAYING') return;
+      if (e.code === 'KeyM' || e.key.toLowerCase() === 'm') {
+        e.preventDefault();
+        setShowWorldMap((prev) => {
+          const next = !prev;
+          if (engineRef.current) {
+            engineRef.current.isPaused = next;
+            setIsPaused(next);
+          }
+          return next;
+        });
+      } else if (e.key === 'Escape' && showWorldMap) {
+        e.preventDefault();
+        setShowWorldMap(false);
+        if (engineRef.current) {
+          engineRef.current.isPaused = false;
+          setIsPaused(false);
+        }
+      }
+    };
+    window.addEventListener('keydown', onGlobalKeyDown);
+    return () => window.removeEventListener('keydown', onGlobalKeyDown);
+  }, [gameState, showWorldMap]);
+
   // Handle Level Up (supports Auto-Optimal Upgrade when enabled!)
   const handleLevelUp = useCallback(() => {
     if (!engineRef.current) return;
