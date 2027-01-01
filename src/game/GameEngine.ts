@@ -4491,8 +4491,11 @@ export class GameEngine {
     if (enemy.hp <= 0) return;
     enemy.aggroed = true;
 
-    // Rainbow Godmode: One-Shot Instant Kill on non-Boss, 5x damage on Boss!
-    if (this.rainbowGodTimer > 0) {
+    const lvlGap = (enemy.enemyLevel || 1) - this.level;
+    const isHardLevelSuppressed = lvlGap >= 15;
+
+    // Rainbow Godmode: One-Shot Instant Kill on non-Boss (unless hard level-suppressed!), 5x damage on Boss!
+    if (this.rainbowGodTimer > 0 && !isHardLevelSuppressed) {
       if (!enemy.isBoss) {
         const idx = this.enemies.indexOf(enemy);
         if (idx !== -1) {
@@ -4556,6 +4559,20 @@ export class GameEngine {
       finalDamage = Math.min(finalDamage, Math.round(enemy.maxHp * capPct));
     }
 
+    // RPG Level-Gap Suppression (等級差太大應該打不動!)
+    if (isHardLevelSuppressed) {
+      // 15+ levels higher: virtually impenetrable armor (only 1 scratch damage!)
+      finalDamage = 1;
+    } else if (lvlGap >= 8) {
+      // 8~14 levels higher: heavy level suppression (45% down to 6% damage)
+      const suppressMult = Math.max(0.06, 0.45 - (lvlGap - 7) * 0.055);
+      finalDamage = Math.max(1, Math.round(finalDamage * suppressMult));
+    } else if (lvlGap >= 4) {
+      // 4~7 levels higher: noticeable level resistance (90% down to 60%)
+      const resistMult = Math.max(0.55, 1 - (lvlGap - 3) * 0.10);
+      finalDamage = Math.max(1, Math.round(finalDamage * resistMult));
+    }
+
     enemy.hp -= finalDamage;
     this.stats.damageDealt += finalDamage;
     this.stats.weaponDamage[weaponName] = (this.stats.weaponDamage[weaponName] || 0) + finalDamage;
@@ -4578,15 +4595,34 @@ export class GameEngine {
       this.addDamageNumber(
         enemy.x + (Math.random() - 0.5) * 16,
         enemy.y - 12 + (Math.random() - 0.5) * 10,
-        isBossBreakCrit ? `💥必爆 ${finalDamage}!` : enemy.isBoss ? `🛡️${finalDamage}` : `${finalDamage}`,
-        isBossBreakCrit ? '#facc15' : isCrit ? '#f59e0b' : enemy.isBoss ? '#fca5a5' : '#ffffff'
+        isHardLevelSuppressed
+          ? `🛡️ 等級壓制 -1`
+          : lvlGap >= 8
+          ? `🛡️ 壓制 ${finalDamage}`
+          : isBossBreakCrit
+          ? `💥必爆 ${finalDamage}!`
+          : enemy.isBoss
+          ? `🛡️${finalDamage}`
+          : `${finalDamage}`,
+        isHardLevelSuppressed
+          ? '#94a3b8'
+          : lvlGap >= 8
+          ? '#fb923c'
+          : isBossBreakCrit
+          ? '#facc15'
+          : isCrit
+          ? '#f59e0b'
+          : enemy.isBoss
+          ? '#fca5a5'
+          : '#ffffff'
       );
     }
 
-    // Infinite Continuous Stackable Elemental Affixes + Escalating Explosions every 5 stacks (無限連續疊層＋每5層遞增爆破!)
+    // Infinite Continuous Stackable Elemental Affixes + Escalating Explosions every 5 stacks (blocked when hard level-suppressed!)
     if (
       enemy.hp > 0 &&
       showNumber &&
+      !isHardLevelSuppressed &&
       !weaponName.startsWith('屬性疊層引爆') &&
       this.gachaStats?.elementalInflictRates
     ) {
@@ -8112,6 +8148,8 @@ export class GameEngine {
         ? `👑 Lv.${eLvl} 深淵層主 · ${Math.round(enemy.hp)}/${enemy.maxHp}`
         : enemy.isFieldBoss
         ? `⚔️ Lv.${eLvl} ${enemy.displayName || '野外頭目'}`
+        : lvlDiff >= 15
+        ? `💀 壓制不可敵 Lv.${eLvl} ${enemy.displayName || ''}`
         : lvlDiff >= 7
         ? `💀 Lv.${eLvl} ${enemy.displayName || ''}`
         : enemy.isElite
