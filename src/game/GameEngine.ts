@@ -4623,12 +4623,12 @@ export class GameEngine {
       });
       if (existing) {
         existing.angle = hitAngle;
-        existing.timer = 0.65;
-        existing.maxTimer = 0.65;
+        existing.timer = 0.55;
+        existing.maxTimer = 0.55;
         existing.intensity = Math.max(existing.intensity, intensity);
       } else {
-        this.directionalHits.push({ angle: hitAngle, timer: 0.65, maxTimer: 0.65, intensity });
-        if (this.directionalHits.length > 8) this.directionalHits.shift();
+        this.directionalHits.push({ angle: hitAngle, timer: 0.55, maxTimer: 0.55, intensity });
+        if (this.directionalHits.length > 3) this.directionalHits.shift();
       }
       this.addDamageNumber(this.snakeX, this.snakeY - 40, `-${Math.round(amount)} HP`, '#ef4444');
     }
@@ -5301,12 +5301,11 @@ export class GameEngine {
   private drawTacticalOverlay(ctx: CanvasRenderingContext2D, width: number, height: number) {
     ctx.save();
 
-    // Directional Red Screen-Border Glow (只亮螢幕邊緣指向攻擊來源的那一側)
+    // Directional Red Screen-Border Glow (只亮螢幕邊緣指向攻擊來源的那一小段)
     if (this.directionalHits.length > 0) {
       const cx = width / 2;
       const cy = height / 2;
       const minDim = Math.min(width, height);
-      const maxDim = Math.max(width, height);
       for (const hit of this.directionalHits) {
         const ratio = Math.min(1, hit.timer / hit.maxTimer);
         const alpha = Math.min(1, ratio * hit.intensity);
@@ -5320,23 +5319,23 @@ export class GameEngine {
         const edgeX = cx + cosA * tEdge;
         const edgeY = cy + sinA * tEdge;
 
-        // 1. Soft directional red vignette from the hit edge inward (only on attacker's side)
-        const glowRadius = minDim * 0.48;
-        const dirGrad = ctx.createRadialGradient(edgeX, edgeY, 4, edgeX, edgeY, glowRadius);
-        dirGrad.addColorStop(0, `rgba(239, 68, 68, ${0.68 * alpha})`);
-        dirGrad.addColorStop(0.42, `rgba(220, 38, 38, ${0.28 * alpha})`);
+        // 1. Tight directional red edge glow strictly on attacker's side
+        const glowRadius = minDim * 0.26;
+        const dirGrad = ctx.createRadialGradient(edgeX, edgeY, 2, edgeX, edgeY, glowRadius);
+        dirGrad.addColorStop(0, `rgba(239, 68, 68, ${0.72 * alpha})`);
+        dirGrad.addColorStop(0.45, `rgba(220, 38, 38, ${0.26 * alpha})`);
         dirGrad.addColorStop(1, 'rgba(239, 68, 68, 0)');
         ctx.fillStyle = dirGrad;
         ctx.fillRect(0, 0, width, height);
 
-        // 2. Crisp directional red screen border (automatically wraps smoothly around corners)
-        const borderRadius = maxDim * 0.46;
+        // 2. Focused directional red screen border (only lights up the edge segment facing the attacker)
+        const borderRadius = minDim * 0.32;
         const borderGrad = ctx.createRadialGradient(edgeX, edgeY, 0, edgeX, edgeY, borderRadius);
-        borderGrad.addColorStop(0, `rgba(255, 50, 50, ${0.98 * alpha})`);
-        borderGrad.addColorStop(0.5, `rgba(239, 68, 68, ${0.65 * alpha})`);
+        borderGrad.addColorStop(0, `rgba(255, 45, 45, ${1.0 * alpha})`);
+        borderGrad.addColorStop(0.55, `rgba(239, 68, 68, ${0.6 * alpha})`);
         borderGrad.addColorStop(1, 'rgba(239, 68, 68, 0)');
         ctx.strokeStyle = borderGrad;
-        ctx.lineWidth = 22 * ratio + 6;
+        ctx.lineWidth = 20 * ratio + 6;
         ctx.strokeRect(0, 0, width, height);
       }
     }
@@ -7462,4 +7461,10 @@ export class GameEngine {
     }
     ctx.restore();
   }
+}
+
+if ((import.meta as any).hot) {
+  (import.meta as any).hot.accept(() => {
+    window.location.reload();
+  });
 }
