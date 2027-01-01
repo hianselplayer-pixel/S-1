@@ -5301,11 +5301,12 @@ export class GameEngine {
   private drawTacticalOverlay(ctx: CanvasRenderingContext2D, width: number, height: number) {
     ctx.save();
 
-    // Directional Red Screen-Border Glow (只亮螢幕邊緣指向攻擊來源的那一小段)
+    // Directional Red Screen-Border Glow (沿受擊螢幕邊緣拉長亮紅，只亮指向攻擊來源的那一側)
     if (this.directionalHits.length > 0) {
       const cx = width / 2;
       const cy = height / 2;
       const minDim = Math.min(width, height);
+      const maxDim = Math.max(width, height);
       for (const hit of this.directionalHits) {
         const ratio = Math.min(1, hit.timer / hit.maxTimer);
         const alpha = Math.min(1, ratio * hit.intensity);
@@ -5318,24 +5319,31 @@ export class GameEngine {
         const tEdge = Math.min(Math.abs(tx), Math.abs(ty));
         const edgeX = cx + cosA * tEdge;
         const edgeY = cy + sinA * tEdge;
+        const isHorizontalEdge = Math.abs(ty) < Math.abs(tx);
 
-        // 1. Tight directional red edge glow strictly on attacker's side
-        const glowRadius = minDim * 0.26;
-        const dirGrad = ctx.createRadialGradient(edgeX, edgeY, 2, edgeX, edgeY, glowRadius);
-        dirGrad.addColorStop(0, `rgba(239, 68, 68, ${0.72 * alpha})`);
-        dirGrad.addColorStop(0.45, `rgba(220, 38, 38, ${0.26 * alpha})`);
+        // 1. Elongated directional red edge glow stretched along the hit border
+        ctx.save();
+        ctx.translate(edgeX, edgeY);
+        ctx.scale(isHorizontalEdge ? 1.75 : 0.72, isHorizontalEdge ? 0.72 : 1.75);
+        const glowRadius = minDim * 0.36;
+        const dirGrad = ctx.createRadialGradient(0, 0, 2, 0, 0, glowRadius);
+        dirGrad.addColorStop(0, `rgba(239, 68, 68, ${0.78 * alpha})`);
+        dirGrad.addColorStop(0.5, `rgba(220, 38, 38, ${0.32 * alpha})`);
         dirGrad.addColorStop(1, 'rgba(239, 68, 68, 0)');
         ctx.fillStyle = dirGrad;
-        ctx.fillRect(0, 0, width, height);
+        ctx.beginPath();
+        ctx.arc(0, 0, glowRadius, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.restore();
 
-        // 2. Focused directional red screen border (only lights up the edge segment facing the attacker)
-        const borderRadius = minDim * 0.32;
+        // 2. Wide, elongated directional red screen border along the attacker's side
+        const borderRadius = maxDim * 0.44;
         const borderGrad = ctx.createRadialGradient(edgeX, edgeY, 0, edgeX, edgeY, borderRadius);
         borderGrad.addColorStop(0, `rgba(255, 45, 45, ${1.0 * alpha})`);
-        borderGrad.addColorStop(0.55, `rgba(239, 68, 68, ${0.6 * alpha})`);
+        borderGrad.addColorStop(0.6, `rgba(239, 68, 68, ${0.68 * alpha})`);
         borderGrad.addColorStop(1, 'rgba(239, 68, 68, 0)');
         ctx.strokeStyle = borderGrad;
-        ctx.lineWidth = 20 * ratio + 6;
+        ctx.lineWidth = 26 * ratio + 8;
         ctx.strokeRect(0, 0, width, height);
       }
     }
