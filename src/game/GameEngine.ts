@@ -192,6 +192,10 @@ export class GameEngine {
   public hand: TacticalCard[] = [];
   public armedCard: TacticalCard | null = null;
   public isAimingAttack: boolean = false;
+  public aimHoldTime: number = 0;
+  public get isBulletTimeAiming(): boolean {
+    return this.isAimingAttack && this.aimHoldTime >= 0.18;
+  }
   public readonly maxHandSize: number = 5;
   public cardDrawTimer: number = 2.6;
   public cardDrawInterval: number = 2.6;
@@ -496,11 +500,13 @@ export class GameEngine {
       if (e.button === 2) {
         if (this.isAimingAttack) {
           this.isAimingAttack = false;
+          this.aimHoldTime = 0;
         }
         this.startBlock();
       } else if (e.button === 0) {
         if (this.isRunning && !this.isPaused) {
           this.isAimingAttack = true;
+          this.aimHoldTime = 0;
         }
       }
     });
@@ -510,6 +516,7 @@ export class GameEngine {
         this.stopBlock();
       } else if (e.button === 0 && this.isAimingAttack) {
         this.isAimingAttack = false;
+        this.aimHoldTime = 0;
         this.triggerPrimaryAttack();
       }
     });
@@ -1699,13 +1706,20 @@ export class GameEngine {
       return;
     }
 
-    // Bullet-time slow motion on Perfect Dodge or Hold-to-Aim (瞄準進入子彈時間!)
+    // Track hold duration so quick clicks do NOT trigger bullet-time; true hold (>= 0.18s) enters bullet-time!
+    if (this.isAimingAttack) {
+      this.aimHoldTime += rawDt;
+    } else {
+      this.aimHoldTime = 0;
+    }
+
+    // Bullet-time slow motion on Perfect Dodge or True Hold-to-Aim (>= 0.18s)
     let dt = rawDt;
     if (this.slowMoTimer > 0) {
       this.slowMoTimer = Math.max(0, this.slowMoTimer - rawDt);
       dt = rawDt * 0.35;
     }
-    if (this.isAimingAttack) {
+    if (this.isBulletTimeAiming) {
       dt = Math.min(dt, rawDt * 0.22);
     }
 
@@ -5007,7 +5021,7 @@ export class GameEngine {
         ? 1.05
         : this.parryFlashTimer > 0
         ? 1.07
-        : this.slowMoTimer > 0 || this.isAimingAttack
+        : this.slowMoTimer > 0 || this.isBulletTimeAiming
         ? 1.035
         : 1.0;
     const effectiveZoom = this.cameraZoom * actionZoomBoost;
@@ -5244,7 +5258,7 @@ export class GameEngine {
     ctx.save();
     ctx.translate(this.snakeX, this.snakeY);
     const armed = this.armedCard;
-    const aiming = this.isAimingAttack;
+    const aiming = this.isBulletTimeAiming;
     const angle = this.aimAngle;
 
     if (aiming) {
@@ -5740,15 +5754,15 @@ export class GameEngine {
       ctx.strokeRect(0, 0, width, height);
     }
 
-    // Golden edge vignette during Overdrive Burst or cyan during Bullet-Time / Aiming
-    if (this.overdriveActiveTimer > 0 || this.slowMoTimer > 0 || this.isAimingAttack) {
+    // Golden edge vignette during Overdrive Burst or cyan during Bullet-Time / True Hold-Aiming
+    if (this.overdriveActiveTimer > 0 || this.slowMoTimer > 0 || this.isBulletTimeAiming) {
       const grad = ctx.createRadialGradient(width / 2, height / 2, Math.min(width, height) * 0.35, width / 2, height / 2, Math.max(width, height) * 0.72);
       grad.addColorStop(0, 'rgba(0,0,0,0)');
       grad.addColorStop(1, this.overdriveActiveTimer > 0 ? 'rgba(250, 204, 21, 0.25)' : 'rgba(56, 189, 248, 0.26)');
       ctx.fillStyle = grad;
       ctx.fillRect(0, 0, width, height);
 
-      if (this.isAimingAttack) {
+      if (this.isBulletTimeAiming) {
         ctx.save();
         ctx.textAlign = 'center';
         ctx.font = '800 13px "Microsoft JhengHei", sans-serif';
