@@ -233,11 +233,12 @@ export function getBiomeAtWorldPos(seed: number, wx: number, wy: number): BiomeD
   const temp = fbm2D(seed + 101, ux * 0.26, uy * 0.26);
   const corrupt = fbm2D(seed + 997, ux * 0.24, uy * 0.24);
 
-  const depthBias = Math.min(0.32, Math.max(0, distChunks - 1.2) * 0.038);
+  const depthBias = Math.min(0.32, Math.max(0, distChunks - 1.8) * 0.032);
   const effCorrupt = Math.min(1, corrupt + depthBias);
 
-  if (effCorrupt > 0.76) return BIOMES.crimson_abyss;
-  if (effCorrupt > 0.60) return BIOMES.void_badlands;
+  // Keep extreme endgame biomes (Crimson Abyss / Void Badlands) further out so stepping outside starter ring stays smooth!
+  if (distChunks >= 5.2 && effCorrupt > 0.76) return BIOMES.crimson_abyss;
+  if (distChunks >= 3.8 && effCorrupt > 0.62) return BIOMES.void_badlands;
   if (temp < 0.36) return BIOMES.frost_wastes;
   if (temp > 0.64) return BIOMES.magma_rift;
   if (corrupt > 0.42) return BIOMES.venom_marsh;
@@ -258,9 +259,13 @@ export function getLevelAtWorldPos(seed: number, wx: number, wy: number, floorOf
     const starterLvl = Math.min(10, Math.max(0, Math.round((dist / STARTER_RUINS_RADIUS) * 10)));
     return Math.min(10, starterLvl + Math.min(2, floorOffset));
   }
-  // Beyond starter zone: seamlessly continue from Lv.11+ with biome difficulty multiplier
-  const outerSteps = Math.floor((dist - STARTER_RUINS_RADIUS) / 320);
-  return Math.max(11, Math.round((11 + floorOffset + outerSteps) * biome.difficultyMult));
+  // Beyond starter zone: smooth gradual progression (~+1 Lv per 750px, NO sudden jump to Lv.100!)
+  const extraDist = dist - STARTER_RUINS_RADIUS;
+  const baseOuter = 10.5 + extraDist / 750 + floorOffset;
+  // Blend biome bonus gently over the first 3000px outside the starter ring (+0..+5 levels max near border)
+  const biomeBlend = Math.min(1, extraDist / 3000);
+  const biomeBonus = (biome.difficultyMult - 1) * 5 * biomeBlend;
+  return Math.max(11, Math.round(baseOuter + biomeBonus));
 }
 
 export function generateChunk(seed: number, cx: number, cy: number, floorOffset: number = 0): WorldChunk {
