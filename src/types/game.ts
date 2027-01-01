@@ -220,6 +220,7 @@ export interface Enemy {
   scrapValue: number;
   expValue: number;
   isBoss: boolean;
+  isBionicBoss?: boolean;
   isElite?: boolean;
   enemyLevel: number;
   homeX?: number;

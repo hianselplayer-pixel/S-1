@@ -12,8 +12,12 @@ export type BiomeId =
   | 'frost_wastes'
   | 'magma_rift'
   | 'venom_marsh'
+  | 'cyber_desert'
+  | 'sakura_nebula'
   | 'void_badlands'
-  | 'crimson_abyss';
+  | 'storm_citadel'
+  | 'crimson_abyss'
+  | 'abyssal_sanctum';
 
 export interface BiomeDef {
   id: BiomeId;
@@ -27,6 +31,7 @@ export interface BiomeDef {
   mobNames: string[];
   bossType: EnemyType;
   bossTitle: string;
+  bionicBoss?: boolean;
 }
 
 export const BIOMES: Record<BiomeId, BiomeDef> = {
@@ -93,7 +98,48 @@ export const BIOMES: Record<BiomeId, BiomeDef> = {
     enemyPool: ['geo_pulsar_ring', 'geo_cube_sentinel', 'geo_prism_dart'],
     mobNames: ['虛空脈衝環', '禁衛黑方碑', '裂隙晶刺'],
     bossType: 'boss_void_star',
-    bossTitle: '虛空湮滅星主',
+    bossTitle: '虛空仿生利維坦',
+    bionicBoss: true,
+  },
+  cyber_desert: {
+    id: 'cyber_desert',
+    name: '金沙機域',
+    subtitle: '黃金沙丘 · 琥珀方尖碑與烈日晶柱',
+    color: '#eab308',
+    bgTint: 'rgba(234, 179, 8, 0.16)',
+    gridColor: 'rgba(253, 224, 71, 0.24)',
+    difficultyMult: 1.38,
+    enemyPool: ['geo_diamond', 'geo_square', 'geo_vortex_triangle'],
+    mobNames: ['沙暴稜鏡蟲', '黃金重裝方', '流沙旋刃'],
+    bossType: 'boss_tesseract',
+    bossTitle: '金沙聖殿超立方',
+  },
+  sakura_nebula: {
+    id: 'sakura_nebula',
+    name: '櫻晶星林',
+    subtitle: '幻櫻星海 · 發光櫻樹林與星泉晶池',
+    color: '#f472b6',
+    bgTint: 'rgba(244, 114, 182, 0.16)',
+    gridColor: 'rgba(249, 168, 212, 0.24)',
+    difficultyMult: 1.42,
+    enemyPool: ['geo_prism_dart', 'geo_helix_spiral', 'geo_pentagon'],
+    mobNames: ['櫻刃疾影', '星華雙旋體', '花晶散射者'],
+    bossType: 'boss_void_star',
+    bossTitle: '櫻穹星核女皇',
+  },
+  storm_citadel: {
+    id: 'storm_citadel',
+    name: '雷暴磁極',
+    subtitle: '高壓電域 · 導雷尖塔與磁場滑行冰原',
+    color: '#06b6d4',
+    bgTint: 'rgba(6, 182, 212, 0.20)',
+    gridColor: 'rgba(103, 232, 249, 0.28)',
+    difficultyMult: 1.78,
+    enemyPool: ['geo_pulsar_ring', 'geo_prism_dart', 'geo_octagon'],
+    mobNames: ['磁暴脈衝球', '電弧疾刺', '高壓八角衛'],
+    bossType: 'boss_tesseract',
+    bossTitle: '雷穹仿生海蛇皇',
+    bionicBoss: true,
   },
   crimson_abyss: {
     id: 'crimson_abyss',
@@ -106,7 +152,22 @@ export const BIOMES: Record<BiomeId, BiomeDef> = {
     enemyPool: ['geo_octagon', 'geo_cube_sentinel', 'geo_pulsar_ring', 'geo_star'],
     mobNames: ['深淵毀滅者', '猩紅聖方衛', '終焉星環', '滅世自爆核'],
     bossType: 'boss_world_eater',
-    bossTitle: '原初深淵帝皇',
+    bossTitle: '猩紅仿生滅世巨獸',
+    bionicBoss: true,
+  },
+  abyssal_sanctum: {
+    id: 'abyssal_sanctum',
+    name: '太古仿生禁區',
+    subtitle: '終極禁域 · 生物晶巢與原初仿生巨獸棲地',
+    color: '#e879f9',
+    bgTint: 'rgba(232, 121, 249, 0.22)',
+    gridColor: 'rgba(245, 208, 254, 0.30)',
+    difficultyMult: 2.15,
+    enemyPool: ['geo_cube_sentinel', 'geo_pulsar_ring', 'geo_octagon', 'geo_star'],
+    mobNames: ['太古禁衛碑', '仿生星環體', '晶巢暴君', '原初核爆體'],
+    bossType: 'boss_world_eater',
+    bossTitle: '原初仿生利維坦帝王',
+    bionicBoss: true,
   },
 };
 
@@ -229,18 +290,25 @@ export function getBiomeAtWorldPos(seed: number, wx: number, wy: number): BiomeD
   const ux = nx + warpX;
   const uy = ny + warpY;
 
-  // Dual-axis continuous FBM (Temperature & Void Corruption)
+  // Dual-axis + moisture continuous FBM for 10 richly distinct organic biomes!
   const temp = fbm2D(seed + 101, ux * 0.26, uy * 0.26);
   const corrupt = fbm2D(seed + 997, ux * 0.24, uy * 0.24);
+  const moisture = fbm2D(seed + 2311, ux * 0.25 - 5.1, uy * 0.25 + 8.4);
 
-  const depthBias = Math.min(0.32, Math.max(0, distChunks - 1.8) * 0.032);
+  const depthBias = Math.min(0.34, Math.max(0, distChunks - 1.8) * 0.034);
   const effCorrupt = Math.min(1, corrupt + depthBias);
 
-  // Keep extreme endgame biomes (Crimson Abyss / Void Badlands) further out so stepping outside starter ring stays smooth!
-  if (distChunks >= 5.2 && effCorrupt > 0.76) return BIOMES.crimson_abyss;
-  if (distChunks >= 3.8 && effCorrupt > 0.62) return BIOMES.void_badlands;
-  if (temp < 0.36) return BIOMES.frost_wastes;
-  if (temp > 0.64) return BIOMES.magma_rift;
+  // High-difficulty outer biomes (home to Bionic Super-Bosses!)
+  if (distChunks >= 6.0 && effCorrupt > 0.80) return BIOMES.abyssal_sanctum;
+  if (distChunks >= 5.0 && effCorrupt > 0.72) return BIOMES.crimson_abyss;
+  if (distChunks >= 4.0 && effCorrupt > 0.60 && moisture > 0.52) return BIOMES.storm_citadel;
+  if (distChunks >= 3.8 && effCorrupt > 0.58) return BIOMES.void_badlands;
+
+  // Mid & Inner diverse biomes
+  if (temp < 0.34) return BIOMES.frost_wastes;
+  if (temp > 0.68 && moisture < 0.45) return BIOMES.magma_rift;
+  if (temp > 0.58 && moisture < 0.42) return BIOMES.cyber_desert;
+  if (moisture > 0.64 && temp >= 0.36 && temp <= 0.62) return BIOMES.sakura_nebula;
   if (corrupt > 0.42) return BIOMES.venom_marsh;
   return BIOMES.astral_plains;
 }
@@ -498,6 +566,38 @@ export function generateChunk(seed: number, cx: number, cy: number, floorOffset:
         kind = 'crystal'; solid = true; color = '#2e1065'; edgeColor = '#e879f9'; radius = 42 + frHash * 30; sides = 5;
       } else {
         kind = 'spike'; solid = true; color = '#1e1b4b'; edgeColor = '#c084fc'; radius = 44 + frHash * 28; sides = 4;
+      }
+    } else if (biome.id === 'cyber_desert') {
+      if (i % 3 === 0) {
+        kind = 'water'; solid = false; color = 'rgba(234, 179, 8, 0.24)'; edgeColor = '#fde047'; radius = 96 + frHash * 68; sides = 9;
+      } else if (i % 3 === 1) {
+        kind = 'crystal'; solid = true; color = '#422006'; edgeColor = '#facc15'; radius = 40 + frHash * 26; sides = 5;
+      } else {
+        kind = 'rock'; solid = true; color = '#2d1c08'; edgeColor = '#eab308'; radius = 46 + frHash * 30; sides = 6;
+      }
+    } else if (biome.id === 'sakura_nebula') {
+      if (i % 3 === 0) {
+        kind = 'water'; solid = false; color = 'rgba(244, 114, 182, 0.26)'; edgeColor = '#f9a8d4'; radius = 94 + frHash * 66; sides = 10;
+      } else if (i % 3 === 1) {
+        kind = 'tree'; solid = true; color = '#500724'; edgeColor = '#f472b6'; radius = 36 + frHash * 24; sides = 8;
+      } else {
+        kind = 'crystal'; solid = true; color = '#3b0764'; edgeColor = '#f0abfc'; radius = 36 + frHash * 24; sides = 6;
+      }
+    } else if (biome.id === 'storm_citadel') {
+      if (i % 3 === 0) {
+        kind = 'ice'; solid = false; color = 'rgba(6, 182, 212, 0.28)'; edgeColor = '#67e8f9'; radius = 100 + frHash * 70; sides = 7;
+      } else if (i % 3 === 1) {
+        kind = 'spike'; solid = true; color = '#083344'; edgeColor = '#22d3ee'; radius = 42 + frHash * 28; sides = 4;
+      } else {
+        kind = 'crystal'; solid = true; color = '#164e63'; edgeColor = '#fde047'; radius = 40 + frHash * 26; sides = 6;
+      }
+    } else if (biome.id === 'abyssal_sanctum') {
+      if (i % 3 === 0) {
+        kind = 'lava'; solid = false; color = 'rgba(232, 121, 249, 0.34)'; edgeColor = '#f0abfc'; radius = 98 + frHash * 72; sides = 8;
+      } else if (i % 3 === 1) {
+        kind = 'crystal'; solid = true; color = '#3b0764'; edgeColor = '#e879f9'; radius = 46 + frHash * 32; sides = 6;
+      } else {
+        kind = 'spike'; solid = true; color = '#4a044e'; edgeColor = '#facc15'; radius = 46 + frHash * 30; sides = 5;
       }
     } else {
       // crimson_abyss

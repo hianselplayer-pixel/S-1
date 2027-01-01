@@ -2443,7 +2443,8 @@ export class GameEngine {
   private spawnCitadelBoss(st: ChunkStructure, biome: BiomeDef) {
     const bossLevel = st.level;
     const bossHp = Math.round(75000 * Math.pow(1.09, Math.max(0, bossLevel - 10)) * biome.difficultyMult);
-    const bossRadius = 136;
+    const isBionic = Boolean(biome.bionicBoss || bossLevel >= 16);
+    const bossRadius = isBionic ? 148 : 136;
     const boss: Enemy = {
       id: `boss_${st.id}_${Date.now()}`,
       type: biome.bossType,
@@ -2454,7 +2455,7 @@ export class GameEngine {
       rotationSpeed: 0.003,
       hp: bossHp,
       maxHp: bossHp,
-      speed: 24,
+      speed: isBionic ? 28 : 24,
       damage: 45 + bossLevel * 1.6,
       radius: bossRadius,
       color: biome.color,
@@ -2462,9 +2463,10 @@ export class GameEngine {
       scrapValue: 85 + bossLevel * 6,
       expValue: 1200 + bossLevel * 65,
       isBoss: true,
+      isBionicBoss: isBionic,
       enemyLevel: bossLevel,
       campId: st.id,
-      displayName: biome.bossTitle,
+      displayName: isBionic ? `🧬 仿生巨獸・${biome.bossTitle}` : biome.bossTitle,
       homeX: st.x,
       homeY: st.y,
       aggroed: true,
@@ -6430,7 +6432,9 @@ export class GameEngine {
     ctx.fillStyle = '#ffffff';
     ctx.font = 'bold 12px monospace';
     ctx.textAlign = 'left';
-    const bossTitle = boss.type === 'boss_tesseract'
+    const bossTitle = boss.isBionicBoss
+      ? `🧬 仿生巨獸 BOSS: ${boss.displayName || '原初仿生利維坦'}`
+      : boss.type === 'boss_tesseract'
       ? '⚠️ BOSS: 超維泰坦·幾何巨擘'
       : boss.type === 'boss_world_eater'
         ? '⚠️ BOSS: 終焉星蝕·萬象幾何原初巨神'
@@ -7989,8 +7993,8 @@ export class GameEngine {
         const sway = Math.sin(t * 2.5 + i * 1.3 + seg * 0.9) * (10 + seg * 5);
         const nx = px + segLen;
         const ny = sway;
-        // Limb bone
-        ctx.strokeStyle = seg % 2 === 0 ? '#a855f7' : '#f59e0b';
+        // Limb bone (tinted by biome boss color!)
+        ctx.strokeStyle = seg % 2 === 0 ? (enemy.color || '#a855f7') : '#f59e0b';
         ctx.lineWidth = Math.max(4, 14 - seg * 2.5);
         ctx.lineCap = 'round';
         ctx.beginPath();
@@ -8103,7 +8107,7 @@ export class GameEngine {
       ctx.rotate(enemy.rotation);
 
       if (enemy.isBoss) {
-        if (this.stageConfig.isSuperBoss) {
+        if (enemy.isBionicBoss || this.stageConfig.isSuperBoss) {
           this.renderSuperBossCreature(ctx, enemy);
         } else {
           this.renderBossGeometry(ctx, enemy);
