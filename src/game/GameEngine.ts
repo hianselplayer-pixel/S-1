@@ -319,6 +319,12 @@ export class GameEngine {
     weaponDamage: {},
   };
 
+  public isDying: boolean = false;
+  public deathAnimTimer: number = 0;
+  private readonly deathAnimDuration: number = 1.9;
+  private deathSegTimer: number = 0;
+  private deathDetonatedCount: number = 0;
+
   // Callbacks
   public onLevelUp?: () => void;
   public onGameOver?: (victory: boolean) => void;
@@ -1712,6 +1718,68 @@ export class GameEngine {
   }
 
   private update(rawDt: number) {
+    // Cinematic Snake Meltdown / Chain-Explosion Death Sequence before returning to Home Screen!
+    if (this.isDying) {
+      this.deathAnimTimer = Math.max(0, this.deathAnimTimer - rawDt);
+      this.deathSegTimer -= rawDt;
+      const slowDt = rawDt * 0.16;
+
+      // Sequentially detonate snake head & body segments in chain explosions
+      if (this.deathSegTimer <= 0 && this.deathDetonatedCount <= this.segments.length) {
+        this.deathSegTimer = 0.075;
+        const target =
+          this.deathDetonatedCount === 0
+            ? { x: this.snakeX, y: this.snakeY }
+            : this.segments[this.deathDetonatedCount - 1];
+        if (target) {
+          this.screenShake = Math.max(this.screenShake, this.deathDetonatedCount === 0 ? 18 : 9);
+          this.slashArcs.push({
+            x: target.x,
+            y: target.y,
+            angle: 0,
+            radius: this.deathDetonatedCount === 0 ? 190 : 88,
+            life: 0.42,
+            maxLife: 0.42,
+            color: this.deathDetonatedCount % 2 === 0 ? '#ef4444' : '#facc15',
+            fullCircle: true,
+          });
+          const burstN = this.deathDetonatedCount === 0 ? 28 : 12;
+          for (let p = 0; p < burstN; p++) {
+            const ang = (p / burstN) * Math.PI * 2 + Math.random() * 0.3;
+            const spd = 110 + Math.random() * 260;
+            this.addParticle(
+              target.x,
+              target.y,
+              Math.cos(ang) * spd,
+              Math.sin(ang) * spd,
+              p % 3 === 0 ? '#facc15' : p % 2 === 0 ? '#ef4444' : '#38bdf8',
+              0.55 + Math.random() * 0.4,
+              4 + Math.random() * 4,
+              'square'
+            );
+          }
+          if (this.deathDetonatedCount === 0) {
+            sound.playBossDeath();
+          }
+        }
+        this.deathDetonatedCount += 1;
+      }
+
+      // Keep particles, slash arcs, camera shake, and damage numbers animating smoothly during meltdown
+      this.updateParticles(slowDt * 3.2);
+      for (let i = this.slashArcs.length - 1; i >= 0; i--) {
+        this.slashArcs[i].life -= rawDt;
+        if (this.slashArcs[i].life <= 0) this.slashArcs.splice(i, 1);
+      }
+      if (this.screenShake > 0) this.screenShake = Math.max(0, this.screenShake - rawDt * 22);
+
+      if (this.deathAnimTimer <= 0) {
+        this.isDying = false;
+        this.gameOver(false);
+      }
+      return;
+    }
+
     // Hit-stop freeze frame on Perfect Parry
     if (this.hitStopTimer > 0) {
       this.hitStopTimer = Math.max(0, this.hitStopTimer - rawDt);
@@ -2147,9 +2215,15 @@ export class GameEngine {
     // Camera follow snake
     this.updateCamera();
 
-    // Check game over (Pure Serpent Survival — No Reactor Core!)
-    if (this.snakeHp <= 0) {
-      this.gameOver(false);
+    // Check game over -> trigger cinematic meltdown death animation before returning home!
+    if (this.snakeHp <= 0 && !this.isDying) {
+      this.isDying = true;
+      this.deathAnimTimer = this.deathAnimDuration;
+      this.deathSegTimer = 0;
+      this.deathDetonatedCount = 0;
+      this.isAimingAttack = false;
+      this.aimHoldTime = 0;
+      this.isDashing = false;
     }
   }
 
@@ -6131,7 +6205,7 @@ export class GameEngine {
     }
 
     // Center-top Action Banner (PARRY / EVADE / OVERDRIVE BURST / STANCE)
-    if (this.actionBanner && this.actionBanner.timer > 0) {
+    if (this.actionBanner && this.actionBanner.timer > 0 && !this.isDying) {
       const alpha = Math.min(1, this.actionBanner.timer * 2.5);
       ctx.save();
       ctx.globalAlpha = alpha;
@@ -6141,6 +6215,43 @@ export class GameEngine {
       ctx.shadowColor = this.actionBanner.color;
       ctx.shadowBlur = 20;
       ctx.fillText(this.actionBanner.text, width / 2, height * 0.22);
+      ctx.restore();
+    }
+
+    // Cinematic Death Meltdown Overlay & Smooth Fade-Out to Home Screen!
+    if (this.isDying) {
+      const progress = 1 - Math.max(0, this.deathAnimTimer / this.deathAnimDuration);
+      // Deep crimson meltdown vignette
+      const vGrad = ctx.createRadialGradient(width / 2, height / 2, Math.min(width, height) * 0.12, width / 2, height / 2, Math.max(width, height) * 0.72);
+      vGrad.addColorStop(0, `rgba(127, 29, 29, ${0.15 + progress * 0.35})`);
+      vGrad.addColorStop(1, `rgba(15, 2, 6, ${0.55 + progress * 0.45})`);
+      ctx.fillStyle = vGrad;
+      ctx.fillRect(0, 0, width, height);
+
+      // Final smooth black fade-out over the last 35% of the death animation
+      if (progress > 0.62) {
+        const fade = Math.min(1, (progress - 0.62) / 0.38);
+        ctx.fillStyle = `rgba(2, 6, 23, ${fade})`;
+        ctx.fillRect(0, 0, width, height);
+      }
+
+      // Center Meltdown Status Banner
+      ctx.save();
+      ctx.textAlign = 'center';
+      ctx.font = 'italic 900 34px "Microsoft JhengHei", sans-serif';
+      ctx.fillStyle = '#fca5a5';
+      ctx.shadowColor = '#ef4444';
+      ctx.shadowBlur = 22;
+      ctx.fillText('⚠️ 機體核心解體 · 潛航終止', width / 2, height * 0.46);
+
+      ctx.font = '700 15px "Microsoft JhengHei", sans-serif';
+      ctx.fillStyle = '#e2e8f0';
+      ctx.shadowBlur = 6;
+      ctx.fillText(
+        `已自動回收 +${this.scrap} 零件與戰績，${Math.max(0, this.deathAnimTimer).toFixed(1)} 秒後返回星港首頁...`,
+        width / 2,
+        height * 0.46 + 34
+      );
       ctx.restore();
     }
 
