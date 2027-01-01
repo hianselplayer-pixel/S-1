@@ -6,7 +6,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { X, Compass, MapPin, Navigation, ZoomIn, ZoomOut, Crosshair } from 'lucide-react';
 import { GameEngine } from '../game/GameEngine';
-import { BIOMES, CHUNK_SIZE, ChunkStructure } from '../game/InfiniteWorld';
+import { BIOMES, CHUNK_SIZE, ChunkStructure, getBiomeAtWorldPos } from '../game/InfiniteWorld';
 
 interface WorldMapModalProps {
   engine: GameEngine;
@@ -21,7 +21,9 @@ export const WorldMapModal: React.FC<WorldMapModalProps> = ({
 }) => {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const [zoom, setZoom] = useState<number>(0.045); // pixels per world unit
+  const [followPlayer, setFollowPlayer] = useState<boolean>(true);
   const [pan, setPan] = useState<{ x: number; y: number }>({ x: engine.snakeX, y: engine.snakeY });
+  const [tick, setTick] = useState<number>(0);
   const dragRef = useRef<{ dragging: boolean; startX: number; startY: number; startPanX: number; startPanY: number; moved: boolean }>({
     dragging: false,
     startX: 0,
@@ -30,6 +32,17 @@ export const WorldMapModal: React.FC<WorldMapModalProps> = ({
     startPanY: 0,
     moved: false,
   });
+
+  // Live refresh loop (~15fps) so the player can move freely with WASD while watching the map!
+  useEffect(() => {
+    const id = window.setInterval(() => {
+      if (followPlayer && !dragRef.current.dragging) {
+        setPan({ x: engine.snakeX, y: engine.snakeY });
+      }
+      setTick((t) => t + 1);
+    }, 66);
+    return () => window.clearInterval(id);
+  }, [engine, followPlayer]);
 
   useEffect(() => {
     const canvas = canvasRef.current;
@@ -49,46 +62,48 @@ export const WorldMapModal: React.FC<WorldMapModalProps> = ({
     ctx.fillStyle = '#030712';
     ctx.fillRect(0, 0, w, h);
 
-    // Subtle coordinate grid
-    ctx.strokeStyle = 'rgba(51, 65, 85, 0.25)';
-    ctx.lineWidth = 1;
+    // 1. Continuous Domain-Warped Organic Biome Painting (ZERO matrix / grid boxes!)
+    const step = 8;
+    const cols = Math.ceil(w / step);
+    const rows = Math.ceil(h / step);
+    const biomeGrid: (string | null)[] = new Array(cols * rows).fill(null);
+    const colorGrid: (string | null)[] = new Array(cols * rows).fill(null);
+
+    for (let gy = 0; gy < rows; gy++) {
+      const sy = gy * step + step * 0.5;
+      const wy = pan.y + (sy - cy) / zoom;
+      const chY = Math.floor(wy / CHUNK_SIZE);
+      for (let gx = 0; gx < cols; gx++) {
+        const sx = gx * step + step * 0.5;
+        const wx = pan.x + (sx - cx) / zoom;
+        const chX = Math.floor(wx / CHUNK_SIZE);
+        const ch = engine.chunks.get(`${chX},${chY}`);
+        if (!ch || !ch.explored) continue;
+        const b = getBiomeAtWorldPos(engine.worldSeed, wx, wy);
+        const idx = gy * cols + gx;
+        biomeGrid[idx] = b.id;
+        colorGrid[idx] = b.color;
+        ctx.fillStyle = `${b.color}38`;
+        ctx.fillRect(gx * step, gy * step, step, step);
+      }
+    }
+
+    // Draw graceful organic biome coastline contour edges where two different biomes meet
+    for (let gy = 0; gy < rows; gy++) {
+      for (let gx = 0; gx < cols; gx++) {
+        const idx = gy * cols + gx;
+        const id = biomeGrid[idx];
+        if (!id) continue;
+        const rightDiff = gx + 1 < cols && biomeGrid[idx + 1] && biomeGrid[idx + 1] !== id;
+        const downDiff = gy + 1 < rows && biomeGrid[idx + cols] && biomeGrid[idx + cols] !== id;
+        if (rightDiff || downDiff) {
+          ctx.fillStyle = `${colorGrid[idx]}cc`;
+          ctx.fillRect(gx * step, gy * step, step, step);
+        }
+      }
+    }
+
     const chunkPx = CHUNK_SIZE * zoom;
-    if (chunkPx >= 12) {
-      const minChunkX = Math.floor((pan.x - cx / zoom) / CHUNK_SIZE) - 1;
-      const maxChunkX = Math.ceil((pan.x + cx / zoom) / CHUNK_SIZE) + 1;
-      const minChunkY = Math.floor((pan.y - cy / zoom) / CHUNK_SIZE) - 1;
-      const maxChunkY = Math.ceil((pan.y + cy / zoom) / CHUNK_SIZE) + 1;
-      ctx.beginPath();
-      for (let gx = minChunkX; gx <= maxChunkX; gx++) {
-        const sx = toSX(gx * CHUNK_SIZE);
-        ctx.moveTo(sx, 0);
-        ctx.lineTo(sx, h);
-      }
-      for (let gy = minChunkY; gy <= maxChunkY; gy++) {
-        const sy = toSY(gy * CHUNK_SIZE);
-        ctx.moveTo(0, sy);
-        ctx.lineTo(w, sy);
-      }
-      ctx.stroke();
-    }
-
-    // 1. Render all Explored Chunks as Organic Curved Biome Continents (NO harsh straight grid lines!)
-    for (const ch of engine.chunks.values()) {
-      if (!ch.explored) continue;
-      const sx = toSX(ch.cx * CHUNK_SIZE + CHUNK_SIZE / 2);
-      const sy = toSY(ch.cy * CHUNK_SIZE + CHUNK_SIZE / 2);
-      const blobR = chunkPx * 0.82;
-      if (sx + blobR < -20 || sx - blobR > w + 20 || sy + blobR < -20 || sy - blobR > h + 20) continue;
-
-      const grad = ctx.createRadialGradient(sx, sy, blobR * 0.15, sx, sy, blobR);
-      grad.addColorStop(0, `${ch.biome.color}40`);
-      grad.addColorStop(0.7, `${ch.biome.color}28`);
-      grad.addColorStop(1, 'rgba(0,0,0,0)');
-      ctx.fillStyle = grad;
-      ctx.beginPath();
-      ctx.arc(sx, sy, blobR, 0, Math.PI * 2);
-      ctx.fill();
-    }
 
     // 1.5 Render Terrain Features, Chests & Structures on top of organic biome patches
     for (const ch of engine.chunks.values()) {
@@ -186,9 +201,10 @@ export const WorldMapModal: React.FC<WorldMapModalProps> = ({
     ctx.fill();
     ctx.stroke();
     ctx.restore();
-  }, [engine, zoom, pan, engine.exploredChunkCount, engine.customPin]);
+  }, [engine, zoom, pan, tick, engine.exploredChunkCount, engine.customPin]);
 
   const handleMouseDown = (e: React.MouseEvent<HTMLCanvasElement>) => {
+    setFollowPlayer(false);
     dragRef.current = {
       dragging: true,
       startX: e.clientX,
@@ -238,8 +254,8 @@ export const WorldMapModal: React.FC<WorldMapModalProps> = ({
   }
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/90 backdrop-blur-md p-4 select-none">
-      <div className="w-full max-w-5xl max-h-[92vh] overflow-y-auto rounded-2xl bg-slate-900 border border-cyan-500/40 shadow-2xl p-5 flex flex-col lg:flex-row gap-5">
+    <div className="fixed inset-0 z-40 pointer-events-none flex items-center justify-center p-4 select-none">
+      <div className="pointer-events-auto w-full max-w-4xl max-h-[84vh] overflow-y-auto rounded-2xl bg-slate-900/82 backdrop-blur-md border border-cyan-500/45 shadow-2xl p-4 sm:p-5 flex flex-col lg:flex-row gap-4">
         {/* Left: Infinite Pan/Zoom Biome & Terrain Map */}
         <div className="flex flex-col flex-1">
           <div className="flex items-center justify-between mb-3">
@@ -249,8 +265,8 @@ export const WorldMapModal: React.FC<WorldMapModalProps> = ({
                 <h2 className="text-base sm:text-lg font-black text-slate-100">
                   無限生態域世界地圖 · 種子 #{engine.worldSeed}
                 </h2>
-                <p className="text-[11px] text-slate-400">
-                  拖曳平移 · 滾輪縮放 · 點擊地圖設 📍 導航點 · 座標 ({Math.round(engine.snakeX)}, {Math.round(engine.snakeY)})
+                <p className="text-[11px] text-slate-300">
+                  可邊按 WASD 移動邊看地圖 · 拖曳平移 · 滾輪縮放 · 點擊設 📍 導航 · ({Math.round(engine.snakeX)}, {Math.round(engine.snakeY)})
                 </p>
               </div>
             </div>
@@ -270,9 +286,16 @@ export const WorldMapModal: React.FC<WorldMapModalProps> = ({
                 <ZoomOut className="w-4 h-4" />
               </button>
               <button
-                onClick={() => setPan({ x: engine.snakeX, y: engine.snakeY })}
-                className="p-1.5 rounded-lg bg-cyan-500/20 hover:bg-cyan-500/30 border border-cyan-500/40 text-cyan-300 cursor-pointer"
-                title="回到玩家位置"
+                onClick={() => {
+                  setFollowPlayer(true);
+                  setPan({ x: engine.snakeX, y: engine.snakeY });
+                }}
+                className={`p-1.5 rounded-lg border cursor-pointer ${
+                  followPlayer
+                    ? 'bg-emerald-500/25 border-emerald-400/60 text-emerald-300'
+                    : 'bg-cyan-500/20 hover:bg-cyan-500/30 border-cyan-500/40 text-cyan-300'
+                }`}
+                title="鎖定跟隨主角"
               >
                 <Crosshair className="w-4 h-4" />
               </button>

@@ -6040,35 +6040,26 @@ export class GameEngine {
     const time = performance.now() / 1000;
     ctx.save();
 
-    // Pass 1: Soft Curved Radial Biome Continents (overlapping organic circles instead of square rects!)
+    // Pass 1: Continuous Organic Domain-Warped Biome Ground Washes (jittered non-matrix layout!)
     for (let dy = -2; dy <= 2; dy++) {
       for (let dx = -2; dx <= 2; dx++) {
         const ch = this.chunks.get(`${pcx + dx},${pcy + dy}`);
         if (!ch) continue;
-        const cxMid = ch.cx * CHUNK_SIZE + CHUNK_SIZE / 2;
-        const cyMid = ch.cy * CHUNK_SIZE + CHUNK_SIZE / 2;
-        const blobR = CHUNK_SIZE * 0.86;
-        const grad = ctx.createRadialGradient(cxMid, cyMid, blobR * 0.15, cxMid, cyMid, blobR);
-        grad.addColorStop(0, ch.biome.bgTint);
-        grad.addColorStop(0.68, ch.biome.bgTint);
+        // Deterministic organic offset per chunk so ground washes flow organically instead of forming a polka-dot matrix
+        const jx = Math.sin(ch.cx * 12.9898 + ch.cy * 78.233 + this.worldSeed) * 260;
+        const jy = Math.cos(ch.cx * 39.346 + ch.cy * 11.135 + this.worldSeed) * 260;
+        const cxMid = ch.cx * CHUNK_SIZE + CHUNK_SIZE / 2 + jx;
+        const cyMid = ch.cy * CHUNK_SIZE + CHUNK_SIZE / 2 + jy;
+        const localBiome = getBiomeAtWorldPos(this.worldSeed, cxMid, cyMid);
+        const blobR = CHUNK_SIZE * 1.05;
+        const grad = ctx.createRadialGradient(cxMid, cyMid, blobR * 0.1, cxMid, cyMid, blobR);
+        grad.addColorStop(0, localBiome.bgTint);
+        grad.addColorStop(0.55, localBiome.bgTint);
         grad.addColorStop(1, 'rgba(0, 0, 0, 0)');
         ctx.fillStyle = grad;
         ctx.beginPath();
         ctx.arc(cxMid, cyMid, blobR, 0, Math.PI * 2);
         ctx.fill();
-
-        // Subtle curved organic biome contour ring where biome differs from neighbor
-        const rightDiff = this.chunks.get(`${ch.cx + 1},${ch.cy}`)?.biome.id !== ch.biome.id;
-        const downDiff = this.chunks.get(`${ch.cx},${ch.cy + 1}`)?.biome.id !== ch.biome.id;
-        if (rightDiff || downDiff) {
-          ctx.strokeStyle = ch.biome.gridColor;
-          ctx.lineWidth = 2;
-          ctx.setLineDash([14, 18]);
-          ctx.beginPath();
-          ctx.arc(cxMid, cyMid, CHUNK_SIZE * 0.56, 0, Math.PI * 2);
-          ctx.stroke();
-          ctx.setLineDash([]);
-        }
       }
     }
 

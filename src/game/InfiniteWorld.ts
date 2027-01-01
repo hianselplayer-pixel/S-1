@@ -196,31 +196,44 @@ function smoothNoise(seed: number, x: number, y: number): number {
   return a + (b - a) * u + (c - a) * v + (a - b - c + d) * u * v;
 }
 
-export function getBiomeAtChunk(seed: number, cx: number, cy: number): BiomeDef {
-  // Origin chunk (0,0) and immediate neighbors are always Astral Plains for a friendly start
-  const distChunks = Math.hypot(cx, cy);
-  if (distChunks <= 1.2) return BIOMES.astral_plains;
+function fbm2D(seed: number, x: number, y: number): number {
+  const o1 = smoothNoise(seed, x, y);
+  const o2 = smoothNoise(seed + 419, x * 2.03 + 11.7, y * 2.03 - 7.3);
+  return o1 * 0.68 + o2 * 0.32;
+}
 
-  // Dual-axis noise (Temperature & Void Corruption) like Minecraft biomes!
-  const temp = smoothNoise(seed + 101, cx * 0.24, cy * 0.24);
-  const corrupt = smoothNoise(seed + 997, cx * 0.22, cy * 0.22);
+export function getBiomeAtWorldPos(seed: number, wx: number, wy: number): BiomeDef {
+  // Continuous world coordinates (NO chunk-grid snapping — graceful organic coastlines!)
+  const nx = wx / CHUNK_SIZE;
+  const ny = wy / CHUNK_SIZE;
 
-  // Farther out increases chance of Void Badlands & Crimson Abyss
-  const depthBias = Math.min(0.32, distChunks * 0.035);
+  // Domain warping twists coordinates smoothly so biome borders sweep in flowing organic curves
+  const warpX = (fbm2D(seed + 17, nx * 0.42, ny * 0.42) - 0.5) * 1.85;
+  const warpY = (fbm2D(seed + 53, nx * 0.42 + 19.3, ny * 0.42 - 13.7) - 0.5) * 1.85;
+
+  const distChunks = Math.hypot(nx + warpX * 0.25, ny + warpY * 0.25);
+  if (distChunks <= 1.15) return BIOMES.astral_plains;
+
+  const ux = nx + warpX;
+  const uy = ny + warpY;
+
+  // Dual-axis continuous FBM (Temperature & Void Corruption)
+  const temp = fbm2D(seed + 101, ux * 0.26, uy * 0.26);
+  const corrupt = fbm2D(seed + 997, ux * 0.24, uy * 0.24);
+
+  const depthBias = Math.min(0.32, Math.max(0, distChunks - 1.2) * 0.038);
   const effCorrupt = Math.min(1, corrupt + depthBias);
 
-  if (effCorrupt > 0.78) return BIOMES.crimson_abyss;
-  if (effCorrupt > 0.62) return BIOMES.void_badlands;
-  if (temp < 0.34) return BIOMES.frost_wastes;
-  if (temp > 0.68) return BIOMES.magma_rift;
+  if (effCorrupt > 0.76) return BIOMES.crimson_abyss;
+  if (effCorrupt > 0.60) return BIOMES.void_badlands;
+  if (temp < 0.36) return BIOMES.frost_wastes;
+  if (temp > 0.64) return BIOMES.magma_rift;
   if (corrupt > 0.42) return BIOMES.venom_marsh;
   return BIOMES.astral_plains;
 }
 
-export function getBiomeAtWorldPos(seed: number, wx: number, wy: number): BiomeDef {
-  const cx = Math.floor(wx / CHUNK_SIZE);
-  const cy = Math.floor(wy / CHUNK_SIZE);
-  return getBiomeAtChunk(seed, cx, cy);
+export function getBiomeAtChunk(seed: number, cx: number, cy: number): BiomeDef {
+  return getBiomeAtWorldPos(seed, (cx + 0.5) * CHUNK_SIZE, (cy + 0.5) * CHUNK_SIZE);
 }
 
 export const STARTER_RUINS_RADIUS = 3000; // Near-spawn starter ring: 0~10 Lv Ruins only, progressively harder farther out

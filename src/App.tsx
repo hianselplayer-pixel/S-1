@@ -173,28 +173,17 @@ export default function App() {
     return () => window.removeEventListener('resize', updateCanvasSize);
   }, [updateCanvasSize]);
 
-  // Global World Map Hotkey (M key works even with Chinese IME active, Esc closes map)
+  // Global World Map Hotkey (M key works even with Chinese IME active, Esc closes map; NEVER pauses movement!)
   useEffect(() => {
     const onGlobalKeyDown = (e: KeyboardEvent) => {
       if (e.repeat) return;
       if (gameState !== 'PLAYING') return;
       if (e.code === 'KeyM' || e.key.toLowerCase() === 'm') {
         e.preventDefault();
-        setShowWorldMap((prev) => {
-          const next = !prev;
-          if (engineRef.current) {
-            engineRef.current.isPaused = next;
-            setIsPaused(next);
-          }
-          return next;
-        });
+        setShowWorldMap((prev) => !prev);
       } else if (e.key === 'Escape' && showWorldMap) {
         e.preventDefault();
         setShowWorldMap(false);
-        if (engineRef.current) {
-          engineRef.current.isPaused = false;
-          setIsPaused(false);
-        }
       }
     };
     window.addEventListener('keydown', onGlobalKeyDown);
@@ -278,14 +267,7 @@ export default function App() {
       engine.onLevelUp = handleLevelUp;
       engine.onGameOver = handleGameOver;
       engine.onToggleWorldMap = () => {
-        setShowWorldMap((prev) => {
-          const next = !prev;
-          if (engineRef.current) {
-            engineRef.current.isPaused = next;
-            setIsPaused(next);
-          }
-          return next;
-        });
+        setShowWorldMap((prev) => !prev);
       };
       engine.onFloorChange = (newFloor: number) => {
         setUnlockedStage((prev) => Math.max(prev, newFloor));
@@ -448,11 +430,7 @@ export default function App() {
             autoOptimalUpgrade={autoOptimalUpgrade}
             onToggleAutoUpgrade={() => setAutoOptimalUpgrade((v) => !v)}
             onOpenWorldMap={() => {
-              if (engineRef.current) {
-                engineRef.current.isPaused = true;
-                setIsPaused(true);
-              }
-              setShowWorldMap(true);
+              setShowWorldMap((prev) => !prev);
             }}
           />
         )}
@@ -554,17 +532,9 @@ export default function App() {
             onFastTravel={(x, y, label) => {
               engineRef.current?.fastTravelTo(x, y, label);
               setShowWorldMap(false);
-              if (engineRef.current) {
-                engineRef.current.isPaused = false;
-                setIsPaused(false);
-              }
             }}
             onClose={() => {
               setShowWorldMap(false);
-              if (engineRef.current) {
-                engineRef.current.isPaused = false;
-                setIsPaused(false);
-              }
             }}
           />
         )}
