@@ -5,7 +5,7 @@
 
 import React, { useEffect } from 'react';
 import confetti from 'canvas-confetti';
-import { RotateCcw, Wrench, Trophy, Skull } from 'lucide-react';
+import { RotateCcw, Wrench, Trophy, Skull, Home } from 'lucide-react';
 import { GameStats } from '../types/game';
 
 interface GameOverModalProps {
@@ -14,6 +14,7 @@ interface GameOverModalProps {
   scrapsEarned: number;
   onRestart: () => void;
   onOpenHangar: () => void;
+  onBackToHome?: () => void;
 }
 
 export const GameOverModal: React.FC<GameOverModalProps> = ({
@@ -22,6 +23,7 @@ export const GameOverModal: React.FC<GameOverModalProps> = ({
   scrapsEarned,
   onRestart,
   onOpenHangar,
+  onBackToHome,
 }) => {
   useEffect(() => {
     if (victory) {
@@ -141,9 +143,18 @@ export const GameOverModal: React.FC<GameOverModalProps> = ({
 
         {/* Action Buttons */}
         <div className="flex flex-col sm:flex-row items-center gap-3">
+          {onBackToHome && (
+            <button
+              onClick={onBackToHome}
+              className="w-full sm:flex-1 py-2.5 px-4 rounded-lg bg-cyan-500 hover:bg-cyan-400 text-slate-950 font-bold text-xs sm:text-sm flex items-center justify-center gap-2 transition-colors cursor-pointer shadow-lg shadow-cyan-500/20"
+            >
+              <Home className="w-4 h-4" />
+              <span>回到首頁</span>
+            </button>
+          )}
           <button
             onClick={onRestart}
-            className="w-full sm:flex-1 py-2.5 px-4 rounded-lg bg-cyan-500 hover:bg-cyan-400 text-slate-950 font-bold text-xs sm:text-sm flex items-center justify-center gap-2 transition-colors cursor-pointer shadow-lg shadow-cyan-500/20"
+            className="w-full sm:flex-1 py-2.5 px-4 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 font-semibold text-xs sm:text-sm flex items-center justify-center gap-2 border border-slate-700 transition-colors cursor-pointer"
           >
             <RotateCcw className="w-4 h-4" />
             <span>立即重啟出擊</span>

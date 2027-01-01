@@ -225,7 +225,10 @@ export default function App() {
       setUnlockedStage((prev) => Math.max(prev, nextStage));
       setSelectedStage(nextStage);
     }
-    setGameState('GAME_OVER');
+    engine.stop();
+    setShowWorldMap(false);
+    setIsPaused(false);
+    setGameState('TITLE_MENU');
   }, []);
 
   // Start / Restart Run (optionally restoring from a saved RunSnapshot)
@@ -512,6 +515,7 @@ export default function App() {
             scrapsEarned={scrapsEarnedInRun}
             onRestart={() => startRun(null)}
             onOpenHangar={() => setGameState('HANGAR')}
+            onBackToHome={() => setGameState('TITLE_MENU')}
           />
         )}
 
