@@ -36,6 +36,17 @@ export const RARITY_CONFIG: Record<Rarity, { label: string; color: string; glow:
   },
 };
 
+export type SnakeSkinStyle =
+  | 'striker'
+  | 'titan'
+  | 'void'
+  | 'fission'
+  | 'jade_dragon'
+  | 'frost_wyrm'
+  | 'solar_phoenix'
+  | 'cyber_samurai'
+  | 'prism_overlord';
+
 export interface SerpentAvatar {
   id: string;
   name: string;
@@ -44,7 +55,7 @@ export interface SerpentAvatar {
   color: string;
   glowColor: string;
   accentColor: string;
-  skinStyle: 'striker' | 'titan' | 'void' | 'fission';
+  skinStyle: SnakeSkinStyle;
   description: string;
   combatPower: number;
   stats: {

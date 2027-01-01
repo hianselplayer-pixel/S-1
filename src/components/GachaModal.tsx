@@ -480,7 +480,20 @@ export const GachaModal: React.FC<GachaModalProps> = ({
                     </div>
                     <p className="text-xs text-slate-300 mt-1 max-w-md">{currentAvatar.description}</p>
                     <p className="text-xs font-semibold mt-1" style={{ color: currentAvatar.color }}>
-                      戰場蛇身造型：{currentAvatar.skinStyle === 'titan' ? '黃金泰坦重甲' : currentAvatar.skinStyle === 'void' ? '紫晶虛空折疊' : currentAvatar.skinStyle === 'fission' ? '緋紅星蝕巨神' : '青藍先鋒滑軌'}
+                      戰場蛇身造型：
+                      {
+                        {
+                          striker: '青藍先鋒滑軌',
+                          titan: '黃金泰坦重甲',
+                          void: '紫晶虛空折疊',
+                          fission: '緋紅星蝕巨神',
+                          jade_dragon: '翡翠蒼龍星鱗',
+                          frost_wyrm: '極地霜穹冰棘',
+                          solar_phoenix: '熾陽鳳凰光翼',
+                          cyber_samurai: '朧月銀櫻機武',
+                          prism_overlord: '動態虹彩星神',
+                        }[currentAvatar.skinStyle] || '青藍先鋒滑軌'
+                      }
                     </p>
                   </div>
                 </div>
@@ -711,7 +724,11 @@ export const GachaModal: React.FC<GachaModalProps> = ({
                 </h3>
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                   {Object.values(SERPENT_AVATARS).map((avatar) => {
-                    const isOwned = inventory.ownedAvatars.includes(avatar.id);
+                    const isOwned =
+                      inventory.ownedAvatars.includes(avatar.id) ||
+                      avatar.id === 'vanguard_striker' ||
+                      avatar.id === 'jade_dragon' ||
+                      avatar.id === 'cyber_samurai';
                     const isEquipped = inventory.equippedAvatar === avatar.id;
                     const cfg = RARITY_CONFIG[avatar.rarity];
 
@@ -723,7 +740,7 @@ export const GachaModal: React.FC<GachaModalProps> = ({
                             ? 'shadow-lg'
                             : isOwned
                             ? 'hover:border-slate-500'
-                            : 'opacity-40'
+                            : 'opacity-75 hover:opacity-100'
                         }`}
                         style={{
                           borderColor: isEquipped ? cfg.border : '#334155',
@@ -732,7 +749,17 @@ export const GachaModal: React.FC<GachaModalProps> = ({
                         }}
                       >
                         <div className="flex items-start justify-between">
-                          <div className="flex items-center gap-2.5">
+                          <div className="flex items-center gap-2">
+                            <span
+                              className="w-4 h-4 rounded-full border border-white/40 shrink-0"
+                              style={{
+                                background:
+                                  avatar.skinStyle === 'prism_overlord'
+                                    ? 'linear-gradient(135deg, #f43f5e, #facc15, #22d3ee, #a855f7)'
+                                    : `linear-gradient(135deg, ${avatar.color}, ${avatar.accentColor})`,
+                                boxShadow: `0 0 8px ${avatar.glowColor}`,
+                              }}
+                            />
                             <span
                               className="text-[10px] font-black px-1.5 py-0.5 rounded font-mono text-slate-950"
                               style={{ backgroundColor: cfg.color }}
@@ -746,23 +773,28 @@ export const GachaModal: React.FC<GachaModalProps> = ({
                           </span>
                         </div>
                         <p className="text-xs text-slate-300 mt-1.5 leading-relaxed">{avatar.description}</p>
-                        <div className="mt-3 flex items-center justify-between">
+                        <div className="mt-3 flex items-center justify-between gap-2">
                           <span className="text-[11px] text-amber-300 font-mono">
                             血量 +{avatar.stats.hpBonus} · 速度 +{avatar.stats.speedBonus} · 火力 x{avatar.stats.damageMult}
                           </span>
                           {isEquipped ? (
-                            <span className="text-xs font-bold flex items-center gap-1 font-mono" style={{ color: cfg.color }}>
+                            <span className="text-xs font-bold flex items-center gap-1 font-mono shrink-0" style={{ color: cfg.color }}>
                               <CheckCircle className="w-3.5 h-3.5" /> 已裝備出擊
                             </span>
                           ) : isOwned ? (
                             <button
                               onClick={() => handleEquipAvatar(avatar.id)}
-                              className="px-3 py-1 bg-cyan-500 hover:bg-cyan-400 text-slate-950 rounded-lg text-xs font-bold transition-all cursor-pointer"
+                              className="px-3 py-1 bg-cyan-500 hover:bg-cyan-400 text-slate-950 rounded-lg text-xs font-bold transition-all cursor-pointer shrink-0"
                             >
                               更換機型造型
                             </button>
                           ) : (
-                            <span className="text-[11px] text-slate-500 font-mono">未解鎖 (抽獎獲取)</span>
+                            <button
+                              onClick={() => handleEquipAvatar(avatar.id)}
+                              className="px-3 py-1 bg-amber-500/20 hover:bg-amber-500/40 border border-amber-400/60 text-amber-200 rounded-lg text-xs font-bold transition-all cursor-pointer shrink-0"
+                            >
+                              ✨ 試駕造型
+                            </button>
                           )}
                         </div>
                       </div>

@@ -6034,7 +6034,7 @@ export class GameEngine {
   private drawSnake(ctx: CanvasRenderingContext2D) {
     const time = performance.now() / 1000;
 
-    // 1. Build ordered chain of nodes: [Head, Segment 0, ..., Segment N-1] (自由遊走，無錨點束縛)
+    // 1. Build ordered chain of nodes: [Head, Segment 0, ..., Segment N-1]
     const chainPoints: { x: number; y: number }[] = [
       { x: this.snakeX, y: this.snakeY },
       ...this.segments.map((s) => ({ x: s.x, y: s.y })),
@@ -6043,11 +6043,91 @@ export class GameEngine {
     const M = chainPoints.length;
     if (M < 2) return;
 
+    // Resolve full-body & head palette by equipped avatar skin
+    const avatarId = this.equippedAvatar || 'vanguard_striker';
+    const prismHue = (time * 110) % 360;
+    const isPrism = avatarId === 'prism_overlord';
+
+    let primaryColor = '#00f0ff';
+    let secondaryColor = '#38bdf8';
+    let accentColor = '#67e8f9';
+    let eyeColor = '#00f0ff';
+    let hullFill = 'rgba(6, 26, 46, 0.78)';
+
+    switch (avatarId) {
+      case 'titan_aegis':
+        primaryColor = '#f59e0b';
+        secondaryColor = '#fbbf24';
+        accentColor = '#fef08a';
+        eyeColor = '#fef08a';
+        hullFill = 'rgba(42, 24, 6, 0.84)';
+        break;
+      case 'void_conductor':
+        primaryColor = '#a855f7';
+        secondaryColor = '#c084fc';
+        accentColor = '#e879f9';
+        eyeColor = '#f0abfc';
+        hullFill = 'rgba(26, 10, 48, 0.84)';
+        break;
+      case 'fission_archon':
+        primaryColor = '#ec4899';
+        secondaryColor = '#ef4444';
+        accentColor = '#facc15';
+        eyeColor = '#fef08a';
+        hullFill = 'rgba(46, 8, 22, 0.86)';
+        break;
+      case 'jade_dragon':
+        primaryColor = '#10b981';
+        secondaryColor = '#34d399';
+        accentColor = '#fde047';
+        eyeColor = '#fde047';
+        hullFill = 'rgba(5, 38, 28, 0.84)';
+        break;
+      case 'frost_wyrm':
+        primaryColor = '#38bdf8';
+        secondaryColor = '#bae6fd';
+        accentColor = '#ffffff';
+        eyeColor = '#e0f2fe';
+        hullFill = 'rgba(10, 32, 58, 0.84)';
+        break;
+      case 'solar_phoenix':
+        primaryColor = '#f97316';
+        secondaryColor = '#facc15';
+        accentColor = '#fef08a';
+        eyeColor = '#ffffff';
+        hullFill = 'rgba(52, 18, 6, 0.84)';
+        break;
+      case 'cyber_samurai':
+        primaryColor = '#f8fafc';
+        secondaryColor = '#f43f5e';
+        accentColor = '#fb7185';
+        eyeColor = '#f43f5e';
+        hullFill = 'rgba(24, 14, 28, 0.88)';
+        break;
+      case 'prism_overlord':
+        primaryColor = `hsl(${prismHue}, 95%, 62%)`;
+        secondaryColor = `hsl(${(prismHue + 90) % 360}, 95%, 66%)`;
+        accentColor = `hsl(${(prismHue + 180) % 360}, 95%, 74%)`;
+        eyeColor = '#ffffff';
+        hullFill = 'rgba(18, 12, 36, 0.84)';
+        break;
+      default: // vanguard_striker
+        primaryColor = '#00f0ff';
+        secondaryColor = '#38bdf8';
+        accentColor = '#67e8f9';
+        eyeColor = '#00f0ff';
+        hullFill = 'rgba(6, 26, 46, 0.78)';
+        break;
+    }
+
     // 2. Compute normal vectors and multi-rail coordinates along the spine
     const leftRails: { x: number; y: number }[] = [];
     const rightRails: { x: number; y: number }[] = [];
     const innerLeftRails: { x: number; y: number }[] = [];
     const innerRightRails: { x: number; y: number }[] = [];
+    const segDirs: { dx: number; dy: number; nx: number; ny: number; w: number }[] = [];
+
+    const headWidthBase = avatarId === 'titan_aegis' ? 27 : avatarId === 'fission_archon' || avatarId === 'prism_overlord' ? 25 : 23;
 
     for (let i = 0; i < M; i++) {
       let tx: number, ty: number;
@@ -6063,73 +6143,194 @@ export class GameEngine {
       }
 
       const len = Math.hypot(tx, ty) || 1;
-      const nx = -ty / len;
-      const ny = tx / len;
+      const dx = tx / len;
+      const dy = ty / len;
+      const nx = -dy;
+      const ny = dx;
 
-      // Width tapers smoothly from 23px near head down to 13px at core mooring
       const t = i / (M - 1);
-      const w = 23 * (1 - t) + 13 * t;
+      const w = headWidthBase * (1 - t) + 12 * t;
 
+      segDirs.push({ dx, dy, nx, ny, w });
       leftRails.push({ x: chainPoints[i].x + nx * w, y: chainPoints[i].y + ny * w });
       rightRails.push({ x: chainPoints[i].x - nx * w, y: chainPoints[i].y - ny * w });
       innerLeftRails.push({ x: chainPoints[i].x + nx * (w * 0.45), y: chainPoints[i].y + ny * (w * 0.45) });
       innerRightRails.push({ x: chainPoints[i].x - nx * (w * 0.45), y: chainPoints[i].y - ny * (w * 0.45) });
     }
 
-    // --- NEON LAYER 1: Transverse Exoskeleton Cross-Truss (Chevron Space-Frame) ---
+    // --- LAYER 0: Solid 3D Translucent Armored Hull Body Fill + Tapered Tail Fin ---
     ctx.save();
-    ctx.strokeStyle = '#00f0ff40';
+    ctx.fillStyle = hullFill;
+    ctx.beginPath();
+    ctx.moveTo(leftRails[0].x, leftRails[0].y);
+    for (let i = 1; i < M; i++) ctx.lineTo(leftRails[i].x, leftRails[i].y);
+    // Tapered glowing tail spear at the back
+    const tailPt = chainPoints[M - 1];
+    const tailDir = segDirs[M - 1];
+    const tailTipX = tailPt.x + tailDir.dx * 28;
+    const tailTipY = tailPt.y + tailDir.dy * 28;
+    ctx.lineTo(tailTipX, tailTipY);
+    for (let i = M - 1; i >= 0; i--) ctx.lineTo(rightRails[i].x, rightRails[i].y);
+    ctx.closePath();
+    ctx.fill();
+
+    // Glowing Tail Fin outline
+    ctx.strokeStyle = primaryColor;
+    ctx.shadowColor = primaryColor;
+    ctx.shadowBlur = 12;
+    ctx.lineWidth = 2.4;
+    ctx.beginPath();
+    ctx.moveTo(leftRails[M - 1].x, leftRails[M - 1].y);
+    ctx.lineTo(tailTipX, tailTipY);
+    ctx.lineTo(rightRails[M - 1].x, rightRails[M - 1].y);
+    ctx.stroke();
+
+    // --- LAYER 1: Skin-Specific Body Scales / Armor Plates / Fins / Spikes ---
+    ctx.shadowBlur = 0;
+    for (let i = 1; i < M; i++) {
+      const p = chainPoints[i];
+      const { dx, dy, nx, ny, w } = segDirs[i];
+      const segColor = isPrism ? `hsl(${(prismHue + i * 24) % 360}, 95%, 64%)` : primaryColor;
+
+      if (avatarId === 'titan_aegis') {
+        // Heavy Golden Side Shield Plates
+        ctx.strokeStyle = accentColor;
+        ctx.lineWidth = 3.2;
+        ctx.beginPath();
+        ctx.moveTo(p.x + nx * (w + 4) - dx * 6, p.y + ny * (w + 4) - dy * 6);
+        ctx.lineTo(p.x + nx * (w + 4) + dx * 6, p.y + ny * (w + 4) + dy * 6);
+        ctx.moveTo(p.x - nx * (w + 4) - dx * 6, p.y - ny * (w + 4) - dy * 6);
+        ctx.lineTo(p.x - nx * (w + 4) + dx * 6, p.y - ny * (w + 4) + dy * 6);
+        ctx.stroke();
+      } else if (avatarId === 'jade_dragon') {
+        // Overlapping Emerald & Gold Diamond Dragon Scales
+        ctx.strokeStyle = i % 2 === 0 ? accentColor : secondaryColor;
+        ctx.lineWidth = 1.8;
+        ctx.beginPath();
+        ctx.moveTo(p.x - dx * 9, p.y - dy * 9);
+        ctx.lineTo(p.x + nx * (w * 0.85), p.y + ny * (w * 0.85));
+        ctx.lineTo(p.x + dx * 11, p.y + dy * 11);
+        ctx.lineTo(p.x - nx * (w * 0.85), p.y - ny * (w * 0.85));
+        ctx.closePath();
+        ctx.stroke();
+      } else if (avatarId === 'frost_wyrm') {
+        // Swept-back Crystalline Icicle Spikes on both sides
+        ctx.fillStyle = secondaryColor;
+        ctx.beginPath();
+        ctx.moveTo(leftRails[i].x, leftRails[i].y);
+        ctx.lineTo(p.x + nx * (w + 13) + dx * 10, p.y + ny * (w + 13) + dy * 10);
+        ctx.lineTo(p.x + nx * (w * 0.8) + dx * 6, p.y + ny * (w * 0.8) + dy * 6);
+        ctx.closePath();
+        ctx.fill();
+        ctx.beginPath();
+        ctx.moveTo(rightRails[i].x, rightRails[i].y);
+        ctx.lineTo(p.x - nx * (w + 13) + dx * 10, p.y - ny * (w + 13) + dy * 10);
+        ctx.lineTo(p.x - nx * (w * 0.8) + dx * 6, p.y - ny * (w * 0.8) + dy * 6);
+        ctx.closePath();
+        ctx.fill();
+      } else if (avatarId === 'solar_phoenix') {
+        // Flaming Swept Feather Plumes on alternating segments
+        if (i % 2 === 1) {
+          ctx.strokeStyle = secondaryColor;
+          ctx.lineWidth = 2.6;
+          ctx.beginPath();
+          ctx.moveTo(leftRails[i].x, leftRails[i].y);
+          ctx.lineTo(p.x + nx * (w + 16) + dx * 14, p.y + ny * (w + 16) + dy * 14);
+          ctx.moveTo(rightRails[i].x, rightRails[i].y);
+          ctx.lineTo(p.x - nx * (w + 16) + dx * 14, p.y - ny * (w + 16) + dy * 14);
+          ctx.stroke();
+        }
+      } else if (avatarId === 'cyber_samurai') {
+        // Layered Samurai Lamellar Chevron Plates with Crimson Trim
+        ctx.strokeStyle = secondaryColor;
+        ctx.lineWidth = 2.2;
+        ctx.beginPath();
+        ctx.moveTo(leftRails[i].x, leftRails[i].y);
+        ctx.lineTo(p.x - dx * 8, p.y - dy * 8);
+        ctx.lineTo(rightRails[i].x, rightRails[i].y);
+        ctx.stroke();
+      } else if (avatarId === 'fission_archon') {
+        // Jagged Crimson Sawtooth Fins
+        ctx.strokeStyle = accentColor;
+        ctx.lineWidth = 2.0;
+        ctx.beginPath();
+        ctx.moveTo(leftRails[i].x, leftRails[i].y);
+        ctx.lineTo(p.x + nx * (w + 10) + dx * 4, p.y + ny * (w + 10) + dy * 4);
+        ctx.moveTo(rightRails[i].x, rightRails[i].y);
+        ctx.lineTo(p.x - nx * (w + 10) + dx * 4, p.y - ny * (w + 10) + dy * 4);
+        ctx.stroke();
+      } else if (avatarId === 'void_conductor') {
+        // Orbiting Quantum Violet Shards
+        if (i % 2 === 0) {
+          const orbit = Math.sin(time * 5 + i) * 7;
+          ctx.fillStyle = accentColor;
+          ctx.beginPath();
+          ctx.arc(p.x + nx * (w + 10 + orbit), p.y + ny * (w + 10 + orbit), 2.8, 0, Math.PI * 2);
+          ctx.arc(p.x - nx * (w + 10 - orbit), p.y - ny * (w + 10 - orbit), 2.8, 0, Math.PI * 2);
+          ctx.fill();
+        }
+      } else if (isPrism) {
+        // Iridescent Rainbow Prism Scales
+        ctx.strokeStyle = segColor;
+        ctx.lineWidth = 2.2;
+        ctx.beginPath();
+        ctx.moveTo(leftRails[i].x, leftRails[i].y);
+        ctx.lineTo(p.x - dx * 9, p.y - dy * 9);
+        ctx.lineTo(rightRails[i].x, rightRails[i].y);
+        ctx.stroke();
+      } else {
+        // SV-01 Striker: Sleek Aerodynamic Stabilizer Winglets
+        if (i % 2 === 1) {
+          ctx.strokeStyle = secondaryColor;
+          ctx.lineWidth = 2.0;
+          ctx.beginPath();
+          ctx.moveTo(leftRails[i].x, leftRails[i].y);
+          ctx.lineTo(p.x + nx * (w + 9) + dx * 8, p.y + ny * (w + 9) + dy * 8);
+          ctx.moveTo(rightRails[i].x, rightRails[i].y);
+          ctx.lineTo(p.x - nx * (w + 9) + dx * 8, p.y - ny * (w + 9) + dy * 8);
+          ctx.stroke();
+        }
+      }
+    }
+
+    // --- LAYER 2: Transverse Exoskeleton Cross-Truss & Rib Rungs ---
+    ctx.strokeStyle = primaryColor;
+    ctx.globalAlpha = 0.35;
     ctx.lineWidth = 1.6;
     ctx.beginPath();
     for (let i = 0; i < M - 1; i++) {
-      // Diagonal cross-bracing
       ctx.moveTo(leftRails[i].x, leftRails[i].y);
       ctx.lineTo(rightRails[i + 1].x, rightRails[i + 1].y);
       ctx.moveTo(rightRails[i].x, rightRails[i].y);
       ctx.lineTo(leftRails[i + 1].x, leftRails[i + 1].y);
     }
     ctx.stroke();
+    ctx.globalAlpha = 1;
 
-    // --- NEON LAYER 2: Transverse Rib Rungs with Diamond Terminals ---
     for (let i = 0; i < M; i++) {
-      ctx.strokeStyle = '#38bdf888';
-      ctx.lineWidth = 2.2;
+      const ribCol = isPrism ? `hsl(${(prismHue + i * 24) % 360}, 95%, 65%)` : secondaryColor;
+      ctx.strokeStyle = ribCol;
+      ctx.globalAlpha = 0.55;
+      ctx.lineWidth = 2.0;
       ctx.beginPath();
       ctx.moveTo(leftRails[i].x, leftRails[i].y);
       ctx.lineTo(rightRails[i].x, rightRails[i].y);
       ctx.stroke();
 
-      // Diamond joint terminals on outer rails
-      ctx.fillStyle = '#00f0ff';
+      ctx.globalAlpha = 1;
+      ctx.fillStyle = accentColor;
       ctx.beginPath();
-      ctx.arc(leftRails[i].x, leftRails[i].y, 2.5, 0, Math.PI * 2);
-      ctx.arc(rightRails[i].x, rightRails[i].y, 2.5, 0, Math.PI * 2);
+      ctx.arc(leftRails[i].x, leftRails[i].y, 2.6, 0, Math.PI * 2);
+      ctx.arc(rightRails[i].x, rightRails[i].y, 2.6, 0, Math.PI * 2);
       ctx.fill();
     }
 
-    // --- NEON LAYER 3: Dual Outer Glowing Structural Rails (3-pass bloom + line) ---
-    // Pass A: Soft Neon Bloom
-    ctx.shadowColor = '#00f0ff';
+    // --- LAYER 3: Dual Outer Glowing Structural Rails (3-pass bloom + laser + core) ---
+    ctx.shadowColor = primaryColor;
     ctx.shadowBlur = 16;
-    ctx.strokeStyle = '#00f0ff66';
-    ctx.lineWidth = 6;
-
-    // Left outer bloom
-    ctx.beginPath();
-    ctx.moveTo(leftRails[0].x, leftRails[0].y);
-    for (let i = 1; i < M; i++) ctx.lineTo(leftRails[i].x, leftRails[i].y);
-    ctx.stroke();
-
-    // Right outer bloom
-    ctx.beginPath();
-    ctx.moveTo(rightRails[0].x, rightRails[0].y);
-    for (let i = 1; i < M; i++) ctx.lineTo(rightRails[i].x, rightRails[i].y);
-    ctx.stroke();
-
-    // Pass B: Vibrant Laser Rail
-    ctx.shadowBlur = 6;
-    ctx.strokeStyle = '#00f0ff';
-    ctx.lineWidth = 2.5;
+    ctx.strokeStyle = primaryColor;
+    ctx.globalAlpha = 0.42;
+    ctx.lineWidth = 6.5;
 
     ctx.beginPath();
     ctx.moveTo(leftRails[0].x, leftRails[0].y);
@@ -6141,9 +6342,23 @@ export class GameEngine {
     for (let i = 1; i < M; i++) ctx.lineTo(rightRails[i].x, rightRails[i].y);
     ctx.stroke();
 
-    // Pass C: Superconducting White-hot Core Rail Filament
+    ctx.globalAlpha = 1;
+    ctx.shadowBlur = 8;
+    ctx.strokeStyle = primaryColor;
+    ctx.lineWidth = 2.8;
+
+    ctx.beginPath();
+    ctx.moveTo(leftRails[0].x, leftRails[0].y);
+    for (let i = 1; i < M; i++) ctx.lineTo(leftRails[i].x, leftRails[i].y);
+    ctx.stroke();
+
+    ctx.beginPath();
+    ctx.moveTo(rightRails[0].x, rightRails[0].y);
+    for (let i = 1; i < M; i++) ctx.lineTo(rightRails[i].x, rightRails[i].y);
+    ctx.stroke();
+
     ctx.shadowBlur = 0;
-    ctx.strokeStyle = '#ffffffcc';
+    ctx.strokeStyle = 'rgba(255, 255, 255, 0.8)';
     ctx.lineWidth = 1.0;
 
     ctx.beginPath();
@@ -6156,11 +6371,12 @@ export class GameEngine {
     for (let i = 1; i < M; i++) ctx.lineTo(rightRails[i].x, rightRails[i].y);
     ctx.stroke();
 
-    // --- NEON LAYER 4: Dual Inner Pulsing Data/Energy Conduits ---
+    // --- LAYER 4: Dual Inner Pulsing Data/Energy Conduits ---
     ctx.setLineDash([6, 6]);
-    ctx.lineDashOffset = -time * 50;
-    ctx.strokeStyle = '#67e8f9b8';
-    ctx.lineWidth = 1.5;
+    ctx.lineDashOffset = -time * 55;
+    ctx.strokeStyle = accentColor;
+    ctx.globalAlpha = 0.72;
+    ctx.lineWidth = 1.6;
 
     ctx.beginPath();
     ctx.moveTo(innerLeftRails[0].x, innerLeftRails[0].y);
@@ -6172,12 +6388,13 @@ export class GameEngine {
     for (let i = 1; i < M; i++) ctx.lineTo(innerRightRails[i].x, innerRightRails[i].y);
     ctx.stroke();
     ctx.setLineDash([]);
+    ctx.globalAlpha = 1;
 
-    // --- NEON LAYER 5: Central Crackling Electric Plasma Spine ---
+    // --- LAYER 5: Central Crackling Plasma Spine ---
     ctx.strokeStyle = '#ffffff';
-    ctx.shadowColor = '#00f0ff';
+    ctx.shadowColor = primaryColor;
     ctx.shadowBlur = 10;
-    ctx.lineWidth = 1.8;
+    ctx.lineWidth = 2.0;
     ctx.beginPath();
     ctx.moveTo(chainPoints[0].x, chainPoints[0].y);
     for (let i = 1; i < M; i++) {
@@ -6190,16 +6407,15 @@ export class GameEngine {
     ctx.stroke();
     ctx.restore();
 
-    // --- NEON LAYER 6: Wireframe Turret Hardpoints along segments ---
+    // --- LAYER 6: Wireframe Turret Hardpoints along segments ---
     for (let i = 0; i < this.segments.length; i++) {
       const seg = this.segments[i];
       const def = TURRET_CATALOG[seg.turretType];
-      const turretColor = def ? def.color : '#00f0ff';
+      const turretColor = def ? def.color : primaryColor;
 
       ctx.save();
       ctx.translate(seg.x, seg.y);
 
-      // Wireframe rotating hexagon node
       ctx.rotate(seg.angle);
       ctx.shadowColor = turretColor;
       ctx.shadowBlur = 8;
@@ -6218,17 +6434,14 @@ export class GameEngine {
       ctx.closePath();
       ctx.stroke();
 
-      // Inner wireframe reticle
       ctx.strokeStyle = '#ffffffaa';
       ctx.lineWidth = 1.0;
       ctx.beginPath();
       ctx.arc(0, 0, 6, 0, Math.PI * 2);
       ctx.stroke();
 
-      // Rotate to turret target angle for dual-rail laser barrels
       ctx.rotate(seg.targetAngle - seg.angle);
 
-      // Dual-line neon turret cannon barrels
       ctx.strokeStyle = turretColor;
       ctx.lineWidth = 2.2;
       ctx.beginPath();
@@ -6236,21 +6449,18 @@ export class GameEngine {
       ctx.lineTo(19, -4);
       ctx.moveTo(3, 4);
       ctx.lineTo(19, 4);
-      // Accelerator coil rungs
       ctx.moveTo(8, -6);
       ctx.lineTo(8, 6);
       ctx.moveTo(14, -6);
       ctx.lineTo(14, 6);
       ctx.stroke();
 
-      // White-hot muzzle tip
       ctx.fillStyle = '#ffffff';
       ctx.beginPath();
       ctx.arc(19, -4, 1.5, 0, Math.PI * 2);
       ctx.arc(19, 4, 1.5, 0, Math.PI * 2);
       ctx.fill();
 
-      // Subtle holographic targeting laser sight line
       ctx.setLineDash([4, 6]);
       ctx.strokeStyle = turretColor + '44';
       ctx.lineWidth = 1;
@@ -6262,215 +6472,354 @@ export class GameEngine {
       ctx.restore();
     }
 
-    // --- NEON LAYER 8: Snake Head (Neon Cyber Dreadnought Dragon Warhead - Models tailored by Avatar) ---
+    // --- LAYER 8: Snake Head (Bespoke 3D Cyber Warhead per Avatar Skin) ---
     ctx.save();
     ctx.translate(this.snakeX, this.snakeY);
     ctx.rotate(this.snakeAngle);
 
-    const avatarId = this.equippedAvatar || 'vanguard_striker';
-    let primaryHeadColor = '#00f0ff';
-    let secondaryHeadColor = '#38bdf8';
-    let eyeColor = '#00f0ff';
-
-    if (avatarId === 'titan_aegis') {
-      primaryHeadColor = '#38bdf8'; // Heavy Cobalt
-      secondaryHeadColor = '#60a5fa';
-      eyeColor = '#93c5fd';
-    } else if (avatarId === 'void_conductor') {
-      primaryHeadColor = '#2563eb'; // Deep Quantum Blue
-      secondaryHeadColor = '#38bdf8';
-      eyeColor = '#00f0ff';
-    } else if (avatarId === 'fission_archon') {
-      primaryHeadColor = '#1d4ed8'; // Imperial Royal Blue
-      secondaryHeadColor = '#67e8f9';
-      eyeColor = '#ffffff';
-    }
-
     if (this.isDashing) {
-      // 衝刺狀態：機械血盆大口完全張開！展開機械獠牙與狂暴吞噬漩渦
-      ctx.shadowColor = '#00f0ff';
+      // 衝刺狀態：機械血盆大口完全張開！配合造型專屬色系
+      ctx.shadowColor = primaryColor;
       ctx.shadowBlur = 24;
 
-      // 吞噬引力漩渦核心 (Devouring Singularity Vortex - 科技能量藍)
-      const vortexGrad = ctx.createRadialGradient(8, 0, 2, 8, 0, 20);
+      const vortexGrad = ctx.createRadialGradient(8, 0, 2, 8, 0, 22);
       vortexGrad.addColorStop(0, '#ffffff');
-      vortexGrad.addColorStop(0.35, '#00f0ff');
-      vortexGrad.addColorStop(0.85, '#1e40af');
+      vortexGrad.addColorStop(0.35, primaryColor);
+      vortexGrad.addColorStop(0.85, secondaryColor);
       vortexGrad.addColorStop(1, 'transparent');
       ctx.fillStyle = vortexGrad;
       ctx.beginPath();
-      ctx.arc(8, 0, 20, 0, Math.PI * 2);
+      ctx.arc(8, 0, 22, 0, Math.PI * 2);
       ctx.fill();
 
-      // 上顎 (Upper Jaw - 張開朝上)
-      ctx.strokeStyle = primaryHeadColor;
-      ctx.lineWidth = 3.2;
+      ctx.strokeStyle = primaryColor;
+      ctx.lineWidth = 3.4;
       ctx.beginPath();
-      ctx.moveTo(SNAKE_HEAD_RADIUS + 22, -14); // 上大獠牙尖端
+      ctx.moveTo(SNAKE_HEAD_RADIUS + 24, -15);
       ctx.lineTo(SNAKE_HEAD_RADIUS + 4, -6);
-      ctx.lineTo(2, -SNAKE_HEAD_RADIUS - 4);
+      ctx.lineTo(2, -SNAKE_HEAD_RADIUS - 5);
       ctx.lineTo(-SNAKE_HEAD_RADIUS + 6, -SNAKE_HEAD_RADIUS);
       ctx.lineTo(-SNAKE_HEAD_RADIUS - 2, 0);
       ctx.stroke();
 
-      // 下顎 (Lower Jaw - 張開朝下)
       ctx.beginPath();
-      ctx.moveTo(SNAKE_HEAD_RADIUS + 22, 14); // 下大獠牙尖端
+      ctx.moveTo(SNAKE_HEAD_RADIUS + 24, 15);
       ctx.lineTo(SNAKE_HEAD_RADIUS + 4, 6);
-      ctx.lineTo(2, SNAKE_HEAD_RADIUS + 4);
+      ctx.lineTo(2, SNAKE_HEAD_RADIUS + 5);
       ctx.lineTo(-SNAKE_HEAD_RADIUS + 6, SNAKE_HEAD_RADIUS);
       ctx.lineTo(-SNAKE_HEAD_RADIUS - 2, 0);
       ctx.stroke();
 
-      // 機械獠牙齒列 (Razor Cyber Fangs)
       ctx.fillStyle = '#ffffff';
-      // 上排獠牙
       for (let f = 0; f < 3; f++) {
         const fx = 8 + f * 5;
         const fy = -10 + f * 1.5;
         ctx.beginPath();
         ctx.moveTo(fx, fy);
-        ctx.lineTo(fx + 2.5, fy - 6);
+        ctx.lineTo(fx + 2.5, fy - 6.5);
         ctx.lineTo(fx + 5, fy);
         ctx.closePath();
         ctx.fill();
       }
-      // 下排獠牙
       for (let f = 0; f < 3; f++) {
         const fx = 8 + f * 5;
         const fy = 10 - f * 1.5;
         ctx.beginPath();
         ctx.moveTo(fx, fy);
-        ctx.lineTo(fx + 2.5, fy + 6);
+        ctx.lineTo(fx + 2.5, fy + 6.5);
         ctx.lineTo(fx + 5, fy);
         ctx.closePath();
         ctx.fill();
       }
 
-      // 狂暴霓虹眼 (Furious Cyan Eyes)
       ctx.fillStyle = eyeColor;
       ctx.shadowColor = eyeColor;
       ctx.shadowBlur = 14;
-      ctx.fillRect(8, -14, 8, 3.5);
-      ctx.fillRect(8, 11, 8, 3.5);
+      ctx.fillRect(8, -14, 9, 3.8);
+      ctx.fillRect(8, 11, 9, 3.8);
     } else {
-      // 正常閉合狀態：根據機型展現專屬流線造型與裝甲輪廓
-      ctx.shadowColor = primaryHeadColor;
-      ctx.shadowBlur = 16;
-      ctx.strokeStyle = primaryHeadColor;
-      ctx.lineWidth = 2.8;
+      ctx.shadowColor = primaryColor;
+      ctx.shadowBlur = 18;
+      ctx.fillStyle = hullFill;
+      ctx.strokeStyle = primaryColor;
+      ctx.lineWidth = 3.0;
 
       if (avatarId === 'titan_aegis') {
-        // --- SV-02 泰坦重盾：六角厚重裝甲戰艦突擊艦首 + 雙側重裝護盾格柵 ---
+        // --- SV-02 泰坦重盾 (升級版)：黃金六角重裝艦首 + 雙側重盾能量翼 ---
         ctx.beginPath();
-        ctx.moveTo(SNAKE_HEAD_RADIUS + 12, -10);
-        ctx.lineTo(SNAKE_HEAD_RADIUS + 16, 0);
-        ctx.lineTo(SNAKE_HEAD_RADIUS + 12, 10);
-        ctx.lineTo(4, SNAKE_HEAD_RADIUS + 8);
-        ctx.lineTo(-SNAKE_HEAD_RADIUS + 4, SNAKE_HEAD_RADIUS + 6);
-        ctx.lineTo(-SNAKE_HEAD_RADIUS - 4, 0);
-        ctx.lineTo(-SNAKE_HEAD_RADIUS + 4, -SNAKE_HEAD_RADIUS - 6);
-        ctx.lineTo(4, -SNAKE_HEAD_RADIUS - 8);
+        ctx.moveTo(SNAKE_HEAD_RADIUS + 14, -11);
+        ctx.lineTo(SNAKE_HEAD_RADIUS + 19, 0);
+        ctx.lineTo(SNAKE_HEAD_RADIUS + 14, 11);
+        ctx.lineTo(4, SNAKE_HEAD_RADIUS + 10);
+        ctx.lineTo(-SNAKE_HEAD_RADIUS + 3, SNAKE_HEAD_RADIUS + 7);
+        ctx.lineTo(-SNAKE_HEAD_RADIUS - 5, 0);
+        ctx.lineTo(-SNAKE_HEAD_RADIUS + 3, -SNAKE_HEAD_RADIUS - 7);
+        ctx.lineTo(4, -SNAKE_HEAD_RADIUS - 10);
         ctx.closePath();
+        ctx.fill();
         ctx.stroke();
 
-        // 雙側重盾防禦散熱翼 (Heavy Shield Winglets)
-        ctx.strokeStyle = secondaryHeadColor;
-        ctx.lineWidth = 2.0;
-        ctx.strokeRect(-8, -SNAKE_HEAD_RADIUS - 12, 16, 4);
-        ctx.strokeRect(-8, SNAKE_HEAD_RADIUS + 8, 16, 4);
+        ctx.strokeStyle = accentColor;
+        ctx.lineWidth = 2.4;
+        ctx.strokeRect(-10, -SNAKE_HEAD_RADIUS - 15, 20, 5);
+        ctx.strokeRect(-10, SNAKE_HEAD_RADIUS + 10, 20, 5);
 
-        // 內部六角裝甲加強筋
-        ctx.beginPath();
-        ctx.moveTo(SNAKE_HEAD_RADIUS + 16, 0);
-        ctx.lineTo(-4, 0);
-        ctx.moveTo(4, -SNAKE_HEAD_RADIUS - 8);
-        ctx.lineTo(-4, 0);
-        ctx.lineTo(4, SNAKE_HEAD_RADIUS + 8);
-        ctx.stroke();
-      } else if (avatarId === 'void_conductor') {
-        // --- SV-03 虛空超導：幾何晶刃箭頭 + 懸浮環狀量子引力微光光環 ---
-        ctx.beginPath();
-        ctx.moveTo(SNAKE_HEAD_RADIUS + 22, 0); // 銳利超導刺針艦艏
-        ctx.lineTo(SNAKE_HEAD_RADIUS - 6, -SNAKE_HEAD_RADIUS);
-        ctx.lineTo(-2, -SNAKE_HEAD_RADIUS + 2);
-        ctx.lineTo(-SNAKE_HEAD_RADIUS + 4, -SNAKE_HEAD_RADIUS - 4);
-        ctx.lineTo(-SNAKE_HEAD_RADIUS, 0);
-        ctx.lineTo(-SNAKE_HEAD_RADIUS + 4, SNAKE_HEAD_RADIUS + 4);
-        ctx.lineTo(-2, SNAKE_HEAD_RADIUS - 2);
-        ctx.lineTo(SNAKE_HEAD_RADIUS - 6, SNAKE_HEAD_RADIUS);
-        ctx.closePath();
-        ctx.stroke();
-
-        // 量子引力懸浮晶環 (Void Quantum Halo Ring)
-        ctx.strokeStyle = secondaryHeadColor;
-        ctx.lineWidth = 1.6;
-        ctx.setLineDash([4, 4]);
-        ctx.beginPath();
-        ctx.arc(-2, 0, SNAKE_HEAD_RADIUS + 12, 0, Math.PI * 2);
-        ctx.stroke();
-        ctx.setLineDash([]);
-      } else if (avatarId === 'fission_archon') {
-        // --- SV-04 裂變巨神：四聯鋸齒毀滅皇冠龍首 + 側向外擴衝角 ---
-        ctx.beginPath();
-        ctx.moveTo(SNAKE_HEAD_RADIUS + 24, 0); // 帝王龍冠主角
-        ctx.lineTo(SNAKE_HEAD_RADIUS + 8, -6);
-        ctx.lineTo(SNAKE_HEAD_RADIUS + 18, -16); // 左側上巨角
-        ctx.lineTo(2, -SNAKE_HEAD_RADIUS - 6);
-        ctx.lineTo(-6, -SNAKE_HEAD_RADIUS - 10); // 左側後翼角
-        ctx.lineTo(-SNAKE_HEAD_RADIUS + 2, -SNAKE_HEAD_RADIUS);
-        ctx.lineTo(-SNAKE_HEAD_RADIUS - 4, 0);
-        ctx.lineTo(-SNAKE_HEAD_RADIUS + 2, SNAKE_HEAD_RADIUS);
-        ctx.lineTo(-6, SNAKE_HEAD_RADIUS + 10); // 右側後翼角
-        ctx.lineTo(2, SNAKE_HEAD_RADIUS + 6);
-        ctx.lineTo(SNAKE_HEAD_RADIUS + 18, 16); // 右側上巨角
-        ctx.lineTo(SNAKE_HEAD_RADIUS + 8, 6);
-        ctx.closePath();
-        ctx.stroke();
-
-        // 毀滅晶核裂痕 (Fission Rift Core)
-        ctx.strokeStyle = '#ffffff';
+        ctx.strokeStyle = secondaryColor;
         ctx.lineWidth = 1.8;
         ctx.beginPath();
-        ctx.moveTo(SNAKE_HEAD_RADIUS + 12, 0);
-        ctx.lineTo(4, -4);
-        ctx.lineTo(0, 4);
-        ctx.lineTo(-8, 0);
+        ctx.moveTo(SNAKE_HEAD_RADIUS + 19, 0);
+        ctx.lineTo(-6, 0);
+        ctx.moveTo(4, -SNAKE_HEAD_RADIUS - 10);
+        ctx.lineTo(-4, 0);
+        ctx.lineTo(4, SNAKE_HEAD_RADIUS + 10);
         ctx.stroke();
-      } else {
-        // --- SV-01 先鋒獵手：經典巡航高速截擊流線戰艦艏 ---
+      } else if (avatarId === 'void_conductor') {
+        // --- SV-03 虛空超導 (升級版)：紫晶銳利星針 + 雙反向旋轉量子星環 ---
         ctx.beginPath();
-        ctx.moveTo(SNAKE_HEAD_RADIUS + 16, 0); // Extended prow beak
-        ctx.lineTo(SNAKE_HEAD_RADIUS - 4, -SNAKE_HEAD_RADIUS - 2);
-        ctx.lineTo(-SNAKE_HEAD_RADIUS + 8, -SNAKE_HEAD_RADIUS + 4);
+        ctx.moveTo(SNAKE_HEAD_RADIUS + 25, 0);
+        ctx.lineTo(SNAKE_HEAD_RADIUS - 5, -SNAKE_HEAD_RADIUS - 2);
+        ctx.lineTo(-2, -SNAKE_HEAD_RADIUS + 2);
+        ctx.lineTo(-SNAKE_HEAD_RADIUS + 2, -SNAKE_HEAD_RADIUS - 6);
         ctx.lineTo(-SNAKE_HEAD_RADIUS - 2, 0);
-        ctx.lineTo(-SNAKE_HEAD_RADIUS + 8, SNAKE_HEAD_RADIUS - 4);
-        ctx.lineTo(SNAKE_HEAD_RADIUS - 4, SNAKE_HEAD_RADIUS + 2);
+        ctx.lineTo(-SNAKE_HEAD_RADIUS + 2, SNAKE_HEAD_RADIUS + 6);
+        ctx.lineTo(-2, SNAKE_HEAD_RADIUS - 2);
+        ctx.lineTo(SNAKE_HEAD_RADIUS - 5, SNAKE_HEAD_RADIUS + 2);
         ctx.closePath();
+        ctx.fill();
         ctx.stroke();
 
-        // Inner faceted wireframe armor lines
-        ctx.strokeStyle = secondaryHeadColor + 'aa';
-        ctx.lineWidth = 1.5;
+        ctx.save();
+        ctx.rotate(time * 2.2);
+        ctx.strokeStyle = secondaryColor;
+        ctx.lineWidth = 1.8;
+        ctx.setLineDash([5, 5]);
         ctx.beginPath();
-        ctx.moveTo(SNAKE_HEAD_RADIUS + 16, 0);
+        ctx.arc(-2, 0, SNAKE_HEAD_RADIUS + 13, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.restore();
+
+        ctx.save();
+        ctx.rotate(-time * 3.1);
+        ctx.strokeStyle = accentColor;
+        ctx.lineWidth = 1.4;
+        ctx.setLineDash([3, 7]);
+        ctx.beginPath();
+        ctx.arc(-2, 0, SNAKE_HEAD_RADIUS + 19, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.restore();
+      } else if (avatarId === 'fission_archon') {
+        // --- SV-04 裂變巨神 (升級版)：緋紅鋸齒帝王龍冠 + 熔岩裂隙核 ---
+        ctx.beginPath();
+        ctx.moveTo(SNAKE_HEAD_RADIUS + 26, 0);
+        ctx.lineTo(SNAKE_HEAD_RADIUS + 9, -6);
+        ctx.lineTo(SNAKE_HEAD_RADIUS + 20, -18);
+        ctx.lineTo(2, -SNAKE_HEAD_RADIUS - 7);
+        ctx.lineTo(-8, -SNAKE_HEAD_RADIUS - 12);
+        ctx.lineTo(-SNAKE_HEAD_RADIUS + 2, -SNAKE_HEAD_RADIUS);
+        ctx.lineTo(-SNAKE_HEAD_RADIUS - 5, 0);
+        ctx.lineTo(-SNAKE_HEAD_RADIUS + 2, SNAKE_HEAD_RADIUS);
+        ctx.lineTo(-8, SNAKE_HEAD_RADIUS + 12);
+        ctx.lineTo(2, SNAKE_HEAD_RADIUS + 7);
+        ctx.lineTo(SNAKE_HEAD_RADIUS + 20, 18);
+        ctx.lineTo(SNAKE_HEAD_RADIUS + 9, 6);
+        ctx.closePath();
+        ctx.fill();
+        ctx.stroke();
+
+        ctx.strokeStyle = accentColor;
+        ctx.lineWidth = 2.2;
+        ctx.beginPath();
+        ctx.moveTo(SNAKE_HEAD_RADIUS + 14, 0);
+        ctx.lineTo(5, -5);
+        ctx.lineTo(0, 5);
+        ctx.lineTo(-10, 0);
+        ctx.stroke();
+      } else if (avatarId === 'jade_dragon') {
+        // --- SV-05 蒼龍星鱗：東方神龍首 + 雙金龍角 + 動態飄逸龍鬚 ---
+        ctx.beginPath();
+        ctx.moveTo(SNAKE_HEAD_RADIUS + 20, 0);
+        ctx.lineTo(SNAKE_HEAD_RADIUS + 4, -12);
+        ctx.lineTo(0, -SNAKE_HEAD_RADIUS - 3);
+        ctx.lineTo(-SNAKE_HEAD_RADIUS + 4, -SNAKE_HEAD_RADIUS + 2);
+        ctx.lineTo(-SNAKE_HEAD_RADIUS - 3, 0);
+        ctx.lineTo(-SNAKE_HEAD_RADIUS + 4, SNAKE_HEAD_RADIUS - 2);
+        ctx.lineTo(0, SNAKE_HEAD_RADIUS + 3);
+        ctx.lineTo(SNAKE_HEAD_RADIUS + 4, 12);
+        ctx.closePath();
+        ctx.fill();
+        ctx.stroke();
+
+        // Curved Golden Dragon Antlers (金龍角)
+        ctx.strokeStyle = accentColor;
+        ctx.lineWidth = 2.8;
+        ctx.beginPath();
+        ctx.moveTo(-2, -12);
+        ctx.quadraticCurveTo(-14, -26, -26, -20);
+        ctx.moveTo(-12, -21);
+        ctx.lineTo(-18, -30);
+        ctx.moveTo(-2, 12);
+        ctx.quadraticCurveTo(-14, 26, -26, 20);
+        ctx.moveTo(-12, 21);
+        ctx.lineTo(-18, 30);
+        ctx.stroke();
+
+        // Flowing Animated Dragon Whiskers (飄逸龍鬚)
+        const wave = Math.sin(time * 9) * 5;
+        ctx.strokeStyle = secondaryColor;
+        ctx.lineWidth = 2.0;
+        ctx.beginPath();
+        ctx.moveTo(SNAKE_HEAD_RADIUS + 10, -8);
+        ctx.quadraticCurveTo(4, -24 + wave, -16, -28 - wave);
+        ctx.moveTo(SNAKE_HEAD_RADIUS + 10, 8);
+        ctx.quadraticCurveTo(4, 24 - wave, -16, 28 + wave);
+        ctx.stroke();
+      } else if (avatarId === 'frost_wyrm') {
+        // --- SV-06 霜穹冰龍：極寒冰晶稜首 + 多層冰棘皇冠 ---
+        ctx.beginPath();
+        ctx.moveTo(SNAKE_HEAD_RADIUS + 26, 0);
+        ctx.lineTo(SNAKE_HEAD_RADIUS + 2, -11);
+        ctx.lineTo(-4, -SNAKE_HEAD_RADIUS - 8);
+        ctx.lineTo(-14, -SNAKE_HEAD_RADIUS - 14);
+        ctx.lineTo(-SNAKE_HEAD_RADIUS + 2, -SNAKE_HEAD_RADIUS + 2);
+        ctx.lineTo(-SNAKE_HEAD_RADIUS - 6, 0);
+        ctx.lineTo(-SNAKE_HEAD_RADIUS + 2, SNAKE_HEAD_RADIUS - 2);
+        ctx.lineTo(-14, SNAKE_HEAD_RADIUS + 14);
+        ctx.lineTo(-4, SNAKE_HEAD_RADIUS + 8);
+        ctx.lineTo(SNAKE_HEAD_RADIUS + 2, 11);
+        ctx.closePath();
+        ctx.fill();
+        ctx.stroke();
+
+        ctx.strokeStyle = '#ffffff';
+        ctx.lineWidth = 1.6;
+        ctx.beginPath();
+        ctx.moveTo(SNAKE_HEAD_RADIUS + 26, 0);
+        ctx.lineTo(-SNAKE_HEAD_RADIUS - 6, 0);
+        ctx.moveTo(SNAKE_HEAD_RADIUS + 2, -11);
+        ctx.lineTo(-6, 0);
+        ctx.lineTo(SNAKE_HEAD_RADIUS + 2, 11);
+        ctx.stroke();
+      } else if (avatarId === 'solar_phoenix') {
+        // --- SV-07 熾陽鳳凰：流線鳳喙 + 展開雙層烈焰光翼 ---
+        ctx.beginPath();
+        ctx.moveTo(SNAKE_HEAD_RADIUS + 24, 0);
+        ctx.lineTo(SNAKE_HEAD_RADIUS - 2, -12);
+        ctx.lineTo(-SNAKE_HEAD_RADIUS + 4, -SNAKE_HEAD_RADIUS);
+        ctx.lineTo(-SNAKE_HEAD_RADIUS - 4, 0);
+        ctx.lineTo(-SNAKE_HEAD_RADIUS + 4, SNAKE_HEAD_RADIUS);
+        ctx.lineTo(SNAKE_HEAD_RADIUS - 2, 12);
+        ctx.closePath();
+        ctx.fill();
+        ctx.stroke();
+
+        // Swept Phoenix Energy Wings (熾陽雙翼)
+        const flap = Math.sin(time * 8) * 3;
+        ctx.strokeStyle = secondaryColor;
+        ctx.lineWidth = 2.8;
+        ctx.beginPath();
+        ctx.moveTo(4, -14);
+        ctx.lineTo(-12, -34 + flap);
+        ctx.lineTo(-22, -24 + flap);
+        ctx.moveTo(0, -14);
+        ctx.lineTo(-20, -38 + flap);
+        ctx.moveTo(4, 14);
+        ctx.lineTo(-12, 34 - flap);
+        ctx.lineTo(-22, 24 - flap);
+        ctx.moveTo(0, 14);
+        ctx.lineTo(-20, 38 - flap);
+        ctx.stroke();
+      } else if (avatarId === 'cyber_samurai') {
+        // --- SV-08 朧月機武：武士兜甲 + 銀白新月前立 + 緋櫻光刃 ---
+        ctx.beginPath();
+        ctx.moveTo(SNAKE_HEAD_RADIUS + 18, 0);
+        ctx.lineTo(SNAKE_HEAD_RADIUS - 2, -SNAKE_HEAD_RADIUS);
+        ctx.lineTo(-SNAKE_HEAD_RADIUS + 4, -SNAKE_HEAD_RADIUS - 3);
+        ctx.lineTo(-SNAKE_HEAD_RADIUS - 4, 0);
+        ctx.lineTo(-SNAKE_HEAD_RADIUS + 4, SNAKE_HEAD_RADIUS + 3);
+        ctx.lineTo(SNAKE_HEAD_RADIUS - 2, SNAKE_HEAD_RADIUS);
+        ctx.closePath();
+        ctx.fill();
+        ctx.stroke();
+
+        // Iconic Crescent Kabuto Crest (新月前立)
+        ctx.strokeStyle = secondaryColor;
+        ctx.lineWidth = 3.0;
+        ctx.beginPath();
+        ctx.moveTo(SNAKE_HEAD_RADIUS + 12, -20);
+        ctx.quadraticCurveTo(6, -10, 4, 0);
+        ctx.quadraticCurveTo(6, 10, SNAKE_HEAD_RADIUS + 12, 20);
+        ctx.stroke();
+
+        // Katana Side Blades
+        ctx.strokeStyle = '#ffffff';
+        ctx.lineWidth = 2.0;
+        ctx.beginPath();
+        ctx.moveTo(-4, -SNAKE_HEAD_RADIUS - 4);
+        ctx.lineTo(-24, -SNAKE_HEAD_RADIUS - 14);
+        ctx.moveTo(-4, SNAKE_HEAD_RADIUS + 4);
+        ctx.lineTo(-24, SNAKE_HEAD_RADIUS + 14);
+        ctx.stroke();
+      } else if (isPrism) {
+        // --- SV-09 虹彩星神：稜鏡星冠戰首 + 雙層旋轉全光譜星環 ---
+        ctx.beginPath();
+        ctx.moveTo(SNAKE_HEAD_RADIUS + 26, 0);
+        ctx.lineTo(SNAKE_HEAD_RADIUS + 4, -14);
+        ctx.lineTo(-4, -SNAKE_HEAD_RADIUS - 8);
+        ctx.lineTo(-SNAKE_HEAD_RADIUS - 4, 0);
+        ctx.lineTo(-4, SNAKE_HEAD_RADIUS + 8);
+        ctx.lineTo(SNAKE_HEAD_RADIUS + 4, 14);
+        ctx.closePath();
+        ctx.fill();
+        ctx.stroke();
+
+        ctx.save();
+        ctx.rotate(time * 2.5);
+        ctx.strokeStyle = secondaryColor;
+        ctx.lineWidth = 2.0;
+        ctx.beginPath();
+        for (let k = 0; k < 6; k++) {
+          const a = (k * Math.PI) / 3;
+          const rOuter = SNAKE_HEAD_RADIUS + 18;
+          const rInner = SNAKE_HEAD_RADIUS + 9;
+          ctx.moveTo(Math.cos(a) * rInner, Math.sin(a) * rInner);
+          ctx.lineTo(Math.cos(a) * rOuter, Math.sin(a) * rOuter);
+        }
+        ctx.stroke();
+        ctx.beginPath();
+        ctx.arc(0, 0, SNAKE_HEAD_RADIUS + 14, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.restore();
+      } else {
+        // --- SV-01 先鋒獵手 (升級版)：超導流線艦首 + 雙側進氣翼 ---
+        ctx.beginPath();
+        ctx.moveTo(SNAKE_HEAD_RADIUS + 18, 0);
+        ctx.lineTo(SNAKE_HEAD_RADIUS - 3, -SNAKE_HEAD_RADIUS - 3);
+        ctx.lineTo(-SNAKE_HEAD_RADIUS + 6, -SNAKE_HEAD_RADIUS + 3);
+        ctx.lineTo(-SNAKE_HEAD_RADIUS - 4, 0);
+        ctx.lineTo(-SNAKE_HEAD_RADIUS + 6, SNAKE_HEAD_RADIUS - 3);
+        ctx.lineTo(SNAKE_HEAD_RADIUS - 3, SNAKE_HEAD_RADIUS + 3);
+        ctx.closePath();
+        ctx.fill();
+        ctx.stroke();
+
+        ctx.strokeStyle = secondaryColor;
+        ctx.lineWidth = 1.6;
+        ctx.beginPath();
+        ctx.moveTo(SNAKE_HEAD_RADIUS + 18, 0);
         ctx.lineTo(2, -8);
-        ctx.lineTo(-SNAKE_HEAD_RADIUS + 8, -SNAKE_HEAD_RADIUS + 4);
-
-        ctx.moveTo(SNAKE_HEAD_RADIUS + 16, 0);
+        ctx.lineTo(-SNAKE_HEAD_RADIUS + 6, -SNAKE_HEAD_RADIUS + 3);
+        ctx.moveTo(SNAKE_HEAD_RADIUS + 18, 0);
         ctx.lineTo(2, 8);
-        ctx.lineTo(-SNAKE_HEAD_RADIUS + 8, SNAKE_HEAD_RADIUS - 4);
-
+        ctx.lineTo(-SNAKE_HEAD_RADIUS + 6, SNAKE_HEAD_RADIUS - 3);
         ctx.moveTo(2, -8);
-        ctx.lineTo(-SNAKE_HEAD_RADIUS - 2, 0);
+        ctx.lineTo(-SNAKE_HEAD_RADIUS - 4, 0);
         ctx.lineTo(2, 8);
         ctx.stroke();
       }
 
-      // Twin Heavy Forward Railgun Cannons (Head Arsenal)
-      ctx.strokeStyle = primaryHeadColor;
+      // Twin Forward Railgun Cannons (matching skin primary color)
+      ctx.strokeStyle = primaryColor;
       ctx.lineWidth = 2.2;
-      // Left Railgun
       ctx.beginPath();
       ctx.moveTo(6, -12);
       ctx.lineTo(28, -12);
@@ -6478,7 +6827,6 @@ export class GameEngine {
       ctx.lineTo(12, -9);
       ctx.moveTo(20, -15);
       ctx.lineTo(20, -9);
-      // Right Railgun
       ctx.moveTo(6, 12);
       ctx.lineTo(28, 12);
       ctx.moveTo(12, 9);
@@ -6487,9 +6835,9 @@ export class GameEngine {
       ctx.lineTo(20, 15);
       ctx.stroke();
 
-      // Center Heavy Plasma Mortar Chamber (Pulsing Diamond - Blue/Cyan)
+      // Center Pulsing Energy Core (matching skin accent color)
       const plasmaPulse = (Math.sin(time * 8) + 1) * 2;
-      ctx.strokeStyle = '#38bdf8';
+      ctx.strokeStyle = accentColor;
       ctx.lineWidth = 2.0;
       ctx.beginPath();
       ctx.moveTo(16 + plasmaPulse, 0);
@@ -6502,40 +6850,40 @@ export class GameEngine {
       // Glowing Neon Visor Eyes
       ctx.fillStyle = eyeColor;
       ctx.shadowColor = eyeColor;
-      ctx.shadowBlur = 10;
+      ctx.shadowBlur = 12;
       ctx.beginPath();
       ctx.moveTo(10, -9);
-      ctx.lineTo(15, -7);
-      ctx.lineTo(9, -6);
+      ctx.lineTo(16, -7);
+      ctx.lineTo(9, -5.5);
       ctx.closePath();
       ctx.fill();
 
       ctx.beginPath();
       ctx.moveTo(10, 9);
-      ctx.lineTo(15, 7);
-      ctx.lineTo(9, 6);
+      ctx.lineTo(16, 7);
+      ctx.lineTo(9, 5.5);
       ctx.closePath();
       ctx.fill();
     }
 
-    // Active Resonant Energy Shield Mesh Aura
+    // Active Resonant Energy Shield Mesh Aura (matching skin color)
     if (this.snakeShield > 0) {
-      ctx.shadowColor = '#00f0ff';
+      ctx.shadowColor = primaryColor;
       ctx.shadowBlur = 14;
-      ctx.strokeStyle = '#00f0ff88';
-      ctx.lineWidth = 2.0;
+      ctx.strokeStyle = primaryColor;
+      ctx.globalAlpha = 0.65;
+      ctx.lineWidth = 2.2;
 
-      // Angular forward deflector chevron
       ctx.beginPath();
       ctx.arc(0, 0, SNAKE_HEAD_RADIUS + 16, -Math.PI / 3, Math.PI / 3);
       ctx.stroke();
 
-      // Honeycomb hex ticks on shield
       ctx.setLineDash([4, 6]);
       ctx.beginPath();
       ctx.arc(0, 0, SNAKE_HEAD_RADIUS + 20, -Math.PI / 2.5, Math.PI / 2.5);
       ctx.stroke();
       ctx.setLineDash([]);
+      ctx.globalAlpha = 1;
     }
 
     ctx.restore();

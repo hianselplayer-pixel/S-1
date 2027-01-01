@@ -3,7 +3,7 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import { SerpentAvatar, Talisman, GachaInventory, RARITY_CONFIG } from '../types/gacha';
+import { SerpentAvatar, Talisman, GachaInventory, RARITY_CONFIG, SnakeSkinStyle } from '../types/gacha';
 
 export const SERPENT_AVATARS: Record<string, SerpentAvatar> = {
   vanguard_striker: {
@@ -84,6 +84,106 @@ export const SERPENT_AVATARS: Record<string, SerpentAvatar> = {
       fireRateMult: 1.4,
       critBonus: 0.28,
       specialDesc: '全武器射程 +30%，電漿與雷射附帶星蝕毀滅爆炸。',
+    },
+  },
+  jade_dragon: {
+    id: 'jade_dragon',
+    name: 'SV-05 蒼龍星鱗',
+    title: '翡翠星穹東方神龍',
+    rarity: 'SR',
+    color: '#10b981',
+    glowColor: 'rgba(16, 185, 129, 0.5)',
+    accentColor: '#fde047',
+    skinStyle: 'jade_dragon',
+    description: '覆蓋翡翠菱形龍鱗的東方星龍機體。雙金龍角與飄逸龍鬚隨風翻騰，近戰靈巧強韌。',
+    combatPower: 1120,
+    stats: {
+      hpBonus: 180,
+      speedBonus: 42,
+      damageMult: 1.24,
+      fireRateMult: 1.18,
+      critBonus: 0.12,
+      specialDesc: '蛇身游動加速 +15%，近戰衝撞與包圍絞殺更流暢。',
+    },
+  },
+  frost_wyrm: {
+    id: 'frost_wyrm',
+    name: 'SV-06 霜穹冰龍',
+    title: '絕對零度晶簇巨龍',
+    rarity: 'SSR',
+    color: '#38bdf8',
+    glowColor: 'rgba(56, 189, 248, 0.55)',
+    accentColor: '#e0f2fe',
+    skinStyle: 'frost_wyrm',
+    description: '極地冰晶鍛造的霜龍骨架。全身覆蓋向後延伸的極寒冰棘，所過之處寒霜封鎖敵軍。',
+    combatPower: 1920,
+    stats: {
+      hpBonus: 260,
+      speedBonus: 28,
+      damageMult: 1.38,
+      fireRateMult: 1.22,
+      critBonus: 0.18,
+      specialDesc: '強化冰霜控場與暴擊穿透，極寒晶甲大幅提升續航。',
+    },
+  },
+  solar_phoenix: {
+    id: 'solar_phoenix',
+    name: 'SV-07 熾陽鳳凰',
+    title: '恆星日冕翼神機體',
+    rarity: 'SSR',
+    color: '#f97316',
+    glowColor: 'rgba(249, 115, 22, 0.58)',
+    accentColor: '#facc15',
+    skinStyle: 'solar_phoenix',
+    description: '雙肩展開熾烈光翼的恆星火鳳。金紅羽翼劃破戰場，爆發火力與高速機動兼備。',
+    combatPower: 2150,
+    stats: {
+      hpBonus: 240,
+      speedBonus: 52,
+      damageMult: 1.48,
+      fireRateMult: 1.32,
+      critBonus: 0.22,
+      specialDesc: '高速熾焰突襲機體，大幅提升射速與近戰爆發傷害。',
+    },
+  },
+  cyber_samurai: {
+    id: 'cyber_samurai',
+    name: 'SV-08 朧月機武',
+    title: '白銀櫻刃近戰武神',
+    rarity: 'SSR',
+    color: '#f43f5e',
+    glowColor: 'rgba(244, 63, 94, 0.55)',
+    accentColor: '#f8fafc',
+    skinStyle: 'cyber_samurai',
+    description: '銀白武士札甲搭配緋櫻光刃側翼，頭戴新月前立兜冠，專為極致近戰斬擊而生。',
+    combatPower: 2280,
+    stats: {
+      hpBonus: 310,
+      speedBonus: 48,
+      damageMult: 1.52,
+      fireRateMult: 1.28,
+      critBonus: 0.25,
+      specialDesc: '高暴擊近戰特化機體，弧光斬擊與衝撞破甲極致強化。',
+    },
+  },
+  prism_overlord: {
+    id: 'prism_overlord',
+    name: 'SV-09 虹彩星神',
+    title: '全光譜稜鏡創世巨蛇',
+    rarity: 'UR',
+    color: '#ec4899',
+    glowColor: 'rgba(236, 72, 153, 0.7)',
+    accentColor: '#38bdf8',
+    skinStyle: 'prism_overlord',
+    description: '全身流轉動態彩虹全光譜的創世神機。多層旋轉星環光冠環繞，統御一切星域。',
+    combatPower: 3850,
+    stats: {
+      hpBonus: 680,
+      speedBonus: 68,
+      damageMult: 1.92,
+      fireRateMult: 1.5,
+      critBonus: 0.34,
+      specialDesc: '全屬性巔峰加成，動態虹彩流光身軀與極限過載共振。',
     },
   },
 };
@@ -298,7 +398,7 @@ export const TALISMANS: Record<string, Talisman> = {
 };
 
 export const DEFAULT_INVENTORY: GachaInventory = {
-  ownedAvatars: ['vanguard_striker'],
+  ownedAvatars: ['vanguard_striker', 'jade_dragon', 'cyber_samurai'],
   equippedAvatar: 'vanguard_striker',
   ownedTalismans: ['reactive_armor_plate', 'nanite_hull_matrix'],
   talismanLevels: {
@@ -329,7 +429,7 @@ export interface CombinedGachaStats {
   avatarId: string;
   avatarColor: string;
   avatarAccent: string;
-  skinStyle: 'striker' | 'titan' | 'void' | 'fission';
+  skinStyle: SnakeSkinStyle;
   hpBonus: number;
   speedBonus: number;
   damageMult: number;
