@@ -435,13 +435,20 @@ export default function App() {
           />
         )}
 
-        {/* Mobile Virtual Controls */}
+        {/* Mobile / Tablet Dual-Stick Virtual Controls */}
         {gameState === 'PLAYING' && engineRef.current && (
           <VirtualControls
             onSteer={(dx, dy) => engineRef.current?.setTouchSteering(dx, dy)}
             onDash={() => engineRef.current?.triggerDash()}
+            onStartAim={() => engineRef.current?.startTouchAim()}
+            onAimAngle={(ang) => engineRef.current?.setTouchAimAngle(ang)}
+            onReleaseAim={() => engineRef.current?.releaseTouchAim()}
+            onOverdrive={() => engineRef.current?.triggerOverdriveBurst()}
+            onToggleMap={() => setShowWorldMap((prev) => !prev)}
             dashReady={engineRef.current.dashCooldown <= 0}
             dashCooldown={engineRef.current.dashCooldown}
+            overdriveReady={engineRef.current.overdriveGauge >= 100}
+            hasArmedCard={Boolean(engineRef.current.armedCard)}
           />
         )}
 

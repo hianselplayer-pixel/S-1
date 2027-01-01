@@ -1355,6 +1355,23 @@ export class GameEngine {
     this.comboTimer = 4.2;
   }
 
+  public startTouchAim() {
+    if (!this.isRunning || this.isPaused) return;
+    this.isAimingAttack = true;
+    this.aimHoldTime = 0;
+  }
+
+  public setTouchAimAngle(angle: number) {
+    this.aimAngle = angle;
+  }
+
+  public releaseTouchAim() {
+    if (!this.isAimingAttack) return;
+    this.isAimingAttack = false;
+    this.aimHoldTime = 0;
+    this.triggerPrimaryAttack();
+  }
+
   public setTouchSteering(dx: number, dy: number) {
     if (Math.hypot(dx, dy) > 0.1) {
       this.touchDirection = { x: dx, y: dy };
