@@ -1699,11 +1699,14 @@ export class GameEngine {
       return;
     }
 
-    // Bullet-time slow motion on Perfect Dodge
+    // Bullet-time slow motion on Perfect Dodge or Hold-to-Aim (瞄準進入子彈時間!)
     let dt = rawDt;
     if (this.slowMoTimer > 0) {
       this.slowMoTimer = Math.max(0, this.slowMoTimer - rawDt);
       dt = rawDt * 0.35;
+    }
+    if (this.isAimingAttack) {
+      dt = Math.min(dt, rawDt * 0.22);
     }
 
     this.stats.timeSurvived += dt;
@@ -4998,8 +5001,15 @@ export class GameEngine {
     const shakeX = (Math.random() - 0.5) * this.screenShake;
     const shakeY = (Math.random() - 0.5) * this.screenShake;
 
-    // Dynamic zoom punch during Overdrive Burst / Perfect Parry / Slow-Mo
-    const actionZoomBoost = this.overdriveActiveTimer > 0 ? 1.05 : this.parryFlashTimer > 0 ? 1.07 : this.slowMoTimer > 0 ? 1.04 : 1.0;
+    // Dynamic zoom punch during Overdrive Burst / Perfect Parry / Slow-Mo / Aim Bullet-Time
+    const actionZoomBoost =
+      this.overdriveActiveTimer > 0
+        ? 1.05
+        : this.parryFlashTimer > 0
+        ? 1.07
+        : this.slowMoTimer > 0 || this.isAimingAttack
+        ? 1.035
+        : 1.0;
     const effectiveZoom = this.cameraZoom * actionZoomBoost;
 
     // Apply subtle 2.5D depth tilt while preserving rich original artwork
@@ -5730,13 +5740,24 @@ export class GameEngine {
       ctx.strokeRect(0, 0, width, height);
     }
 
-    // Golden edge vignette during Overdrive Burst or cyan during Bullet-Time
-    if (this.overdriveActiveTimer > 0 || this.slowMoTimer > 0) {
+    // Golden edge vignette during Overdrive Burst or cyan during Bullet-Time / Aiming
+    if (this.overdriveActiveTimer > 0 || this.slowMoTimer > 0 || this.isAimingAttack) {
       const grad = ctx.createRadialGradient(width / 2, height / 2, Math.min(width, height) * 0.35, width / 2, height / 2, Math.max(width, height) * 0.72);
       grad.addColorStop(0, 'rgba(0,0,0,0)');
-      grad.addColorStop(1, this.overdriveActiveTimer > 0 ? 'rgba(250, 204, 21, 0.25)' : 'rgba(56, 189, 248, 0.22)');
+      grad.addColorStop(1, this.overdriveActiveTimer > 0 ? 'rgba(250, 204, 21, 0.25)' : 'rgba(56, 189, 248, 0.26)');
       ctx.fillStyle = grad;
       ctx.fillRect(0, 0, width, height);
+
+      if (this.isAimingAttack) {
+        ctx.save();
+        ctx.textAlign = 'center';
+        ctx.font = '800 13px "Microsoft JhengHei", sans-serif';
+        ctx.fillStyle = '#7dd3fc';
+        ctx.shadowColor = '#0284c7';
+        ctx.shadowBlur = 10;
+        ctx.fillText('⏱️ 子彈時間 · 放開左鍵發射（右鍵取消）', width / 2, 34);
+        ctx.restore();
+      }
     }
 
     // Live Resonance Chain Counter (right side)
