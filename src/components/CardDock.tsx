@@ -152,9 +152,9 @@ export const CardDock: React.FC<CardDockProps> = ({ engine }) => {
             <span>
               已裝填【{engine.armedCard.icon} {engine.armedCard.tier > 1 ? `★${engine.armedCard.tier} ` : ''}{engine.armedCard.name}】
               <span className="ml-1 px-1.5 py-0.5 rounded bg-cyan-500/30 text-yellow-200 font-mono">
-                剩 {engine.armedCard.usesLeft}/{engine.armedCard.maxUses} 次
+                剩 {engine.armedCard.usesLeft}/{engine.armedCard.maxUses} 次 · 不限時
               </span>
-              · 點擊戰場發射！
+              · 長按戰場瞄準範圍，放開發射！
             </span>
           </div>
         ) : engine.cardBurstTimer > 0 ? (

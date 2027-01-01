@@ -189,6 +189,7 @@ export class GameEngine {
   // Tactical Card Hand, Armed Card (打出後點擊發射), Merge/Combo Crafting & Timed Burst Window
   public hand: TacticalCard[] = [];
   public armedCard: TacticalCard | null = null;
+  public isAimingAttack: boolean = false;
   public readonly maxHandSize: number = 5;
   public cardDrawTimer: number = 2.6;
   public cardDrawInterval: number = 2.6;
@@ -491,15 +492,23 @@ export class GameEngine {
 
     this.canvas.addEventListener('mousedown', (e) => {
       if (e.button === 2) {
+        if (this.isAimingAttack) {
+          this.isAimingAttack = false;
+        }
         this.startBlock();
       } else if (e.button === 0) {
-        this.triggerPrimaryAttack();
+        if (this.isRunning && !this.isPaused) {
+          this.isAimingAttack = true;
+        }
       }
     });
 
     window.addEventListener('mouseup', (e) => {
       if (e.button === 2) {
         this.stopBlock();
+      } else if (e.button === 0 && this.isAimingAttack) {
+        this.isAimingAttack = false;
+        this.triggerPrimaryAttack();
       }
     });
   }
@@ -812,10 +821,10 @@ export class GameEngine {
 
     sound.playPickup();
     this.actionBanner = {
-      text: `🎯 已裝填【${card.tier > 1 ? `★${card.tier} ` : ''}${card.name}】(${card.usesLeft}次) · 點擊戰場發射！`,
+      text: `🎯 已裝填【${card.tier > 1 ? `★${card.tier} ` : ''}${card.name}】(${card.usesLeft}次 · 不限時) · 長按瞄準、放開發射！`,
       color: card.color,
-      timer: 1.5,
-      maxTimer: 1.5,
+      timer: 1.8,
+      maxTimer: 1.8,
     };
     return true;
   }
@@ -1739,7 +1748,8 @@ export class GameEngine {
     } else {
       this.cardDrawTimer = this.cardDrawInterval;
     }
-    if (this.cardBurstTimer > 0) {
+    // While a card is armed in the Play Zone, never decay burst timer or usesLeft!
+    if (this.cardBurstTimer > 0 && !this.armedCard) {
       this.cardBurstTimer = Math.max(0, this.cardBurstTimer - rawDt);
       if (this.cardBurstTimer <= 0) {
         this.cardBurstStacks = 0;
@@ -5178,40 +5188,270 @@ export class GameEngine {
   private drawTacticalCombatFX(ctx: CanvasRenderingContext2D) {
     ctx.save();
 
-    // 0. Brawl-Stars Style Directional Aim Guide & Armed Card Reticle + 3-Bar Ammo Arc!
+    // 0. Brawl-Stars Style Hold-to-Aim TRUE Actual Damage Range Preview + 3-Bar Ammo Arc!
     ctx.save();
     ctx.translate(this.snakeX, this.snakeY);
-    ctx.save();
-    ctx.rotate(this.aimAngle);
     const armed = this.armedCard;
-    const coneLen = armed ? 270 : 210;
-    const coneSpread = armed ? 0.28 : 0.18;
-    const aimGrad = ctx.createLinearGradient(28, 0, coneLen, 0);
-    aimGrad.addColorStop(0, armed ? `${armed.color}66` : this.cardBurstTimer > 0 ? 'rgba(250, 204, 21, 0.28)' : 'rgba(56, 189, 248, 0.24)');
-    aimGrad.addColorStop(1, 'rgba(56, 189, 248, 0)');
-    ctx.fillStyle = aimGrad;
-    ctx.beginPath();
-    ctx.moveTo(28, 0);
-    ctx.arc(0, 0, coneLen, -coneSpread, coneSpread);
-    ctx.closePath();
-    ctx.fill();
-    if (armed) {
-      ctx.strokeStyle = armed.color;
-      ctx.lineWidth = 2;
-      ctx.setLineDash([8, 6]);
+    const aiming = this.isAimingAttack;
+    const angle = this.aimAngle;
+
+    if (aiming) {
+      const col = armed ? armed.color : '#38bdf8';
+      ctx.save();
+
+      if (!armed) {
+        // Basic Shot true range corridor (680px length, 18px half-width)
+        ctx.rotate(angle);
+        const len = 680;
+        const grad = ctx.createLinearGradient(28, 0, len, 0);
+        grad.addColorStop(0, 'rgba(56, 189, 248, 0.34)');
+        grad.addColorStop(1, 'rgba(56, 189, 248, 0.08)');
+        ctx.fillStyle = grad;
+        ctx.fillRect(28, -14, len - 28, 28);
+        ctx.strokeStyle = 'rgba(56, 189, 248, 0.85)';
+        ctx.lineWidth = 2;
+        ctx.strokeRect(28, -14, len - 28, 28);
+      } else if (armed.kind === 'VOLLEY') {
+        // Exact 3-Wave Railgun fan: ±0.35 rad, 660px true projectile travel distance
+        ctx.rotate(angle);
+        const range = 660;
+        const halfSpread = 0.35;
+        ctx.fillStyle = `${col}2e`;
+        ctx.strokeStyle = col;
+        ctx.lineWidth = 2.2;
+        ctx.beginPath();
+        ctx.moveTo(26, 0);
+        ctx.arc(0, 0, range, -halfSpread, halfSpread);
+        ctx.closePath();
+        ctx.fill();
+        ctx.stroke();
+
+        // Draw exact projectile lane lines
+        const perWave = 5 + armed.tier * 2;
+        ctx.strokeStyle = `${col}88`;
+        ctx.setLineDash([8, 6]);
+        ctx.lineWidth = 1.2;
+        for (let i = 0; i < perWave; i++) {
+          const off = ((i / (perWave - 1)) - 0.5) * (halfSpread * 2);
+          ctx.beginPath();
+          ctx.moveTo(28, 0);
+          ctx.lineTo(Math.cos(off) * range, Math.sin(off) * range);
+          ctx.stroke();
+        }
+        ctx.setLineDash([]);
+      } else if (armed.kind === 'PLASMA') {
+        // Exact Main Plasma Nuke flight corridor (589px) + True Blast Circle (165 + tier*55) + Sub-bomb spread (±0.325 rad)
+        const mainRange = 589;
+        const aoe = 165 + armed.tier * 55;
+        const subRange = 460;
+        const subSpread = 0.325;
+
+        ctx.save();
+        ctx.rotate(angle);
+        // Sub-bomb cone
+        ctx.fillStyle = 'rgba(232, 121, 249, 0.14)';
+        ctx.strokeStyle = 'rgba(232, 121, 249, 0.65)';
+        ctx.setLineDash([6, 6]);
+        ctx.lineWidth = 1.5;
+        ctx.beginPath();
+        ctx.moveTo(26, 0);
+        ctx.arc(0, 0, subRange, -subSpread, subSpread);
+        ctx.closePath();
+        ctx.fill();
+        ctx.stroke();
+        ctx.setLineDash([]);
+
+        // Main nuke path
+        ctx.strokeStyle = col;
+        ctx.lineWidth = 3;
+        ctx.beginPath();
+        ctx.moveTo(32, 0);
+        ctx.lineTo(mainRange, 0);
+        ctx.stroke();
+
+        // Exact blast radius at max impact point
+        ctx.fillStyle = `${col}33`;
+        ctx.strokeStyle = col;
+        ctx.lineWidth = 2.5;
+        ctx.beginPath();
+        ctx.arc(mainRange, 0, aoe, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+        ctx.restore();
+      } else if (armed.kind === 'TESLA') {
+        // Exact 820px lightning lock-on radius + (280 + tier*55) shockwave ring + live target lock lines!
+        const lockRange = 820;
+        const shockR = 280 + armed.tier * 55;
+
+        ctx.strokeStyle = `${col}88`;
+        ctx.lineWidth = 2;
+        ctx.setLineDash([10, 8]);
+        ctx.beginPath();
+        ctx.arc(0, 0, lockRange, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.setLineDash([]);
+
+        ctx.fillStyle = `${col}22`;
+        ctx.strokeStyle = col;
+        ctx.lineWidth = 2.4;
+        ctx.beginPath();
+        ctx.arc(0, 0, shockR, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+
+        // Preview exact locked targets inside 820px
+        const targets = [...this.enemies]
+          .filter((e) => Math.hypot(e.x - this.snakeX, e.y - this.snakeY) < lockRange)
+          .sort((a, b) => Math.hypot(a.x - this.snakeX, a.y - this.snakeY) - Math.hypot(b.x - this.snakeX, b.y - this.snakeY));
+        const branches = Math.min(targets.length, 2 + armed.tier);
+        ctx.strokeStyle = '#67e8f9';
+        ctx.lineWidth = 2.2;
+        for (let b = 0; b < branches; b++) {
+          const tx = targets[b].x - this.snakeX;
+          const ty = targets[b].y - this.snakeY;
+          ctx.beginPath();
+          ctx.moveTo(0, 0);
+          ctx.lineTo(tx, ty);
+          ctx.stroke();
+          ctx.beginPath();
+          ctx.arc(tx, ty, targets[b].radius + 10, 0, Math.PI * 2);
+          ctx.stroke();
+        }
+      } else if (armed.kind === 'CRYO') {
+        // Exact ice shard fan (±0.525 rad, 760px) + instant freeze & shatter circle (380 + tier*60)
+        const freezeR = 380 + armed.tier * 60;
+        ctx.fillStyle = 'rgba(125, 211, 252, 0.16)';
+        ctx.strokeStyle = '#7dd3fc';
+        ctx.lineWidth = 2.2;
+        ctx.beginPath();
+        ctx.arc(0, 0, freezeR, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+
+        ctx.rotate(angle);
+        const shardRange = 760;
+        const halfSpread = 0.525;
+        ctx.fillStyle = 'rgba(56, 189, 248, 0.22)';
+        ctx.strokeStyle = '#bae6fd';
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.moveTo(26, 0);
+        ctx.arc(0, 0, shardRange, -halfSpread, halfSpread);
+        ctx.closePath();
+        ctx.fill();
+        ctx.stroke();
+      } else if (armed.kind === 'FLAME') {
+        // Exact twin-spiral flame cone (±0.625 rad, 540px) + inner flame arc (260 + tier*45)
+        ctx.rotate(angle);
+        const flameRange = 540;
+        const halfSpread = 0.625;
+        ctx.fillStyle = 'rgba(249, 115, 22, 0.25)';
+        ctx.strokeStyle = '#f97316';
+        ctx.lineWidth = 2.4;
+        ctx.beginPath();
+        ctx.moveTo(24, 0);
+        ctx.arc(0, 0, flameRange, -halfSpread, halfSpread);
+        ctx.closePath();
+        ctx.fill();
+        ctx.stroke();
+
+        const innerR = 260 + armed.tier * 45;
+        ctx.strokeStyle = '#facc15';
+        ctx.lineWidth = 2;
+        ctx.setLineDash([6, 5]);
+        ctx.beginPath();
+        ctx.arc(0, 0, innerR, -halfSpread, halfSpread);
+        ctx.stroke();
+        ctx.setLineDash([]);
+      } else if (armed.kind === 'GRAVITY') {
+        // Exact Black Hole center at 230px ahead + exact collapse radius (320 + tier*65)
+        const fx = Math.cos(angle) * 230;
+        const fy = Math.sin(angle) * 230;
+        const r = 320 + armed.tier * 65;
+        ctx.strokeStyle = `${col}99`;
+        ctx.lineWidth = 2;
+        ctx.setLineDash([6, 6]);
+        ctx.beginPath();
+        ctx.moveTo(0, 0);
+        ctx.lineTo(fx, fy);
+        ctx.stroke();
+        ctx.setLineDash([]);
+
+        ctx.fillStyle = 'rgba(192, 132, 252, 0.24)';
+        ctx.strokeStyle = '#c084fc';
+        ctx.lineWidth = 2.8;
+        ctx.beginPath();
+        ctx.arc(fx, fy, r, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+
+        ctx.fillStyle = '#e879f9';
+        ctx.beginPath();
+        ctx.arc(fx, fy, 10, 0, Math.PI * 2);
+        ctx.fill();
+      } else if (armed.kind === 'COMBO_THERMAL') {
+        const fx = Math.cos(angle) * 180;
+        const fy = Math.sin(angle) * 180;
+        const r = 340;
+        ctx.fillStyle = 'rgba(251, 146, 60, 0.26)';
+        ctx.strokeStyle = '#fb923c';
+        ctx.lineWidth = 2.8;
+        ctx.beginPath();
+        ctx.arc(fx, fy, r, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+      } else if (armed.kind === 'COMBO_ORBITAL') {
+        ctx.rotate(angle);
+        const range = 1150;
+        ctx.fillStyle = 'rgba(250, 204, 21, 0.22)';
+        ctx.strokeStyle = '#facc15';
+        ctx.lineWidth = 2.6;
+        ctx.beginPath();
+        ctx.moveTo(32, 0);
+        ctx.arc(0, 0, range, -0.18, 0.18);
+        ctx.closePath();
+        ctx.fill();
+        ctx.stroke();
+      } else if (armed.kind === 'COMBO_STORM') {
+        const r = 360;
+        ctx.fillStyle = 'rgba(232, 121, 249, 0.24)';
+        ctx.strokeStyle = '#e879f9';
+        ctx.lineWidth = 2.8;
+        ctx.beginPath();
+        ctx.arc(0, 0, r, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+      }
+      ctx.restore();
+    } else {
+      // Subtle resting direction indicator when not holding left-click
+      ctx.save();
+      ctx.rotate(angle);
+      const coneLen = armed ? 220 : 160;
+      const coneSpread = armed ? 0.22 : 0.14;
+      const aimGrad = ctx.createLinearGradient(28, 0, coneLen, 0);
+      aimGrad.addColorStop(0, armed ? `${armed.color}44` : 'rgba(56, 189, 248, 0.18)');
+      aimGrad.addColorStop(1, 'rgba(56, 189, 248, 0)');
+      ctx.fillStyle = aimGrad;
       ctx.beginPath();
-      ctx.moveTo(32, 0);
-      ctx.lineTo(coneLen, 0);
-      ctx.stroke();
-      ctx.setLineDash([]);
+      ctx.moveTo(28, 0);
+      ctx.arc(0, 0, coneLen, -coneSpread, coneSpread);
+      ctx.closePath();
+      ctx.fill();
+      ctx.restore();
     }
-    ctx.restore();
 
     if (armed) {
       ctx.fillStyle = armed.color;
       ctx.font = 'bold 11px "Microsoft JhengHei", sans-serif';
       ctx.textAlign = 'center';
-      ctx.fillText(`🎯 ${armed.icon} ${armed.name}（點擊發射！）`, 0, -SNAKE_HEAD_RADIUS - 16);
+      ctx.fillText(
+        aiming
+          ? `🎯 瞄準中【${armed.icon} ${armed.name}】放開左鍵發射！（右鍵取消）`
+          : `🎯 ${armed.icon} ${armed.name}（剩 ${armed.usesLeft} 次 · 長按左鍵瞄準範圍）`,
+        0,
+        -SNAKE_HEAD_RADIUS - 16
+      );
     }
 
     // Subtle green healing pulse ring while out-of-combat auto-healing
