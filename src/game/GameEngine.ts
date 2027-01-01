@@ -241,7 +241,7 @@ export class GameEngine {
 
   // Upgrades & Modifiers
   public magnetRadius: number = 240;
-  public ramDamage: number = 65;
+  public ramDamage: number = 240;
   public critChance: number = 0.15;
   public globalDamageMult: number = 1.0;
   public fireRateMult: number = 1.0;
@@ -334,7 +334,7 @@ export class GameEngine {
   private applyMetaUpgrades() {
     let baseHp = 250 + this.meta.maxHpLevel * 45;
     let baseMag = 220 + this.meta.magnetLevel * 50;
-    let baseRam = 60 + this.meta.ramDamageLevel * 22;
+    let baseRam = 220 + this.meta.ramDamageLevel * 45;
     let baseDashCd = Math.max(1.5, 3.6 - this.meta.dashCooldownLevel * 0.4);
 
     if (this.gachaStats) {
@@ -1169,10 +1169,10 @@ export class GameEngine {
     this.slashComboStep = (this.slashComboStep % 3) + 1;
     this.slashComboResetTimer = 1.2;
     const isFinisher = this.slashComboStep === 3;
-    this.arcSlashCooldown = isFinisher ? 0.34 : 0.22;
+    this.arcSlashCooldown = isFinisher ? 0.24 : 0.16;
 
-    const stanceRadiusMult = this.tacticalStance === 'ASSAULT' ? 1.15 : 1.0;
-    const slashRadius = (isFinisher ? 220 : 165) * stanceRadiusMult;
+    const stanceRadiusMult = this.tacticalStance === 'ASSAULT' ? 1.2 : 1.0;
+    const slashRadius = (isFinisher ? 290 : 225) * stanceRadiusMult;
     const slashColor = this.overdriveActiveTimer > 0 ? '#facc15' : isFinisher ? '#f59e0b' : this.slashComboStep === 2 ? '#a855f7' : '#38bdf8';
 
     this.slashArcs.push({
@@ -1180,19 +1180,27 @@ export class GameEngine {
       y: this.snakeY,
       angle: this.snakeAngle,
       radius: slashRadius,
-      life: isFinisher ? 0.28 : 0.2,
-      maxLife: isFinisher ? 0.28 : 0.2,
+      life: isFinisher ? 0.3 : 0.22,
+      maxLife: isFinisher ? 0.3 : 0.22,
       color: slashColor,
       fullCircle: isFinisher,
     });
     sound.playDash();
-    this.screenShake = Math.max(this.screenShake, isFinisher ? 9 : 4);
+    this.screenShake = Math.max(this.screenShake, isFinisher ? 11 : 5);
     if (isFinisher) {
-      this.environment.impartImpulse(this.snakeX, this.snakeY, 280, 85);
+      this.environment.impartImpulse(this.snakeX, this.snakeY, 320, 105);
     }
 
-    // Resonance chain damage bonus (+2% per hit, up to +80%)
-    const comboBonus = 1 + Math.min(0.8, this.comboCount * 0.02);
+    // Melee slash destroys enemy bullets inside cleave radius!
+    for (let i = this.projectiles.length - 1; i >= 0; i--) {
+      const p = this.projectiles[i];
+      if (p.source === 'enemy' && Math.hypot(p.x - this.snakeX, p.y - this.snakeY) <= slashRadius) {
+        this.projectiles.splice(i, 1);
+      }
+    }
+
+    // Resonance chain damage bonus (+2% per hit, up to +100%)
+    const comboBonus = 1 + Math.min(1.0, this.comboCount * 0.02);
     let hits = 0;
     for (const enemy of this.enemies) {
       const dx = enemy.x - this.snakeX;
@@ -1203,15 +1211,21 @@ export class GameEngine {
         let diff = angleToEnemy - this.snakeAngle;
         while (diff > Math.PI) diff -= Math.PI * 2;
         while (diff < -Math.PI) diff += Math.PI * 2;
-        if (isFinisher || Math.abs(diff) <= Math.PI * 0.68 || dist < 70) {
-          const baseDmg = isFinisher ? 190 : 120;
-          const dmg = (baseDmg + this.level * 14) * this.globalDamageMult * this.getStanceDamageMult() * comboBonus * (this.overdriveActiveTimer > 0 ? 1.8 : 1);
+        if (isFinisher || Math.abs(diff) <= Math.PI * 0.72 || dist < 95) {
+          const baseDmg = isFinisher ? 680 : 420;
+          const dmg =
+            (baseDmg + this.level * 52 + this.ramDamage * 1.2) *
+            this.globalDamageMult *
+            this.getStanceDamageMult() *
+            this.getTempBuffDmgMult() *
+            comboBonus *
+            (this.overdriveActiveTimer > 0 ? 1.8 : 1);
           this.applyDamageToEnemy(enemy, dmg, isFinisher ? 'Nova Spin Finisher' : 'Arc Pulse Slash');
-          if (isFinisher && this.tacticalStance === 'SINGULARITY') {
+          if (isFinisher) {
             this.applyElementalStatus(enemy, 'SHOCK');
           }
           if (dist > 1) {
-            this.applyKnockback(enemy, dx, dy, isFinisher ? 620 : 340);
+            this.applyKnockback(enemy, dx, dy, isFinisher ? 720 : 420);
           }
           hits++;
         }
@@ -1219,7 +1233,10 @@ export class GameEngine {
     }
     if (hits > 0) {
       this.addResonanceCombo(hits);
-      this.overdriveGauge = Math.min(100, this.overdriveGauge + hits * (isFinisher ? 3.5 : 2.5) * this.getStanceOverdriveMult());
+      this.overdriveGauge = Math.min(100, this.overdriveGauge + hits * (isFinisher ? 4.5 : 3.0) * this.getStanceOverdriveMult());
+      // Melee lifesteal sustain on hit
+      const healAmt = Math.min(48, hits * (isFinisher ? 12 : 8));
+      this.snakeHp = Math.min(this.snakeMaxHp, this.snakeHp + healAmt);
     }
   }
 
@@ -3917,14 +3934,40 @@ export class GameEngine {
           continue;
         }
 
-        const ramDmg = this.ramDamage * (this.isDashing ? 3.0 : 1.0) * this.globalDamageMult;
+        const ramDmg =
+          (this.ramDamage + this.level * 36) *
+          (this.isDashing ? 3.6 : 1.85) *
+          this.globalDamageMult *
+          this.getTempBuffDmgMult();
         this.applyDamageToEnemy(enemy, ramDmg, 'Head Kinetic Ram');
         sound.playHitSound();
 
-        this.applyKnockback(enemy, -Math.cos(inwardAngle), -Math.sin(inwardAngle), 440);
+        // Melee Head-Ram Cleave Shockwave + Lifesteal!
+        const cleaveR = this.isDashing ? 165 : 115;
+        this.slashArcs.push({
+          x: enemy.x,
+          y: enemy.y,
+          angle: this.snakeAngle,
+          radius: cleaveR,
+          life: 0.2,
+          maxLife: 0.2,
+          color: this.isDashing ? '#facc15' : '#38bdf8',
+          fullCircle: this.isDashing,
+        });
+        for (const other of this.enemies) {
+          if (other !== enemy && Math.hypot(other.x - enemy.x, other.y - enemy.y) <= cleaveR + other.radius) {
+            this.applyDamageToEnemy(other, ramDmg * 0.65, 'Melee Cleave Shockwave');
+          }
+        }
+        this.snakeHp = Math.min(this.snakeMaxHp, this.snakeHp + (this.isDashing ? 24 : 10));
+        if (this.isDashing) {
+          this.snakeShield = Math.min(this.snakeMaxShield, this.snakeShield + 18);
+        }
+
+        this.applyKnockback(enemy, -Math.cos(inwardAngle), -Math.sin(inwardAngle), this.isDashing ? 680 : 480);
 
         if (!this.isDashing) {
-          this.damageSnake(enemy.damage * 0.4, enemy.x, enemy.y);
+          this.damageSnake(enemy.damage * 0.22, enemy.x, enemy.y);
         }
 
         if (enemy.type === 'geo_star') {
@@ -3945,9 +3988,13 @@ export class GameEngine {
           const overlap = minWallDist - segDist;
           enemy.x += (dx / segDist) * overlap;
           enemy.y += (dy / segDist) * overlap;
-          this.applyKnockback(enemy, dx, dy, 180);
+          this.applyKnockback(enemy, dx, dy, 320);
 
-          this.applyDamageToEnemy(enemy, this.ramDamage * 0.45 * this.globalDamageMult, 'Neon Serpent Hull');
+          const bodyDmg =
+            (this.ramDamage * 1.35 + this.level * 24) *
+            this.globalDamageMult *
+            this.getTempBuffDmgMult();
+          this.applyDamageToEnemy(enemy, bodyDmg, 'Neon Serpent Hull');
 
           if (now - enemy.lastAttackTime > enemy.attackInterval) {
             enemy.lastAttackTime = now;
