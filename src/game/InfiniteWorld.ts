@@ -296,6 +296,21 @@ export function generateChunk(seed: number, cx: number, cy: number, floorOffset:
       spawned: true,
       unlocked: true,
     };
+  } else if ((cx === 3 && cy === 0) || (cx === -3 && cy === 0)) {
+    // Guaranteed Defensive HP-Lock Mechanic Boss Citadel right outside the starter ruins ring!
+    structure = {
+      id: `struct_boss_${key}`,
+      type: 'BOSS_CITADEL',
+      name: `${biome.name}・${biome.bossTitle}（鎖血防守要塞）`,
+      x: ox,
+      y: oy,
+      radius: 210,
+      level: 12,
+      biomeId: biome.id,
+      color: '#ef4444',
+      cleared: false,
+      spawned: false,
+    };
   } else if (distChunks <= 2.6) {
     // Starter ring around spawn: ONLY 0~10 Lv Ruins, progressively harder with distance!
     if (r1 < 0.85) {
@@ -315,7 +330,7 @@ export function generateChunk(seed: number, cx: number, cy: number, floorOffset:
         spawned: false,
       };
     }
-  } else if (r1 < 0.14 && (biome.id === 'crimson_abyss' || biome.id === 'void_badlands' || biome.id === 'magma_rift' || distChunks >= 3.5)) {
+  } else if (r1 < 0.22) {
     // Boss Citadel in deeper/dangerous chunks!
     structure = {
       id: `struct_boss_${key}`,

@@ -2402,12 +2402,13 @@ export class GameEngine {
       shieldRadius: bossRadius + 34,
     };
     this.enemies.push(boss);
+    this.currentBoss = boss;
     this.screenShake = 18;
     this.actionBanner = {
-      text: `👑 魔王城覺醒！Lv.${bossLevel} ${biome.bossTitle} 降臨！`,
+      text: `👑 鎖血防守魔王降臨！Lv.${bossLevel} ${biome.bossTitle}（65% / 30% 血量將啟動鎖血紅柱！）`,
       color: '#ef4444',
-      timer: 2.6,
-      maxTimer: 2.6,
+      timer: 3.0,
+      maxTimer: 3.0,
     };
   }
 

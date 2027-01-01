@@ -168,6 +168,34 @@ export const WorldMapModal: React.FC<WorldMapModalProps> = ({
       }
     }
 
+    // 1.8 Show Guaranteed East/West Defensive Boss Citadel Beacons even in fog-of-war so players can head right to them!
+    const guaranteedBossCoords = [
+      { cx: 3, cy: 0, label: '👑 鎖血Boss要塞 (東 Lv.12)' },
+      { cx: -3, cy: 0, label: '👑 鎖血Boss要塞 (西 Lv.12)' },
+    ];
+    for (const gb of guaranteedBossCoords) {
+      const ch = engine.chunks.get(`${gb.cx},${gb.cy}`);
+      if (ch?.structure?.cleared) continue;
+      const bx = toSX(ch?.structure ? ch.structure.x : gb.cx * CHUNK_SIZE + CHUNK_SIZE / 2);
+      const by = toSY(ch?.structure ? ch.structure.y : gb.cy * CHUNK_SIZE + CHUNK_SIZE / 2);
+      if (bx < -20 || bx > w + 20 || by < -20 || by > h + 20) continue;
+      ctx.save();
+      ctx.strokeStyle = '#ef4444';
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.arc(bx, by, 12 + Math.sin(performance.now() * 0.008) * 3, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.fillStyle = '#ef4444';
+      ctx.beginPath();
+      ctx.arc(bx, by, 6, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = '#fecaca';
+      ctx.font = 'bold 10px "Microsoft JhengHei", sans-serif';
+      ctx.textAlign = 'center';
+      ctx.fillText(gb.label, bx, by - 14);
+      ctx.restore();
+    }
+
     // 2. Custom Navigation Pin
     if (engine.customPin) {
       const px = toSX(engine.customPin.x);
