@@ -5301,91 +5301,43 @@ export class GameEngine {
   private drawTacticalOverlay(ctx: CanvasRenderingContext2D, width: number, height: number) {
     ctx.save();
 
-    // Directional Red Damage Indicators (方位紅光邊緣 + 方向紅弧箭頭，非全螢幕泛紅)
+    // Directional Red Screen-Border Glow (只亮螢幕邊緣指向攻擊來源的那一側)
     if (this.directionalHits.length > 0) {
       const cx = width / 2;
       const cy = height / 2;
       const minDim = Math.min(width, height);
+      const maxDim = Math.max(width, height);
       for (const hit of this.directionalHits) {
         const ratio = Math.min(1, hit.timer / hit.maxTimer);
         const alpha = Math.min(1, ratio * hit.intensity);
         const cosA = Math.cos(hit.angle);
         const sinA = Math.sin(hit.angle);
 
-        // 1. Project ray from screen center to exact viewport border intersection
+        // Project ray from screen center to exact viewport border intersection
         const tx = Math.abs(cosA) > 1e-4 ? (cosA > 0 ? width - cx : -cx) / cosA : Infinity;
         const ty = Math.abs(sinA) > 1e-4 ? (sinA > 0 ? height - cy : -cy) / sinA : Infinity;
         const tEdge = Math.min(Math.abs(tx), Math.abs(ty));
         const edgeX = cx + cosA * tEdge;
         const edgeY = cy + sinA * tEdge;
 
-        // Localized directional red glow along that specific side of the screen
-        const glowRadius = minDim * 0.42;
-        const dirGrad = ctx.createRadialGradient(edgeX, edgeY, 8, edgeX, edgeY, glowRadius);
-        dirGrad.addColorStop(0, `rgba(239, 68, 68, ${0.88 * alpha})`);
-        dirGrad.addColorStop(0.38, `rgba(220, 38, 38, ${0.42 * alpha})`);
+        // 1. Soft directional red vignette from the hit edge inward (only on attacker's side)
+        const glowRadius = minDim * 0.48;
+        const dirGrad = ctx.createRadialGradient(edgeX, edgeY, 4, edgeX, edgeY, glowRadius);
+        dirGrad.addColorStop(0, `rgba(239, 68, 68, ${0.68 * alpha})`);
+        dirGrad.addColorStop(0.42, `rgba(220, 38, 38, ${0.28 * alpha})`);
         dirGrad.addColorStop(1, 'rgba(239, 68, 68, 0)');
         ctx.fillStyle = dirGrad;
         ctx.fillRect(0, 0, width, height);
 
-        // Crisp localized red border bar on the exact hit side
-        ctx.save();
-        const barSpan = minDim * 0.34;
-        const isHorizontalEdge = Math.abs(ty) < Math.abs(tx);
-        if (isHorizontalEdge) {
-          const yPos = sinA > 0 ? height - 6 : 6;
-          const bGrad = ctx.createLinearGradient(edgeX - barSpan, yPos, edgeX + barSpan, yPos);
-          bGrad.addColorStop(0, 'rgba(239, 68, 68, 0)');
-          bGrad.addColorStop(0.5, `rgba(254, 68, 68, ${0.98 * alpha})`);
-          bGrad.addColorStop(1, 'rgba(239, 68, 68, 0)');
-          ctx.strokeStyle = bGrad;
-          ctx.lineWidth = 12 * ratio + 4;
-          ctx.beginPath();
-          ctx.moveTo(edgeX - barSpan, yPos);
-          ctx.lineTo(edgeX + barSpan, yPos);
-          ctx.stroke();
-        } else {
-          const xPos = cosA > 0 ? width - 6 : 6;
-          const bGrad = ctx.createLinearGradient(xPos, edgeY - barSpan, xPos, edgeY + barSpan);
-          bGrad.addColorStop(0, 'rgba(239, 68, 68, 0)');
-          bGrad.addColorStop(0.5, `rgba(254, 68, 68, ${0.98 * alpha})`);
-          bGrad.addColorStop(1, 'rgba(239, 68, 68, 0)');
-          ctx.strokeStyle = bGrad;
-          ctx.lineWidth = 12 * ratio + 4;
-          ctx.beginPath();
-          ctx.moveTo(xPos, edgeY - barSpan);
-          ctx.lineTo(xPos, edgeY + barSpan);
-          ctx.stroke();
-        }
-        ctx.restore();
-
-        // 2. Sleek directional red arc + pointer chevron around center toward attacker
-        const arcR = minDim * 0.16;
-        ctx.save();
-        ctx.strokeStyle = `rgba(248, 113, 113, ${0.95 * alpha})`;
-        ctx.shadowColor = '#ef4444';
-        ctx.shadowBlur = 14;
-        ctx.lineWidth = 6 * ratio + 2;
-        ctx.lineCap = 'round';
-        ctx.beginPath();
-        ctx.arc(cx, cy, arcR, hit.angle - 0.36, hit.angle + 0.36);
-        ctx.stroke();
-
-        // Outward red pointer triangle
-        const tipX = cx + cosA * (arcR + 15);
-        const tipY = cy + sinA * (arcR + 15);
-        const leftX = cx + Math.cos(hit.angle - 0.1) * (arcR + 3);
-        const leftY = cy + Math.sin(hit.angle - 0.1) * (arcR + 3);
-        const rightX = cx + Math.cos(hit.angle + 0.1) * (arcR + 3);
-        const rightY = cy + Math.sin(hit.angle + 0.1) * (arcR + 3);
-        ctx.fillStyle = `rgba(254, 202, 202, ${0.95 * alpha})`;
-        ctx.beginPath();
-        ctx.moveTo(tipX, tipY);
-        ctx.lineTo(leftX, leftY);
-        ctx.lineTo(rightX, rightY);
-        ctx.closePath();
-        ctx.fill();
-        ctx.restore();
+        // 2. Crisp directional red screen border (automatically wraps smoothly around corners)
+        const borderRadius = maxDim * 0.46;
+        const borderGrad = ctx.createRadialGradient(edgeX, edgeY, 0, edgeX, edgeY, borderRadius);
+        borderGrad.addColorStop(0, `rgba(255, 50, 50, ${0.98 * alpha})`);
+        borderGrad.addColorStop(0.5, `rgba(239, 68, 68, ${0.65 * alpha})`);
+        borderGrad.addColorStop(1, 'rgba(239, 68, 68, 0)');
+        ctx.strokeStyle = borderGrad;
+        ctx.lineWidth = 22 * ratio + 6;
+        ctx.strokeRect(0, 0, width, height);
       }
     }
 
