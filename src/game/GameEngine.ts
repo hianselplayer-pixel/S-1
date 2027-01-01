@@ -4526,6 +4526,16 @@ export class GameEngine {
     if (enemy.vulnerableTimer && enemy.vulnerableTimer > 0) {
       finalDamage = Math.round(finalDamage * 1.35);
     }
+    // Infinite Continuous Elemental Stack Amplification (+4% damage per stack, uncapped!)
+    if (enemy.elementalStacks) {
+      let totalStacks = 0;
+      for (const cnt of Object.values(enemy.elementalStacks)) {
+        if (cnt && cnt > 0) totalStacks += cnt;
+      }
+      if (totalStacks > 0) {
+        finalDamage = Math.round(finalDamage * (1 + totalStacks * 0.04));
+      }
+    }
 
     // 回合遞增減傷系統 (Wave-based Damage Reduction: 1=+0%, 2=5%, 3=10%, 4=15%, 5=20%)
     const waveDamageReduction = Math.min(0.20, Math.max(0, (this.wave - 1) * 0.05));
@@ -4573,7 +4583,7 @@ export class GameEngine {
       );
     }
 
-    // Stackable Talisman Elemental Affixes (詞條疊層引爆大傷: BURN / FROST / SHOCK / CORRODE / VOID -> 滿5層引爆!)
+    // Infinite Continuous Stackable Elemental Affixes + Escalating Explosions every 5 stacks (無限連續疊層＋每5層遞增爆破!)
     if (
       enemy.hp > 0 &&
       showNumber &&
@@ -4588,54 +4598,62 @@ export class GameEngine {
         const addStacks = Math.floor(rate) + (Math.random() < (rate % 1) ? 1 : 0);
         if (addStacks <= 0) continue;
         if (!enemy.elementalStacks) enemy.elementalStacks = {};
-        enemy.elementalStacks[el] = (enemy.elementalStacks[el] || 0) + addStacks;
+        const prevStacks = enemy.elementalStacks[el] || 0;
+        const newStacks = prevStacks + addStacks;
+        enemy.elementalStacks[el] = newStacks;
         if (el !== 'VOID') {
           this.applyElementalStatus(enemy, el);
         }
 
-        // 5-Stack Detonation -> Massive Elemental Burst Damage!
-        if ((enemy.elementalStacks[el] || 0) >= 5) {
-          enemy.elementalStacks[el] = 0;
+        // Trigger Escalating Explosion every 5 stacks (5, 10, 15, 20...) WITHOUT resetting stacks!
+        if (Math.floor(newStacks / 5) > Math.floor(prevStacks / 5)) {
           const elCfg: Record<
             'BURN' | 'FROST' | 'SHOCK' | 'CORRODE' | 'VOID',
             { label: string; color: string; mult: number; radius: number }
           > = {
-            BURN: { label: '🔥 5層烈焰核爆!', color: '#f97316', mult: 1.15, radius: 210 },
-            FROST: { label: '❄️ 5層絕對碎冰!', color: '#38bdf8', mult: 1.1, radius: 195 },
-            SHOCK: { label: '⚡ 5層天雷貫穿!', color: '#facc15', mult: 1.15, radius: 230 },
-            CORRODE: { label: '☣️ 5層酸蝕崩解!', color: '#84cc16', mult: 1.1, radius: 200 },
-            VOID: { label: '🌌 5層奇點坍縮!', color: '#e879f9', mult: 1.45, radius: 245 },
+            BURN: { label: '🔥 烈焰爆破!', color: '#f97316', mult: 1.15, radius: 215 },
+            FROST: { label: '❄️ 絕對碎冰!', color: '#38bdf8', mult: 1.1, radius: 200 },
+            SHOCK: { label: '⚡ 天雷爆破!', color: '#facc15', mult: 1.15, radius: 235 },
+            CORRODE: { label: '☣️ 酸蝕爆破!', color: '#84cc16', mult: 1.1, radius: 205 },
+            VOID: { label: '🌌 奇點爆破!', color: '#e879f9', mult: 1.45, radius: 255 },
           };
           const cfg = elCfg[el];
+          const stackScale = 1 + newStacks * 0.12;
           const burstDmg =
             (1500 + this.level * 170) *
             cfg.mult *
+            stackScale *
             (1 + Math.min(2.0, rate * 0.35)) *
             this.globalDamageMult *
             this.getTempBuffDmgMult();
 
-          this.slashArcs.push({
-            x: enemy.x,
-            y: enemy.y,
-            angle: 0,
-            radius: cfg.radius,
-            life: 0.38,
-            maxLife: 0.38,
-            color: cfg.color,
-            fullCircle: true,
-          });
-          this.addDamageNumber(enemy.x, enemy.y - enemy.radius - 26, `${cfg.label} ${Math.round(burstDmg)}`, cfg.color);
+          if (this.slashArcs.length < 18) {
+            this.slashArcs.push({
+              x: enemy.x,
+              y: enemy.y,
+              angle: 0,
+              radius: cfg.radius,
+              life: 0.34,
+              maxLife: 0.34,
+              color: cfg.color,
+              fullCircle: true,
+            });
+          }
+          this.addDamageNumber(enemy.x, enemy.y - enemy.radius - 26, `${cfg.label} [${newStacks}層] ${Math.round(burstDmg)}`, cfg.color);
           this.screenShake = Math.max(this.screenShake, 7);
 
           this.applyDamageToEnemy(enemy, burstDmg, `屬性疊層引爆-${el}`, false);
+          let splashed = 0;
           for (const other of this.enemies) {
             if (other !== enemy && other.hp > 0 && Math.hypot(other.x - enemy.x, other.y - enemy.y) <= cfg.radius + other.radius) {
-              this.applyDamageToEnemy(other, burstDmg * 0.62, `屬性疊層引爆-${el}`, false);
-              if (el === 'SHOCK') {
+              this.applyDamageToEnemy(other, burstDmg * 0.65, `屬性疊層引爆-${el}`, false);
+              if (el === 'SHOCK' && splashed < 4) {
                 this.addLightningEffect(enemy.x, enemy.y, other.x, other.y, cfg.color);
               } else if (el === 'FROST' && !other.isBoss) {
                 other.stunTimer = Math.max(other.stunTimer || 0, 1.2);
               }
+              splashed++;
+              if (splashed >= 10) break;
             }
           }
         }
@@ -5397,7 +5415,7 @@ export class GameEngine {
     size: number,
     shape: 'square' | 'triangle' | 'circle' = 'circle'
   ) {
-    if (this.particles.length > 350) return;
+    if (this.particles.length >= 115) return;
     this.particles.push({
       x,
       y,
@@ -5423,6 +5441,9 @@ export class GameEngine {
   }
 
   private addDamageNumber(x: number, y: number, text: string, color: string) {
+    if (this.damageNumbers.length >= 42) {
+      this.damageNumbers.shift();
+    }
     this.damageNumbers.push({
       x,
       y,
@@ -6152,7 +6173,7 @@ export class GameEngine {
       ctx.strokeStyle = arc.color;
       ctx.lineWidth = arc.fullCircle ? 14 * t + 4 : 18 * t + 4;
       ctx.shadowColor = arc.color;
-      ctx.shadowBlur = 24;
+      ctx.shadowBlur = 0;
       ctx.beginPath();
       if (arc.fullCircle) {
         ctx.arc(0, 0, arc.radius * (1.15 - t * 0.25), 0, Math.PI * 2);
@@ -7405,8 +7426,7 @@ export class GameEngine {
       ctx.translate(seg.x, seg.y);
 
       ctx.rotate(seg.angle);
-      ctx.shadowColor = turretColor;
-      ctx.shadowBlur = 8;
+      ctx.shadowBlur = 0;
       ctx.strokeStyle = turretColor;
       ctx.lineWidth = 2.0;
 
@@ -8110,7 +8130,7 @@ export class GameEngine {
         };
         const stackParts: string[] = [];
         for (const [el, cnt] of Object.entries(enemy.elementalStacks)) {
-          if (cnt && cnt > 0) stackParts.push(`${iconMap[el] || ''}${cnt}/5`);
+          if (cnt && cnt > 0) stackParts.push(`${iconMap[el] || ''}${cnt}`);
         }
         if (stackParts.length > 0) {
           ctx.font = 'bold 11px "Segoe UI", sans-serif';
@@ -8125,9 +8145,8 @@ export class GameEngine {
     const r = enemy.radius;
     const time = performance.now() / 1000;
 
-    // Cyber Neon Glow
-    ctx.shadowColor = enemy.color;
-    ctx.shadowBlur = enemy.isCharging ? 14 + Math.sin(time * 25) * 5 : 6;
+    // Fast crisp neon style without expensive per-enemy CPU Gaussian shadowBlur!
+    ctx.shadowBlur = 0;
 
     // Synchronized Charging Focus Ring
     if (enemy.isCharging) {
@@ -8591,7 +8610,7 @@ export class GameEngine {
         ctx.strokeStyle = p.color;
         ctx.lineWidth = 5;
         ctx.shadowColor = p.color;
-        ctx.shadowBlur = 12;
+        ctx.shadowBlur = 0;
         ctx.beginPath();
         ctx.moveTo(p.x, p.y);
         ctx.lineTo(p.laserEndX, p.laserEndY);
@@ -8825,7 +8844,7 @@ export class GameEngine {
       if (item.type === 'exp') {
         ctx.fillStyle = '#38bdf8';
         ctx.shadowColor = '#38bdf8';
-        ctx.shadowBlur = 8;
+        ctx.shadowBlur = 0;
         ctx.beginPath();
         ctx.moveTo(item.x, item.y - item.radius);
         ctx.lineTo(item.x + item.radius, item.y);
