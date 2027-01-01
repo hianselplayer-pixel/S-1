@@ -2901,24 +2901,18 @@ export class GameEngine {
     const turnSpeed = this.isDashing ? 12.0 : 10.5;
     this.snakeAngle += diff * Math.min(1, turnSpeed * dt);
 
-    // Smooth terrain speed boost (Ice) & soft obstacle sliding (Rock / Crystal)
+    // Compute terrain speed modifier BEFORE moving
     let terrainSpeedMult = 1.0;
-    const pcx = Math.floor(this.snakeX / CHUNK_SIZE);
-    const pcy = Math.floor(this.snakeY / CHUNK_SIZE);
+    const pcxPre = Math.floor(this.snakeX / CHUNK_SIZE);
+    const pcyPre = Math.floor(this.snakeY / CHUNK_SIZE);
     for (let dy = -1; dy <= 1; dy++) {
       for (let dx = -1; dx <= 1; dx++) {
-        const ch = this.chunks.get(`${pcx + dx},${pcy + dy}`);
+        const ch = this.chunks.get(`${pcxPre + dx},${pcyPre + dy}`);
         if (!ch) continue;
         for (const tf of ch.terrain) {
+          if (tf.solid) continue;
           const dist = Math.hypot(this.snakeX - tf.x, this.snakeY - tf.y);
-          if (tf.solid) {
-            const minDist = tf.radius + SNAKE_HEAD_RADIUS;
-            if (dist < minDist && dist > 0.01) {
-              const push = (minDist - dist);
-              this.snakeX += ((this.snakeX - tf.x) / dist) * push;
-              this.snakeY += ((this.snakeY - tf.y) / dist) * push;
-            }
-          } else if (dist < tf.radius) {
+          if (dist < tf.radius) {
             if (tf.kind === 'ice') terrainSpeedMult = 1.25;
             else if (tf.kind === 'marsh') terrainSpeedMult = 0.82;
             else if (tf.kind === 'lava' && !this.isDashing && this.overdriveActiveTimer <= 0) {
@@ -2926,37 +2920,57 @@ export class GameEngine {
             }
           }
         }
-        // Solid physical collision with Resonant Power Stones (包圍星石實體碰撞!)
-        if (ch.resonantStones) {
-          for (const stone of ch.resonantStones) {
-            const dist = Math.hypot(this.snakeX - stone.x, this.snakeY - stone.y);
-            const minDist = stone.radius + SNAKE_HEAD_RADIUS;
-            if (dist < minDist && dist > 0.01) {
-              const push = minDist - dist;
-              this.snakeX += ((this.snakeX - stone.x) / dist) * push;
-              this.snakeY += ((this.snakeY - stone.y) / dist) * push;
-            }
-          }
-        }
-      }
-    }
-    // Solid physical collision with Boss HP-Lock Pillars (鎖血柱實體碰撞!)
-    for (const pillar of this.bossPillars) {
-      if (pillar.broken) continue;
-      const dist = Math.hypot(this.snakeX - pillar.x, this.snakeY - pillar.y);
-      const minDist = pillar.radius + SNAKE_HEAD_RADIUS;
-      if (dist < minDist && dist > 0.01) {
-        const push = minDist - dist;
-        this.snakeX += ((this.snakeX - pillar.x) / dist) * push;
-        this.snakeY += ((this.snakeY - pillar.y) / dist) * push;
       }
     }
 
-    // Only advance position when actively holding movement input or dashing!
+    // Advance position FIRST when actively holding movement input or dashing
     if (isMoving) {
       const currentSpeed = this.snakeSpeed * (this.getStanceSpeedMult() + this.shrineSpeedBonus + this.getTempBuffSpeedMult()) * terrainSpeedMult * (this.isDashing ? DASH_SPEED_MULTIPLIER : 1.0);
       this.snakeX += Math.cos(this.snakeAngle) * currentSpeed * dt;
       this.snakeY += Math.sin(this.snakeAngle) * currentSpeed * dt;
+    }
+
+    // Resolve HARD solid collision AFTER movement so snake head NEVER clips into rocks, Resonant Stones, or Boss Pillars!
+    const pcx = Math.floor(this.snakeX / CHUNK_SIZE);
+    const pcy = Math.floor(this.snakeY / CHUNK_SIZE);
+    for (let pass = 0; pass < 2; pass++) {
+      for (let dy = -1; dy <= 1; dy++) {
+        for (let dx = -1; dx <= 1; dx++) {
+          const ch = this.chunks.get(`${pcx + dx},${pcy + dy}`);
+          if (!ch) continue;
+          for (const tf of ch.terrain) {
+            if (!tf.solid) continue;
+            const dist = Math.hypot(this.snakeX - tf.x, this.snakeY - tf.y);
+            const minDist = tf.radius + SNAKE_HEAD_RADIUS;
+            if (dist < minDist && dist > 0.01) {
+              const push = minDist - dist;
+              this.snakeX += ((this.snakeX - tf.x) / dist) * push;
+              this.snakeY += ((this.snakeY - tf.y) / dist) * push;
+            }
+          }
+          if (ch.resonantStones) {
+            for (const stone of ch.resonantStones) {
+              const dist = Math.hypot(this.snakeX - stone.x, this.snakeY - stone.y);
+              const minDist = stone.radius + SNAKE_HEAD_RADIUS + 4;
+              if (dist < minDist && dist > 0.01) {
+                const push = minDist - dist;
+                this.snakeX += ((this.snakeX - stone.x) / dist) * push;
+                this.snakeY += ((this.snakeY - stone.y) / dist) * push;
+              }
+            }
+          }
+        }
+      }
+      for (const pillar of this.bossPillars) {
+        if (pillar.broken) continue;
+        const dist = Math.hypot(this.snakeX - pillar.x, this.snakeY - pillar.y);
+        const minDist = pillar.radius + SNAKE_HEAD_RADIUS + 4;
+        if (dist < minDist && dist > 0.01) {
+          const push = minDist - dist;
+          this.snakeX += ((this.snakeX - pillar.x) / dist) * push;
+          this.snakeY += ((this.snakeY - pillar.y) / dist) * push;
+        }
+      }
     }
 
     // Truly Infinite Open World — NO World Border Clamp! (Minecraft-style infinite exploration)
@@ -3005,34 +3019,30 @@ export class GameEngine {
     }
 
     // Player CAN pass freely through own snake body!
-    // Snake body DOES NOT clip through solid terrain obstacles (rocks, trees, crystals, spikes)!
+    // Snake body DOES NOT clip through solid terrain, Resonant Stones, or Boss Pillars (check all 3x3 nearby chunks)!
     const pcx = Math.floor(this.snakeX / CHUNK_SIZE);
     const pcy = Math.floor(this.snakeY / CHUNK_SIZE);
+    const nearbyStones: { x: number; y: number; radius: number }[] = [];
+    for (let dy = -1; dy <= 1; dy++) {
+      for (let dx = -1; dx <= 1; dx++) {
+        const ch = this.chunks.get(`${pcx + dx},${pcy + dy}`);
+        if (ch?.resonantStones) {
+          for (const st of ch.resonantStones) nearbyStones.push(st);
+        }
+      }
+    }
     for (let i = 0; i < N; i++) {
       const seg = this.segments[i];
       const scx = Math.floor(seg.x / CHUNK_SIZE);
       const scy = Math.floor(seg.y / CHUNK_SIZE);
       const ch = this.chunks.get(`${scx},${scy}`) || this.chunks.get(`${pcx},${pcy}`);
-      if (!ch) continue;
-      for (const tf of ch.terrain) {
-        if (!tf.solid) continue;
-        const dx = seg.x - tf.x;
-        const dy = seg.y - tf.y;
-        const d = Math.hypot(dx, dy);
-        const minD = tf.radius + SNAKE_BODY_RADIUS;
-        if (d < minD && d > 0.01) {
-          const push = minD - d;
-          seg.x += (dx / d) * push;
-          seg.y += (dy / d) * push;
-        }
-      }
-      // Snake body wraps tightly around Resonant Power Stones without clipping inside!
-      if (ch.resonantStones) {
-        for (const stone of ch.resonantStones) {
-          const dx = seg.x - stone.x;
-          const dy = seg.y - stone.y;
+      if (ch) {
+        for (const tf of ch.terrain) {
+          if (!tf.solid) continue;
+          const dx = seg.x - tf.x;
+          const dy = seg.y - tf.y;
           const d = Math.hypot(dx, dy);
-          const minD = stone.radius + SNAKE_BODY_RADIUS;
+          const minD = tf.radius + SNAKE_BODY_RADIUS;
           if (d < minD && d > 0.01) {
             const push = minD - d;
             seg.x += (dx / d) * push;
@@ -3040,13 +3050,23 @@ export class GameEngine {
           }
         }
       }
-      // Snake body wraps tightly around Boss HP-Lock Pillars without clipping inside!
+      for (const stone of nearbyStones) {
+        const dx = seg.x - stone.x;
+        const dy = seg.y - stone.y;
+        const d = Math.hypot(dx, dy);
+        const minD = stone.radius + SNAKE_BODY_RADIUS + 4;
+        if (d < minD && d > 0.01) {
+          const push = minD - d;
+          seg.x += (dx / d) * push;
+          seg.y += (dy / d) * push;
+        }
+      }
       for (const pillar of this.bossPillars) {
         if (pillar.broken) continue;
         const dx = seg.x - pillar.x;
         const dy = seg.y - pillar.y;
         const d = Math.hypot(dx, dy);
-        const minD = pillar.radius + SNAKE_BODY_RADIUS;
+        const minD = pillar.radius + SNAKE_BODY_RADIUS + 4;
         if (d < minD && d > 0.01) {
           const push = minD - d;
           seg.x += (dx / d) * push;
