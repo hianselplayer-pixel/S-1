@@ -188,6 +188,13 @@ export class GameEngine {
   public tempBuffs: TempBuff[] = [];
   public rainbowGodTimer: number = 0;
 
+  // Mechanic Boss HP-Lock & Encirclement Resonance Pillars (機制型鎖血 Boss + 包圍柱破防必爆)
+  public bossPillars: { id: string; x: number; y: number; radius: number; bossId: string; broken: boolean }[] = [];
+  private bossLockPhaseTriggered: Record<string, number> = {};
+  private bossLockedIds: Set<string> = new Set();
+  private bossBreakCritTimer: Record<string, number> = {};
+  private bossLockMsgCooldown: number = 0;
+
   // Tactical Card Hand, Armed Card (打出後點擊發射), Merge/Combo Crafting & Timed Burst Window
   public hand: TacticalCard[] = [];
   public armedCard: TacticalCard | null = null;
@@ -1881,6 +1888,68 @@ export class GameEngine {
         this.detonateExplosion(bh.x, bh.y, bh.radius, bh.damage, 'Black Hole Implosion', true);
         this.slashArcs.push({ x: bh.x, y: bh.y, angle: 0, radius: bh.radius, life: 0.45, maxLife: 0.45, color: '#e879f9', fullCircle: true });
         this.blackHoles.splice(i, 1);
+      }
+    }
+
+    // Tick Boss Break-Crit Vulnerability timers & Boss HP-Lock message throttle
+    if (this.bossLockMsgCooldown > 0) this.bossLockMsgCooldown = Math.max(0, this.bossLockMsgCooldown - rawDt);
+    for (const bid of Object.keys(this.bossBreakCritTimer)) {
+      this.bossBreakCritTimer[bid] = Math.max(0, this.bossBreakCritTimer[bid] - rawDt);
+      if (this.bossBreakCritTimer[bid] <= 0) delete this.bossBreakCritTimer[bid];
+    }
+    // Remove orphaned boss pillars if boss died
+    for (let i = this.bossPillars.length - 1; i >= 0; i--) {
+      const p = this.bossPillars[i];
+      if (p.broken || !this.enemies.some((e) => e.id === p.bossId && e.hp > 0)) {
+        this.bossPillars.splice(i, 1);
+      }
+    }
+
+    // Tick Awakened Resonant Power Stones (包圍星石自動開火援護!)
+    for (let dy = -1; dy <= 1; dy++) {
+      for (let dx = -1; dx <= 1; dx++) {
+        const ch = this.chunks.get(`${this.currentChunkX + dx},${this.currentChunkY + dy}`);
+        if (!ch || !ch.resonantStones) continue;
+        for (const stone of ch.resonantStones) {
+          if (stone.activeTimer > 0) {
+            stone.activeTimer = Math.max(0, stone.activeTimer - dt);
+            stone.fireCooldown = Math.max(0, stone.fireCooldown - dt);
+            if (stone.fireCooldown <= 0) {
+              // Find nearest enemy within 680px and fire allied turret bolt!
+              let nearest: Enemy | null = null;
+              let bestD = 680;
+              for (const e of this.enemies) {
+                if (e.hp <= 0) continue;
+                const d = Math.hypot(e.x - stone.x, e.y - stone.y);
+                if (d < bestD) {
+                  bestD = d;
+                  nearest = e;
+                }
+              }
+              if (nearest) {
+                stone.fireCooldown = 0.42;
+                const ang = Math.atan2(nearest.y - stone.y, nearest.x - stone.x);
+                const stoneCol = stone.buffType === 'atk' ? '#f59e0b' : stone.buffType === 'spd' ? '#22d3ee' : '#34d399';
+                this.projectiles.push({
+                  id: Math.random().toString(),
+                  x: stone.x + Math.cos(ang) * 20,
+                  y: stone.y + Math.sin(ang) * 20,
+                  vx: Math.cos(ang) * 860,
+                  vy: Math.sin(ang) * 860,
+                  radius: 9,
+                  damage: (300 + this.level * 34) * this.globalDamageMult * this.getTempBuffDmgMult(),
+                  color: stoneCol,
+                  source: 'player',
+                  duration: 0.85,
+                  pierceLeft: 1,
+                  shape: 'diamond',
+                  bulletPattern: 'linear',
+                });
+                this.addParticle(stone.x, stone.y, Math.cos(ang) * 90, Math.sin(ang) * 90, stoneCol, 0.25, 4, 'circle');
+              }
+            }
+          }
+        }
       }
     }
 
@@ -4239,8 +4308,19 @@ export class GameEngine {
       }
     }
 
-    const isCrit = Math.random() < (this.critChance + this.getTempBuffCritAdd());
-    let finalDamage = Math.round(amount * (1 + this.abyssDamageBonus) * this.getTempBuffDmgMult() * (isCrit ? 1.85 : 1.0));
+    if (enemy.isBoss && this.bossLockedIds.has(enemy.id)) {
+      if (this.bossLockMsgCooldown <= 0) {
+        this.bossLockMsgCooldown = 0.55;
+        this.addDamageNumber(enemy.x, enemy.y - enemy.radius - 16, '🔒 鎖血護盾！包圍紅柱破防', '#f43f5e');
+      }
+      return;
+    }
+
+    const isBossBreakCrit = enemy.isBoss && (this.bossBreakCritTimer[enemy.id] || 0) > 0;
+    const isCrit = isBossBreakCrit || Math.random() < (this.critChance + this.getTempBuffCritAdd());
+    let finalDamage = Math.round(
+      amount * (1 + this.abyssDamageBonus) * this.getTempBuffDmgMult() * (isBossBreakCrit ? 2.5 : isCrit ? 1.85 : 1.0)
+    );
 
     // Elemental Armor-Break & Corrosion vulnerability multipliers
     if (enemy.corrodeTimer && enemy.corrodeTimer > 0) {
@@ -4256,28 +4336,43 @@ export class GameEngine {
       finalDamage = Math.max(1, Math.round(finalDamage * (1 - waveDamageReduction)));
     }
 
-    // Boss damage reduction & heavy armor protection (boss敵人會減傷 不要如此快就死)
+    // Boss damage reduction & heavy armor protection
     if (enemy.isBoss) {
-      // 55% base damage reduction
-      finalDamage = Math.max(1, Math.round(finalDamage * 0.45));
-      // Talisman boss damage modifier
+      // During break-crit vulnerability, boss armor is shattered (no 55% DR + 2x single-hit cap!)
+      if (!isBossBreakCrit) {
+        finalDamage = Math.max(1, Math.round(finalDamage * 0.45));
+      }
       if (this.gachaStats?.bossDamageBonus) {
         finalDamage = Math.round(finalDamage * (1 + this.gachaStats.bossDamageBonus));
       }
-      // Single hit damage ceiling: cap to 8% of boss max HP so ★2/★3 cards chunk bosses dramatically!
-      finalDamage = Math.min(finalDamage, Math.round(enemy.maxHp * 0.08));
+      const capPct = isBossBreakCrit ? 0.16 : 0.08;
+      finalDamage = Math.min(finalDamage, Math.round(enemy.maxHp * capPct));
     }
 
     enemy.hp -= finalDamage;
     this.stats.damageDealt += finalDamage;
     this.stats.weaponDamage[weaponName] = (this.stats.weaponDamage[weaponName] || 0) + finalDamage;
 
+    // Mechanic Boss HP-Lock Thresholds (at 65% HP and 30% HP -> spawn encircleable Resonance Pillars!)
+    if (enemy.isBoss && enemy.hp > 0) {
+      const phase = this.bossLockPhaseTriggered[enemy.id] || 0;
+      if (phase === 0 && enemy.hp <= enemy.maxHp * 0.65) {
+        enemy.hp = Math.ceil(enemy.maxHp * 0.65);
+        this.bossLockPhaseTriggered[enemy.id] = 1;
+        this.triggerBossHpLock(enemy, 2);
+      } else if (phase === 1 && enemy.hp <= enemy.maxHp * 0.30) {
+        enemy.hp = Math.ceil(enemy.maxHp * 0.30);
+        this.bossLockPhaseTriggered[enemy.id] = 2;
+        this.triggerBossHpLock(enemy, 3);
+      }
+    }
+
     if (showNumber) {
       this.addDamageNumber(
         enemy.x + (Math.random() - 0.5) * 16,
         enemy.y - 12 + (Math.random() - 0.5) * 10,
-        enemy.isBoss ? `🛡️${finalDamage}` : `${finalDamage}`,
-        isCrit ? '#f59e0b' : enemy.isBoss ? '#fca5a5' : '#ffffff'
+        isBossBreakCrit ? `💥必爆 ${finalDamage}!` : enemy.isBoss ? `🛡️${finalDamage}` : `${finalDamage}`,
+        isBossBreakCrit ? '#facc15' : isCrit ? '#f59e0b' : enemy.isBoss ? '#fca5a5' : '#ffffff'
       );
     }
 
@@ -4802,6 +4897,33 @@ export class GameEngine {
     return inside;
   }
 
+  private triggerBossHpLock(boss: Enemy, pillarCount: number) {
+    this.bossLockedIds.add(boss.id);
+    delete this.bossBreakCritTimer[boss.id];
+    const ringDist = pillarCount >= 3 ? 285 : 245;
+    const baseAngle = Math.random() * Math.PI * 2;
+    for (let i = 0; i < pillarCount; i++) {
+      const a = baseAngle + (i / pillarCount) * Math.PI * 2;
+      this.bossPillars.push({
+        id: `pillar_${boss.id}_${Date.now()}_${i}`,
+        x: boss.x + Math.cos(a) * ringDist,
+        y: boss.y + Math.sin(a) * ringDist,
+        radius: 28,
+        bossId: boss.id,
+        broken: false,
+      });
+    }
+    sound.playLoopResonance();
+    this.screenShake = 14;
+    this.slashArcs.push({ x: boss.x, y: boss.y, angle: 0, radius: ringDist + 40, life: 0.55, maxLife: 0.55, color: '#f43f5e', fullCircle: true });
+    this.actionBanner = {
+      text: `🔒 BOSS 啟動鎖血護盾！用蛇身包圍場上 ${pillarCount} 根紅柱破防必爆！！`,
+      color: '#f43f5e',
+      timer: 3.0,
+      maxTimer: 3.0,
+    };
+  }
+
   private checkResonantLoop() {
     if (this.segments.length < 6 || this.loopTriggerCooldown > 0) return;
 
@@ -4824,36 +4946,124 @@ export class GameEngine {
         const centroidX = sumX / poly.length;
         const centroidY = sumY / poly.length;
 
-        // Find every enemy encircled INSIDE the polygon!
+        // 1. Find every enemy encircled INSIDE the polygon
         const trapped = this.enemies.filter((e) => this.isPointInPolygon(e.x, e.y, poly));
-        if (trapped.length === 0) continue;
 
-        this.loopTriggerCooldown = 1.4;
+        // 2. Find every Resonant Power Stone encircled INSIDE the polygon
+        const encircledStones: { stone: import('./InfiniteWorld').ResonantStone }[] = [];
+        for (let dy = -1; dy <= 1; dy++) {
+          for (let dx = -1; dx <= 1; dx++) {
+            const ch = this.chunks.get(`${this.currentChunkX + dx},${this.currentChunkY + dy}`);
+            if (!ch || !ch.resonantStones) continue;
+            for (const st of ch.resonantStones) {
+              if (this.isPointInPolygon(st.x, st.y, poly)) {
+                encircledStones.push({ stone: st });
+              }
+            }
+          }
+        }
+
+        // 3. Find every Boss HP-Lock Pillar encircled INSIDE the polygon
+        const encircledPillars = this.bossPillars.filter((p) => !p.broken && this.isPointInPolygon(p.x, p.y, poly));
+
+        if (trapped.length === 0 && encircledStones.length === 0 && encircledPillars.length === 0) continue;
+
+        this.loopTriggerCooldown = 1.25;
         this.stats.resonantLoopsTriggered += 1;
         sound.playLoopResonance();
         this.screenShake = 14;
         this.hitStopTimer = 0.04;
         this.encircleFlash = { points: poly, life: 0.55, maxLife: 0.55 };
 
-        const loopDamage = (3200 + this.level * 320) * this.globalDamageMult * (1 + this.segments.length * 0.14);
-        let totalDealt = 0;
-        for (const enemy of trapped) {
-          this.applyDamageToEnemy(enemy, loopDamage, '蛇環包圍絞殺');
-          totalDealt += Math.round(loopDamage);
-          this.addLightningEffect(centroidX, centroidY, enemy.x, enemy.y, '#facc15');
-          this.applyElementalStatus(enemy, 'SHOCK');
+        // Awaken Encircled Resonant Power Stones (給增益＋自動開火!)
+        if (encircledStones.length > 0) {
+          for (const { stone } of encircledStones) {
+            stone.activeTimer = stone.maxActiveTimer;
+            stone.fireCooldown = 0.1;
+            const col = stone.buffType === 'atk' ? '#f59e0b' : stone.buffType === 'spd' ? '#22d3ee' : '#34d399';
+            this.slashArcs.push({ x: stone.x, y: stone.y, angle: 0, radius: 170, life: 0.45, maxLife: 0.45, color: col, fullCircle: true });
+            if (stone.buffType === 'atk') {
+              this.addTempBuff({ id: 'stone_atk', name: '星石狂攻 +40%', icon: '🪨', color: '#f59e0b', timer: 12.0, dmgMult: 0.40, critAdd: 0.15 });
+            } else if (stone.buffType === 'spd') {
+              this.addTempBuff({ id: 'stone_spd', name: '星石疾行 +25%', icon: '🪨', color: '#22d3ee', timer: 12.0, speedMult: 0.25, reloadMult: 0.35 });
+            } else {
+              this.addTempBuff({ id: 'stone_shield', name: '星石守護 +25%傷', icon: '🪨', color: '#34d399', timer: 12.0, dmgMult: 0.25 });
+              this.snakeShield = Math.min(this.snakeMaxShield, this.snakeShield + 45);
+            }
+            this.snakeHp = Math.min(this.snakeMaxHp, this.snakeHp + 60);
+          }
+          this.actionBanner = {
+            text: `🪨 星石共鳴喚醒！獲得強力增益並啟動 24 秒自動援護開火！`,
+            color: '#34d399',
+            timer: 2.2,
+            maxTimer: 2.2,
+          };
         }
 
-        // Grant massive temporary encirclement damage buff (+50% dmg for 5s!)
-        this.addTempBuff({ id: 'encircle_fury', name: '蛇環絞殺增傷 +50%', icon: '🌀', color: '#facc15', timer: 5.0, dmgMult: 0.50 });
-        this.overdriveGauge = Math.min(100, this.overdriveGauge + 30);
-        this.snakeHp = Math.min(this.snakeMaxHp, this.snakeHp + Math.round(this.snakeMaxHp * 0.18));
-        this.actionBanner = {
-          text: `🌀 蛇環包圍絞殺！圈內 ${trapped.length} 敵人遭受 ${totalDealt.toLocaleString()} 毀滅傷害（+50% 臨時增傷）！`,
-          color: '#facc15',
-          timer: 2.0,
-          maxTimer: 2.0,
-        };
+        // Shatter Encircled Boss HP-Lock Pillars!
+        if (encircledPillars.length > 0) {
+          const affectedBossIds = new Set<string>();
+          for (const pillar of encircledPillars) {
+            pillar.broken = true;
+            affectedBossIds.add(pillar.bossId);
+            this.slashArcs.push({ x: pillar.x, y: pillar.y, angle: 0, radius: 200, life: 0.5, maxLife: 0.5, color: '#facc15', fullCircle: true });
+            this.addDamageNumber(pillar.x, pillar.y - 24, '💥 護盾柱粉碎!', '#facc15');
+            const boss = this.enemies.find((e) => e.id === pillar.bossId);
+            if (boss) {
+              this.addLightningEffect(pillar.x, pillar.y, boss.x, boss.y, '#facc15');
+            }
+          }
+          for (const bossId of affectedBossIds) {
+            const remaining = this.bossPillars.filter((p) => p.bossId === bossId && !p.broken).length;
+            if (remaining === 0) {
+              this.bossLockedIds.delete(bossId);
+              this.bossBreakCritTimer[bossId] = 9.0;
+              const boss = this.enemies.find((e) => e.id === bossId);
+              if (boss) {
+                boss.stunTimer = Math.max(boss.stunTimer || 0, 3.0);
+                this.slashArcs.push({ x: boss.x, y: boss.y, angle: 0, radius: 320, life: 0.65, maxLife: 0.65, color: '#facc15', fullCircle: true });
+              }
+              this.screenShake = 20;
+              this.actionBanner = {
+                text: '💥 鎖血柱全數粉碎！BOSS 破防暈眩 — 9 秒全攻擊必爆 ×2.5！！',
+                color: '#facc15',
+                timer: 3.2,
+                maxTimer: 3.2,
+              };
+            } else {
+              this.actionBanner = {
+                text: `⚡ 粉碎鎖血柱！剩餘 ${remaining} 根柱子即可解除鎖血必爆！`,
+                color: '#fb923c',
+                timer: 2.2,
+                maxTimer: 2.2,
+              };
+            }
+          }
+        }
+
+        // Encirclement Damage to Trapped Enemies
+        if (trapped.length > 0) {
+          const loopDamage = (3200 + this.level * 320) * this.globalDamageMult * (1 + this.segments.length * 0.14);
+          let totalDealt = 0;
+          for (const enemy of trapped) {
+            this.applyDamageToEnemy(enemy, loopDamage, '蛇環包圍絞殺');
+            totalDealt += Math.round(loopDamage);
+            this.addLightningEffect(centroidX, centroidY, enemy.x, enemy.y, '#facc15');
+            this.applyElementalStatus(enemy, 'SHOCK');
+          }
+
+          this.addTempBuff({ id: 'encircle_fury', name: '蛇環絞殺增傷 +50%', icon: '🌀', color: '#facc15', timer: 5.0, dmgMult: 0.50 });
+          this.overdriveGauge = Math.min(100, this.overdriveGauge + 30);
+          this.snakeHp = Math.min(this.snakeMaxHp, this.snakeHp + Math.round(this.snakeMaxHp * 0.18));
+          if (encircledPillars.length === 0 && encircledStones.length === 0) {
+            this.actionBanner = {
+              text: `🌀 蛇環包圍絞殺！圈內 ${trapped.length} 敵人遭受 ${totalDealt.toLocaleString()} 毀滅傷害（+50% 臨時增傷）！`,
+              color: '#facc15',
+              timer: 2.0,
+              maxTimer: 2.0,
+            };
+          }
+        }
 
         for (let a = 0; a < Math.PI * 2; a += 0.25) {
           this.addParticle(
@@ -5865,7 +6075,15 @@ export class GameEngine {
       : boss.type === 'boss_world_eater'
         ? '⚠️ BOSS: 終焉星蝕·萬象幾何原初巨神'
         : '⚠️ BOSS: 虛空湮滅星核·主宰';
-    ctx.fillText(`${bossTitle} [10層超維防護壁]`, barX, barY - 8);
+    const bossLocked = this.bossLockedIds.has(boss.id);
+    const breakCritLeft = this.bossBreakCritTimer[boss.id] || 0;
+    const statusSuffix = bossLocked
+      ? ' 🔒【鎖血護盾！包圍紅柱破防】'
+      : breakCritLeft > 0
+      ? ` 💥【破防必爆 ×2.5 (${breakCritLeft.toFixed(1)}s)】`
+      : ' [10層超維防護壁]';
+    ctx.fillStyle = bossLocked ? '#fda4af' : breakCritLeft > 0 ? '#fde047' : '#ffffff';
+    ctx.fillText(`${bossTitle}${statusSuffix}`, barX, barY - 8);
 
     // Right side: Remaining Total HP
     ctx.textAlign = 'right';
@@ -6329,6 +6547,136 @@ export class GameEngine {
         }
         ctx.restore();
       }
+    }
+
+    // 2.5 Encircleable Resonant Power Stones (包圍後給增益並自動開火支援!)
+    for (let dy = -2; dy <= 2; dy++) {
+      for (let dx = -2; dx <= 2; dx++) {
+        const ch = this.chunks.get(`${pcx + dx},${pcy + dy}`);
+        if (!ch || !ch.resonantStones) continue;
+        for (const stone of ch.resonantStones) {
+          const isActive = stone.activeTimer > 0;
+          const col = stone.buffType === 'atk' ? '#f59e0b' : stone.buffType === 'spd' ? '#22d3ee' : '#34d399';
+          ctx.save();
+          ctx.translate(stone.x, stone.y);
+
+          // Pulsing encircle hint ring
+          ctx.strokeStyle = isActive ? col : `${col}88`;
+          ctx.lineWidth = isActive ? 3 : 2;
+          ctx.setLineDash(isActive ? [] : [6, 6]);
+          ctx.beginPath();
+          ctx.arc(0, 0, stone.radius + 14 + Math.sin(time * 5) * 3, 0, Math.PI * 2);
+          ctx.stroke();
+          ctx.setLineDash([]);
+
+          // Active countdown arc
+          if (isActive) {
+            const pct = stone.activeTimer / stone.maxActiveTimer;
+            ctx.strokeStyle = '#ffffff';
+            ctx.lineWidth = 3.5;
+            ctx.beginPath();
+            ctx.arc(0, 0, stone.radius + 20, -Math.PI / 2, -Math.PI / 2 + pct * Math.PI * 2);
+            ctx.stroke();
+          }
+
+          // Floating hexagonal monolith crystal
+          ctx.rotate(isActive ? time * 2.4 : time * 0.4);
+          ctx.fillStyle = isActive ? col : '#0f172a';
+          ctx.strokeStyle = col;
+          ctx.shadowColor = col;
+          ctx.shadowBlur = isActive ? 18 : 8;
+          ctx.lineWidth = 2.5;
+          ctx.beginPath();
+          for (let s = 0; s < 6; s++) {
+            const a = (s * Math.PI) / 3;
+            const px = Math.cos(a) * stone.radius;
+            const py = Math.sin(a) * stone.radius;
+            if (s === 0) ctx.moveTo(px, py);
+            else ctx.lineTo(px, py);
+          }
+          ctx.closePath();
+          ctx.fill();
+          ctx.stroke();
+          ctx.shadowBlur = 0;
+          ctx.rotate(isActive ? -time * 2.4 : -time * 0.4);
+
+          ctx.fillStyle = isActive ? '#fef08a' : '#e2e8f0';
+          ctx.font = 'bold 11px "Microsoft JhengHei", sans-serif';
+          ctx.textAlign = 'center';
+          ctx.fillText(
+            isActive ? `⚡ 援護開火中 (${stone.activeTimer.toFixed(0)}s)` : '🌀 包圍喚醒星石',
+            0,
+            -stone.radius - 20
+          );
+          ctx.restore();
+        }
+      }
+    }
+
+    // 2.6 Mechanic Boss HP-Lock Pillars & Energy Tether Beams!
+    for (const pillar of this.bossPillars) {
+      if (pillar.broken) continue;
+      const boss = this.enemies.find((e) => e.id === pillar.bossId && e.hp > 0);
+      if (boss) {
+        // Pulsing crimson-gold energy tether from pillar to locked Boss
+        ctx.save();
+        ctx.strokeStyle = '#f43f5e';
+        ctx.shadowColor = '#f43f5e';
+        ctx.shadowBlur = 14;
+        ctx.lineWidth = 4 + Math.sin(time * 12) * 1.5;
+        ctx.setLineDash([12, 8]);
+        ctx.lineDashOffset = -time * 80;
+        ctx.beginPath();
+        ctx.moveTo(pillar.x, pillar.y);
+        ctx.lineTo(boss.x, boss.y);
+        ctx.stroke();
+        ctx.setLineDash([]);
+
+        // Boss impenetrable lock barrier ring
+        ctx.strokeStyle = '#fb7185';
+        ctx.lineWidth = 4;
+        ctx.beginPath();
+        ctx.arc(boss.x, boss.y, boss.radius + 18 + Math.sin(time * 8) * 3, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.restore();
+      }
+
+      // Draw the Resonance Pillar itself
+      ctx.save();
+      ctx.translate(pillar.x, pillar.y);
+      ctx.strokeStyle = '#f43f5e';
+      ctx.lineWidth = 3;
+      ctx.setLineDash([6, 5]);
+      ctx.beginPath();
+      ctx.arc(0, 0, pillar.radius + 16 + Math.sin(time * 7) * 4, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.setLineDash([]);
+
+      ctx.rotate(-time * 1.8);
+      ctx.fillStyle = '#4c0519';
+      ctx.strokeStyle = '#fb7185';
+      ctx.shadowColor = '#f43f5e';
+      ctx.shadowBlur = 16;
+      ctx.lineWidth = 3;
+      ctx.beginPath();
+      for (let s = 0; s < 4; s++) {
+        const a = (s * Math.PI) / 2;
+        const px = Math.cos(a) * pillar.radius;
+        const py = Math.sin(a) * pillar.radius;
+        if (s === 0) ctx.moveTo(px, py);
+        else ctx.lineTo(px, py);
+      }
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+      ctx.shadowBlur = 0;
+      ctx.rotate(time * 1.8);
+
+      ctx.fillStyle = '#fda4af';
+      ctx.font = 'bold 12px "Microsoft JhengHei", sans-serif';
+      ctx.textAlign = 'center';
+      ctx.fillText('🔒 鎖血柱（蛇身包圍粉碎！）', 0, -pillar.radius - 22);
+      ctx.restore();
     }
 
     // 3. Custom Navigation Pin & Compass Arrow

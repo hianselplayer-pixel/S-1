@@ -149,6 +149,17 @@ export interface TerrainFeature {
   rotation: number;
 }
 
+export interface ResonantStone {
+  id: string;
+  x: number;
+  y: number;
+  radius: number;
+  activeTimer: number; // > 0 means awakened and auto-firing at enemies!
+  maxActiveTimer: number;
+  fireCooldown: number;
+  buffType: 'atk' | 'spd' | 'shield';
+}
+
 export interface WorldChunk {
   key: string;
   cx: number;
@@ -158,6 +169,7 @@ export interface WorldChunk {
   explored: boolean;
   structure: ChunkStructure | null;
   terrain: TerrainFeature[];
+  resonantStones: ResonantStone[];
   chest?: {
     id: string;
     x: number;
@@ -497,6 +509,34 @@ export function generateChunk(seed: number, cx: number, cy: number, floorOffset:
     });
   }
 
+  // Generate 1~2 Encircleable Resonant Power Stones per chunk (包圍後給玩家增益並自動開火支援!)
+  const resonantStones: ResonantStone[] = [];
+  const stoneCount = cx === 0 && cy === 0 ? 2 : r3 < 0.65 ? 2 : 1;
+  const buffTypes: ('atk' | 'spd' | 'shield')[] = ['atk', 'spd', 'shield'];
+  for (let s = 0; s < stoneCount; s++) {
+    const sxHash = hash2D(seed + 15100 + s * 61, cx, cy);
+    const syHash = hash2D(seed + 17200 + s * 89, cx, cy);
+    const sx =
+      cx === 0 && cy === 0
+        ? (s === 0 ? 320 : -340)
+        : cx * CHUNK_SIZE + 170 + sxHash * (CHUNK_SIZE - 340);
+    const sy =
+      cx === 0 && cy === 0
+        ? (s === 0 ? -180 : 210)
+        : cy * CHUNK_SIZE + 170 + syHash * (CHUNK_SIZE - 340);
+    if (structure && Math.hypot(sx - structure.x, sy - structure.y) < structure.radius + 90) continue;
+    resonantStones.push({
+      id: `stone_${key}_${s}`,
+      x: sx,
+      y: sy,
+      radius: 26,
+      activeTimer: 0,
+      maxActiveTimer: 24,
+      fireCooldown: 0,
+      buffType: buffTypes[(Math.abs(cx + cy) + s) % buffTypes.length],
+    });
+  }
+
   return {
     key,
     cx,
@@ -506,6 +546,7 @@ export function generateChunk(seed: number, cx: number, cy: number, floorOffset:
     explored: cx === 0 && cy === 0,
     structure,
     terrain,
+    resonantStones,
     chest,
     wildSpawned: false,
     wildRespawnTimer: 0,
