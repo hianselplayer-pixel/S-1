@@ -32,6 +32,7 @@ export interface BiomeDef {
   bossType: EnemyType;
   bossTitle: string;
   bionicBoss?: boolean;
+  bionicVariant?: 'leviathan' | 'mantis' | 'scorpion' | 'shark' | 'kitsune';
 }
 
 export const BIOMES: Record<BiomeId, BiomeDef> = {
@@ -43,8 +44,8 @@ export const BIOMES: Record<BiomeId, BiomeDef> = {
     bgTint: 'rgba(16, 185, 129, 0.16)',
     gridColor: 'rgba(52, 211, 153, 0.22)',
     difficultyMult: 1.0,
-    enemyPool: ['geo_triangle', 'geo_hexagon', 'geo_square'],
-    mobNames: ['星原三角獸', '星光蜂群', '巡邏方甲'],
+    enemyPool: ['geo_triangle', 'geo_crystal_beetle', 'geo_crescent_wraith', 'geo_star'],
+    mobNames: ['星原三角獸', '棘刺晶甲蟲', '星月幽刃', '星核自爆兵'],
     bossType: 'boss_tesseract',
     bossTitle: '星原守望超立方',
   },
@@ -56,10 +57,12 @@ export const BIOMES: Record<BiomeId, BiomeDef> = {
     bgTint: 'rgba(56, 189, 248, 0.18)',
     gridColor: 'rgba(186, 230, 253, 0.26)',
     difficultyMult: 1.25,
-    enemyPool: ['geo_diamond', 'geo_vortex_triangle', 'geo_prism_dart'],
-    mobNames: ['霜影刺客', '寒冰三稜刃', '極光疾刺'],
+    enemyPool: ['geo_diamond', 'geo_sawblade', 'geo_crescent_wraith', 'geo_obelisk_turret'],
+    mobNames: ['霜影刺客', '極寒棘刺輪', '極寒新月刃', '冰晶狙擊碑'],
     bossType: 'boss_tesseract',
-    bossTitle: '永凍冰晶泰坦',
+    bossTitle: '極寒霜翼巨螳',
+    bionicBoss: true,
+    bionicVariant: 'mantis',
   },
   venom_marsh: {
     id: 'venom_marsh',
@@ -69,10 +72,10 @@ export const BIOMES: Record<BiomeId, BiomeDef> = {
     bgTint: 'rgba(132, 204, 22, 0.16)',
     gridColor: 'rgba(163, 230, 53, 0.22)',
     difficultyMult: 1.32,
-    enemyPool: ['geo_helix_spiral', 'geo_pentagon', 'geo_hexagon'],
-    mobNames: ['劇毒雙旋體', '酸霧散射晶', '沼澤晶蜂'],
-    bossType: 'boss_void_star',
-    bossTitle: '腐蝕星核母體',
+    enemyPool: ['geo_helix_spiral', 'geo_pentagon', 'geo_crystal_beetle', 'geo_sawblade'],
+    mobNames: ['劇毒雙旋體', '酸霧散射晶', '蝕毒晶甲蟲', '腐蝕鋸輪'],
+    bossType: 'boss_icosahedron',
+    bossTitle: '二十面毒晶仲裁者',
   },
   magma_rift: {
     id: 'magma_rift',
@@ -82,10 +85,10 @@ export const BIOMES: Record<BiomeId, BiomeDef> = {
     bgTint: 'rgba(249, 115, 22, 0.20)',
     gridColor: 'rgba(251, 146, 60, 0.26)',
     difficultyMult: 1.48,
-    enemyPool: ['geo_star', 'geo_square', 'geo_octagon'],
-    mobNames: ['熔核自爆星', '赤鐵重方', '熔岩八角暴君'],
-    bossType: 'boss_world_eater',
-    bossTitle: '熔核爆裂巨像',
+    enemyPool: ['geo_star', 'geo_sawblade', 'geo_octagon', 'geo_nova_orb'],
+    mobNames: ['熔核自爆兵', '烈焰棘刺鋸輪', '熔岩八角暴君', '超載自爆球'],
+    bossType: 'boss_hyper_ring',
+    bossTitle: '熔核星環軌道矩陣',
   },
   void_badlands: {
     id: 'void_badlands',
@@ -95,11 +98,10 @@ export const BIOMES: Record<BiomeId, BiomeDef> = {
     bgTint: 'rgba(168, 85, 247, 0.20)',
     gridColor: 'rgba(216, 180, 254, 0.26)',
     difficultyMult: 1.68,
-    enemyPool: ['geo_pulsar_ring', 'geo_cube_sentinel', 'geo_prism_dart'],
-    mobNames: ['虛空脈衝環', '禁衛黑方碑', '裂隙晶刺'],
+    enemyPool: ['geo_pulsar_ring', 'geo_obelisk_turret', 'geo_nova_orb', 'geo_prism_dart'],
+    mobNames: ['虛空脈衝環', '紫晶方尖砲', '奇點星爆球', '裂隙晶刺'],
     bossType: 'boss_void_star',
-    bossTitle: '虛空仿生利維坦',
-    bionicBoss: true,
+    bossTitle: '虛空湮滅幾何星核',
   },
   cyber_desert: {
     id: 'cyber_desert',
@@ -109,10 +111,10 @@ export const BIOMES: Record<BiomeId, BiomeDef> = {
     bgTint: 'rgba(234, 179, 8, 0.16)',
     gridColor: 'rgba(253, 224, 71, 0.24)',
     difficultyMult: 1.38,
-    enemyPool: ['geo_diamond', 'geo_square', 'geo_vortex_triangle'],
-    mobNames: ['沙暴稜鏡蟲', '黃金重裝方', '流沙旋刃'],
-    bossType: 'boss_tesseract',
-    bossTitle: '金沙聖殿超立方',
+    enemyPool: ['geo_diamond', 'geo_crystal_beetle', 'geo_sawblade', 'geo_obelisk_turret'],
+    mobNames: ['沙暴稜鏡蟲', '黃金聖甲蟲', '流沙鋸刃輪', '烈日方尖砲'],
+    bossType: 'boss_prism_monolith',
+    bossTitle: '金沙多稜審判方碑',
   },
   sakura_nebula: {
     id: 'sakura_nebula',
@@ -122,10 +124,12 @@ export const BIOMES: Record<BiomeId, BiomeDef> = {
     bgTint: 'rgba(244, 114, 182, 0.16)',
     gridColor: 'rgba(249, 168, 212, 0.24)',
     difficultyMult: 1.42,
-    enemyPool: ['geo_prism_dart', 'geo_helix_spiral', 'geo_pentagon'],
-    mobNames: ['櫻刃疾影', '星華雙旋體', '花晶散射者'],
+    enemyPool: ['geo_prism_dart', 'geo_crescent_wraith', 'geo_nova_orb', 'geo_pentagon'],
+    mobNames: ['櫻刃疾影', '緋櫻新月刃', '櫻華星爆球', '花晶散射者'],
     bossType: 'boss_void_star',
-    bossTitle: '櫻穹星核女皇',
+    bossTitle: '櫻嵐九尾機狐',
+    bionicBoss: true,
+    bionicVariant: 'kitsune',
   },
   storm_citadel: {
     id: 'storm_citadel',
@@ -138,8 +142,9 @@ export const BIOMES: Record<BiomeId, BiomeDef> = {
     enemyPool: ['geo_pulsar_ring', 'geo_prism_dart', 'geo_octagon'],
     mobNames: ['磁暴脈衝球', '電弧疾刺', '高壓八角衛'],
     bossType: 'boss_tesseract',
-    bossTitle: '雷穹仿生海蛇皇',
+    bossTitle: '星穹雷暴巨鯊',
     bionicBoss: true,
+    bionicVariant: 'shark',
   },
   crimson_abyss: {
     id: 'crimson_abyss',
@@ -152,13 +157,14 @@ export const BIOMES: Record<BiomeId, BiomeDef> = {
     enemyPool: ['geo_octagon', 'geo_cube_sentinel', 'geo_pulsar_ring', 'geo_star'],
     mobNames: ['深淵毀滅者', '猩紅聖方衛', '終焉星環', '滅世自爆核'],
     bossType: 'boss_world_eater',
-    bossTitle: '猩紅仿生滅世巨獸',
+    bossTitle: '終焉猩紅巨蠍',
     bionicBoss: true,
+    bionicVariant: 'scorpion',
   },
   abyssal_sanctum: {
     id: 'abyssal_sanctum',
-    name: '太古仿生禁區',
-    subtitle: '終極禁域 · 生物晶巢與原初仿生巨獸棲地',
+    name: '太古幾何禁區',
+    subtitle: '終極禁域 · 太古幾何巨構與星穹裂隙棲地',
     color: '#e879f9',
     bgTint: 'rgba(232, 121, 249, 0.22)',
     gridColor: 'rgba(245, 208, 254, 0.30)',
@@ -166,8 +172,7 @@ export const BIOMES: Record<BiomeId, BiomeDef> = {
     enemyPool: ['geo_cube_sentinel', 'geo_pulsar_ring', 'geo_octagon', 'geo_star'],
     mobNames: ['太古禁衛碑', '仿生星環體', '晶巢暴君', '原初核爆體'],
     bossType: 'boss_world_eater',
-    bossTitle: '原初仿生利維坦帝王',
-    bionicBoss: true,
+    bossTitle: '太古吞世幾何巨構',
   },
 };
 
@@ -176,7 +181,8 @@ export type StructureType =
   | 'DUNGEON'       // Monster fortress (elite + guards -> big loot)
   | 'TEMPLE'        // Ancient shrine + chest + 2 guards
   | 'RUIN'          // Crystal ruin with 2 chests
-  | 'BOSS_CITADEL'; // Massive regional boss citadel
+  | 'BOSS_CITADEL'  // Massive regional boss citadel
+  | 'VOID_GATE';    // >= 50,000m rare Void Mirror Serpent Gate!
 
 export interface ChunkStructure {
   id: string;
@@ -369,8 +375,8 @@ export function generateChunk(seed: number, cx: number, cy: number, floorOffset:
       spawned: true,
       unlocked: true,
     };
-  } else if ((cx === 3 && cy === 0) || (cx === -3 && cy === 0)) {
-    // Guaranteed Defensive HP-Lock Mechanic Boss Citadel right outside the starter ruins ring!
+  } else if ((cx === 4 && cy === 0) || (cx === -4 && cy === 0)) {
+    // Guaranteed Defensive HP-Lock Mechanic Boss Citadel well-spaced outside starter ruins ring!
     structure = {
       id: `struct_boss_${key}`,
       type: 'BOSS_CITADEL',
@@ -403,8 +409,30 @@ export function generateChunk(seed: number, cx: number, cy: number, floorOffset:
         spawned: false,
       };
     }
-  } else if (r1 < 0.22) {
-    // Boss Citadel in deeper/dangerous chunks!
+  } else if (
+    Math.hypot(ox, oy) >= 50000 &&
+    ((cx % 5 === 0 && cy % 5 === 0) || r1 < 0.085)
+  ) {
+    // >= 50,000m Rare Void Gate: summons the Void Mirror Serpent Boss Duel!
+    structure = {
+      id: `struct_void_gate_${key}`,
+      type: 'VOID_GATE',
+      name: '🌀 虛無域門（鏡像蛇王試煉）',
+      x: ox,
+      y: oy,
+      radius: 175,
+      level: baseLevel + 5,
+      biomeId: biome.id,
+      color: '#a855f7',
+      cleared: false,
+      spawned: false,
+    };
+  } else if (
+    ((cx % 4 === 0 && cy % 4 === 0) || (Math.abs(cx % 4) === 2 && Math.abs(cy % 4) === 2)) &&
+    Math.hypot(ox, oy) >= 4200 &&
+    r1 < 0.72
+  ) {
+    // Macro-grid spaced Boss Citadels — GUARANTEED >= 3.6 chunks (~4,300px) between any two Bosses!
     structure = {
       id: `struct_boss_${key}`,
       type: 'BOSS_CITADEL',

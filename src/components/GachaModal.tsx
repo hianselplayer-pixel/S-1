@@ -43,7 +43,7 @@ export const GachaModal: React.FC<GachaModalProps> = ({
   const [wheelPhaseText, setWheelPhaseText] = useState<string>('✨ 星穹已就緒 · 點擊召喚開啟全螢幕摘星 CG');
   const [wheelColor, setWheelColor] = useState<string>('#38bdf8');
   const [wheelBurst, setWheelBurst] = useState<boolean>(false);
-  const [wheelHighlightItem, setWheelHighlightItem] = useState<{ name: string; rarity: Rarity; isAvatar: boolean } | null>(null);
+  const [wheelHighlightItem, setWheelHighlightItem] = useState<{ name: string; rarity: Rarity; isAvatar: boolean; isNew: boolean } | null>(null);
   const [pullResults, setPullResults] = useState<Array<{ item: SerpentAvatar | Talisman; isNew: boolean; level: number }>>([]);
 
   const rollTimerRef = useRef<number | null>(null);
@@ -285,9 +285,15 @@ export const GachaModal: React.FC<GachaModalProps> = ({
         };
       });
 
+      const lastRes = results[results.length - 1];
       setIsRolling(false);
       setCinemaDone(true);
-      setWheelHighlightItem({ name: rarestDrop.name, rarity: rarestDrop.rarity, isAvatar: 'skinStyle' in rarestDrop });
+      setWheelHighlightItem({
+        name: rarestDrop.name,
+        rarity: rarestDrop.rarity,
+        isAvatar: 'skinStyle' in rarestDrop,
+        isNew: Boolean(lastRes?.isNew),
+      });
       setWheelColor(RARITY_CONFIG[bestRarity].color);
       setWheelPhaseText(`👑 壓軸最稀有星辰：【${bestRarity}】${rarestDrop.name}`);
       setPullResults(results);
@@ -1083,6 +1089,11 @@ export const GachaModal: React.FC<GachaModalProps> = ({
                             boxShadow: isRarestFinale ? `0 0 22px ${cfg.glow}` : `0 0 12px ${cfg.glow}`,
                           }}
                         >
+                          {res.isNew && (
+                            <span className="absolute -top-2 -right-2 z-10 px-1.5 py-0.5 rounded-md bg-gradient-to-r from-emerald-400 to-cyan-300 text-slate-950 text-[9px] font-black tracking-wider shadow-[0_0_12px_rgba(52,211,153,0.85)] animate-pulse">
+                              NEW
+                            </span>
+                          )}
                           {isRarestFinale && (
                             <span className="absolute -top-2.5 left-1/2 -translate-x-1/2 px-2 py-0.5 rounded-full bg-amber-400 text-slate-950 text-[9px] font-black whitespace-nowrap shadow">
                               👑 壓軸最稀有
@@ -1099,8 +1110,8 @@ export const GachaModal: React.FC<GachaModalProps> = ({
                           </div>
                           <span className="text-xs font-bold text-slate-100 line-clamp-1">{res.item.name}</span>
                           <span className="text-[10px] text-slate-400 mt-1 font-mono">CP +{res.item.combatPower}</span>
-                          <span className="text-[9px] mt-0.5 font-bold" style={{ color: cfg.color }}>
-                            {isAvatar ? '巨蛇機型' : res.isNew ? '✨ 新護符' : '⭐ 升星強化'}
+                          <span className="text-[9px] mt-0.5 font-bold" style={{ color: res.isNew ? '#34d399' : cfg.color }}>
+                            {isAvatar ? (res.isNew ? '✨ NEW 新機甲' : '巨蛇機型') : res.isNew ? '✨ NEW 新符文石' : '⭐ 升星強化'}
                           </span>
                         </div>
                       );
@@ -1148,12 +1159,19 @@ export const GachaModal: React.FC<GachaModalProps> = ({
                 <span className="text-xs font-black tracking-[0.2em] text-amber-300 mb-2">
                   👑 最後一顆 · 本次最稀有星辰降臨
                 </span>
-                <span
-                  className="text-sm font-black px-3.5 py-1 rounded-full font-mono text-slate-950 mb-3"
-                  style={{ backgroundColor: RARITY_CONFIG[wheelHighlightItem.rarity].color }}
-                >
-                  {RARITY_CONFIG[wheelHighlightItem.rarity].label}
-                </span>
+                <div className="flex items-center gap-2 mb-3">
+                  <span
+                    className="text-sm font-black px-3.5 py-1 rounded-full font-mono text-slate-950"
+                    style={{ backgroundColor: RARITY_CONFIG[wheelHighlightItem.rarity].color }}
+                  >
+                    {RARITY_CONFIG[wheelHighlightItem.rarity].label}
+                  </span>
+                  {wheelHighlightItem.isNew && (
+                    <span className="px-2.5 py-1 rounded-full bg-gradient-to-r from-emerald-400 to-cyan-300 text-slate-950 text-xs font-black tracking-wider shadow-[0_0_16px_rgba(52,211,153,0.8)] animate-pulse">
+                      ✨ NEW
+                    </span>
+                  )}
+                </div>
                 <h3 className="text-2xl sm:text-3xl font-black text-white mb-2">
                   {wheelHighlightItem.name}
                 </h3>

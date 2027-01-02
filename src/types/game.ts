@@ -416,6 +416,10 @@ export interface UpgradeOption {
   subtitle: string;
   description: string;
   rarity: 'common' | 'rare' | 'epic' | 'legendary';
+  tierRarity?: 'white' | 'blue' | 'purple' | 'gold' | 'crimson';
+  starLevel?: number;
+  weaponKey?: TurretType;
+  isWeaponRune?: boolean;
   category: 'head_mount' | 'module_add' | 'module_upgrade' | 'snake_hull' | 'core_defense' | 'relic';
   icon: string;
   targetTurret?: TurretType;

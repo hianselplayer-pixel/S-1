@@ -7,235 +7,237 @@ import { TURRET_CATALOG } from './constants';
 import { GameEngine } from './GameEngine';
 import { TurretType, UpgradeOption } from '../types/game';
 
-export function generateUpgradeOptions(engine: GameEngine): UpgradeOption[] {
-  const allTurretTypes = Object.keys(TURRET_CATALOG) as TurretType[];
-  const currentBodyTypes = Array.from(new Set(engine.segments.map((s) => s.turretType)));
-  const currentHeadTypes = Array.from(new Set(engine.headWeapons.map((w) => w.type)));
-  const combinedTypes = Array.from(new Set([...currentHeadTypes, ...currentBodyTypes]));
+/**
+ * 6 Fixed Core Weapons for Level-Up 3-Pick-1 — each has its own unique weapon portrait & dedicated weapon rune!
+ */
+export const CORE_UPGRADE_WEAPONS: TurretType[] = [
+  'GATLING',
+  'LASER',
+  'CRYO',
+  'TESLA',
+  'PLASMA',
+  'DRONE',
+];
 
+const WEAPON_RUNE_INFO: Record<
+  TurretType,
+  { runeName: string; runeDesc: string; bonusFn: (engine: GameEngine) => void }
+> = {
+  GATLING: {
+    runeName: '火神彈鏈符文',
+    runeDesc: '【火神機砲專屬符文】強化所有火神機砲射速與貫穿火力，全傷害 +14%！',
+    bonusFn: (engine) => {
+      engine.upgradeTurretsOfType('GATLING');
+      engine.globalDamageMult += 0.14;
+    },
+  },
+  LASER: {
+    runeName: '極光折射符文',
+    runeDesc: '【貫穿雷射專屬符文】強化所有貫穿雷射軸，暴擊率 +6%，全傷害 +16%！',
+    bonusFn: (engine) => {
+      engine.upgradeTurretsOfType('LASER');
+      engine.critChance += 0.06;
+      engine.globalDamageMult += 0.16;
+    },
+  },
+  CRYO: {
+    runeName: '絕對霜裂符文',
+    runeDesc: '【急凍射線專屬符文】強化所有急凍射線，元素反應傷害 +25%，護盾 +35！',
+    bonusFn: (engine) => {
+      engine.upgradeTurretsOfType('CRYO');
+      engine.elementalDamageMult += 0.25;
+      engine.snakeMaxShield += 35;
+      engine.snakeShield = Math.min(engine.snakeMaxShield, engine.snakeShield + 35);
+    },
+  },
+  TESLA: {
+    runeName: '高壓連鎖符文',
+    runeDesc: '【泰斯拉電弧專屬符文】強化所有電弧跳躍威力，元素半徑 +20%，過載充能 +15%！',
+    bonusFn: (engine) => {
+      engine.upgradeTurretsOfType('TESLA');
+      engine.elementalRadiusMult += 0.2;
+      engine.overdriveGainBonus += 0.15;
+    },
+  },
+  PLASMA: {
+    runeName: '聚變星核符文',
+    runeDesc: '【電漿迫擊砲專屬符文】強化所有電漿迫擊砲爆破範圍，全傷害 +18%！',
+    bonusFn: (engine) => {
+      engine.upgradeTurretsOfType('PLASMA');
+      engine.globalDamageMult += 0.18;
+    },
+  },
+  DRONE: {
+    runeName: '蜂群協同符文',
+    runeDesc: '【無人機群專屬符文】強化所有守護無人機，生命上限 +90 並回復 40% 生命！',
+    bonusFn: (engine) => {
+      engine.upgradeTurretsOfType('DRONE');
+      engine.snakeMaxHp += 90;
+      engine.snakeHp = Math.min(engine.snakeMaxHp, engine.snakeHp + Math.round(engine.snakeMaxHp * 0.4));
+    },
+  },
+  FLAME: {
+    runeName: '烈焰符文',
+    runeDesc: '強化烈焰火力。',
+    bonusFn: (engine) => engine.upgradeTurretsOfType('FLAME'),
+  },
+  MINE_LAYER: {
+    runeName: '地雷符文',
+    runeDesc: '強化地雷火力。',
+    bonusFn: (engine) => engine.upgradeTurretsOfType('MINE_LAYER'),
+  },
+  VENOM_TRAIL: {
+    runeName: '腐蝕符文',
+    runeDesc: '強化腐蝕尾流。',
+    bonusFn: (engine) => engine.upgradeTurretsOfType('VENOM_TRAIL'),
+  },
+  SHIELD_GEN: {
+    runeName: '神盾符文',
+    runeDesc: '強化神盾力場。',
+    bonusFn: (engine) => engine.upgradeTurretsOfType('SHIELD_GEN'),
+  },
+};
+
+/**
+ * Star-Tier Rarity Progression (Matches Gacha):
+ * ★1 ~ ★3 -> white (常規白)
+ * ★4 ~ ★5 -> blue  (精良藍 R)
+ * ★6 ~ ★7 -> purple (史詩紫 SR)
+ * ★8 ~ ★9 -> gold  (傳說金 SSR)
+ * ★10+    -> crimson (神話紅彩 UR)
+ */
+export function getStarTierRarity(starLevel: number): {
+  tierRarity: 'white' | 'blue' | 'purple' | 'gold' | 'crimson';
+  rarity: UpgradeOption['rarity'];
+} {
+  if (starLevel >= 10) return { tierRarity: 'crimson', rarity: 'legendary' };
+  if (starLevel >= 8) return { tierRarity: 'gold', rarity: 'legendary' };
+  if (starLevel >= 6) return { tierRarity: 'purple', rarity: 'epic' };
+  if (starLevel >= 4) return { tierRarity: 'blue', rarity: 'rare' };
+  return { tierRarity: 'white', rarity: 'common' };
+}
+
+function getCurrentWeaponStar(engine: GameEngine, type: TurretType): number {
+  const segLevels = engine.segments.filter((s) => s.turretType === type).map((s) => s.turretLevel);
+  const headLevels = engine.headWeapons.filter((w) => w.type === type).map((w) => w.level);
+  const count = segLevels.length + headLevels.length;
+  const maxLv = Math.max(0, ...segLevels, ...headLevels);
+  if (count === 0) return 0;
+  return maxLv + Math.max(0, count - 1);
+}
+
+export function generateUpgradeOptions(engine: GameEngine): UpgradeOption[] {
   const candidates: UpgradeOption[] = [];
 
-  // 1. Head Battery Heavy Upgrades (蛇頭主砲升級)
-  currentHeadTypes.forEach((type) => {
+  for (const type of CORE_UPGRADE_WEAPONS) {
     const def = TURRET_CATALOG[type];
-    candidates.push({
-      id: `head_upgrade_${type}_${Math.random()}`,
-      title: `蛇頭旗艦砲超頻：${def.nameZh}`,
-      subtitle: `Head Flagship ${def.name} ++`,
-      description: `大幅強化蛇頭搭載的「${def.nameZh}」，傷害提升 40%，彈道速度提升 25%，射程額外延伸。`,
-      rarity: 'epic',
-      category: 'head_mount',
-      icon: 'ChevronsUp',
-      targetTurret: type,
-      apply: () => {
-        engine.upgradeTurretsOfType(type);
-      },
-    });
-  });
+    const currentStar = getCurrentWeaponStar(engine, type);
+    const nextStar = currentStar + 1;
+    const { tierRarity, rarity } = getStarTierRarity(nextStar);
+    const hasHead = engine.headWeapons.some((w) => w.type === type);
 
-  // 2. Mount New Battery on Head
-  const unmountedOnHead = allTurretTypes.filter((t) => !currentHeadTypes.includes(t));
-  unmountedOnHead.slice(0, 3).forEach((type) => {
-    const def = TURRET_CATALOG[type];
-    candidates.push({
-      id: `head_mount_${type}_${Math.random()}`,
-      title: `蛇頭增設副砲：${def.nameZh}`,
-      subtitle: `Mount ${def.name} on Head`,
-      description: `直接在蛇頭主戰裝甲上擴充安裝「${def.nameZh}」，前方火力傾瀉直接翻倍！`,
-      rarity: def.rarity === 'common' ? 'rare' : 'epic',
-      category: 'head_mount',
-      icon: def.icon,
-      targetTurret: type,
-      apply: () => {
-        engine.addHeadWeapon(type);
-      },
-    });
-  });
+    if (currentStar === 0) {
+      // Unlock weapon (1★ White)
+      candidates.push({
+        id: `unlock_${type}_${Math.random()}`,
+        title: def.nameZh,
+        subtitle: `解鎖武器 · ${def.name}`,
+        description: `掛載全新武裝節段「${def.nameZh}」，${def.description}`,
+        rarity,
+        tierRarity,
+        starLevel: 1,
+        weaponKey: type,
+        isWeaponRune: false,
+        category: 'module_add',
+        icon: def.icon,
+        targetTurret: type,
+        apply: () => {
+          engine.addSegment(type);
+        },
+      });
+    } else if (!hasHead && currentStar >= 2) {
+      // Promote to Head Flagship + Star Up!
+      candidates.push({
+        id: `head_${type}_${Math.random()}`,
+        title: `${def.nameZh} · 蛇頭主砲`,
+        subtitle: `升星強化 ★${nextStar}`,
+        description: `於蛇頭增設「${def.nameZh}」主砲並全軍升星，前方火力與射速大幅躍升！`,
+        rarity,
+        tierRarity,
+        starLevel: nextStar,
+        weaponKey: type,
+        isWeaponRune: false,
+        category: 'head_mount',
+        icon: def.icon,
+        targetTurret: type,
+        apply: () => {
+          engine.addHeadWeapon(type);
+          engine.upgradeTurretsOfType(type);
+        },
+      });
+    } else {
+      // Standard Weapon Star Upgrade
+      candidates.push({
+        id: `up_${type}_${Math.random()}`,
+        title: `${def.nameZh} · 突破升星`,
+        subtitle: `全體模組升星 ★${nextStar}`,
+        description: `強化所有「${def.nameZh}」威力 +35%、射速 +22%，並擴充一節武裝節段！`,
+        rarity,
+        tierRarity,
+        starLevel: nextStar,
+        weaponKey: type,
+        isWeaponRune: false,
+        category: 'module_upgrade',
+        icon: def.icon,
+        targetTurret: type,
+        apply: () => {
+          engine.upgradeTurretsOfType(type);
+          if (engine.segments.length < 24) engine.addSegment(type);
+        },
+      });
+    }
 
-  // 3. Body Segment Additions
-  allTurretTypes.forEach((type) => {
-    const def = TURRET_CATALOG[type];
-    candidates.push({
-      id: `add_seg_${type}_${Math.random()}`,
-      title: `蛇身掛載：${def.nameZh}`,
-      subtitle: `${def.name} Segment`,
-      description: `在巨蛇身軀後方新增一節防禦裝甲，安裝「${def.nameZh}」，擴大身軀長度與共振力場。`,
-      rarity: def.rarity,
-      category: 'module_add',
-      icon: def.icon,
-      targetTurret: type,
-      apply: () => {
-        engine.addSegment(type);
-      },
-    });
-  });
+    // Dedicated Weapon Rune Card (特定武器專屬符文，同樣顯示武器頭像與星級變色!)
+    if (currentStar >= 1) {
+      const rune = WEAPON_RUNE_INFO[type];
+      const runeStar = currentStar + 2;
+      const runeTier = getStarTierRarity(runeStar);
+      candidates.push({
+        id: `rune_${type}_${Math.random()}`,
+        title: rune.runeName,
+        subtitle: `${def.nameZh} 專屬符文 · ★${runeStar}`,
+        description: rune.runeDesc,
+        rarity: runeTier.rarity,
+        tierRarity: runeTier.tierRarity,
+        starLevel: runeStar,
+        weaponKey: type,
+        isWeaponRune: true,
+        category: 'relic',
+        icon: def.icon,
+        targetTurret: type,
+        apply: () => {
+          rune.bonusFn(engine);
+        },
+      });
+    }
+  }
 
-  // 4. Upgrade All Types
-  combinedTypes.forEach((type) => {
-    const def = TURRET_CATALOG[type];
-    candidates.push({
-      id: `upgrade_${type}_${Math.random()}`,
-      title: `全軍超頻：${def.nameZh}`,
-      subtitle: `${def.name} Fleet Overclock`,
-      description: `蛇頭與蛇身所有「${def.nameZh}」等級 +1，射速 +25%，威力全面升級。`,
-      rarity: def.rarity === 'common' ? 'rare' : 'epic',
-      category: 'module_upgrade',
-      icon: 'ChevronsUp',
-      targetTurret: type,
-      apply: () => {
-        engine.upgradeTurretsOfType(type);
-      },
-    });
-  });
-
-  // 5. Head Range & Multi-Target Radar
-  candidates.push({
-    id: `head_range_${Math.random()}`,
-    title: '長程廣域幾何雷達陣列',
-    subtitle: 'Ultra-Range Targeting Array',
-    description: '蛇頭與所有砲塔射程增加 40%，鎖敵距離大幅延伸至戰場邊緣，極限狙殺敵軍！',
-    rarity: 'rare',
-    category: 'snake_hull',
-    icon: 'Radio',
-    apply: () => {
-      engine.globalDamageMult += 0.15;
-    },
-  });
-
-  // 6. Kinetic Ram Blades
-  candidates.push({
-    id: `ram_upgrade_${Math.random()}`,
-    title: '重型動能破城衝角',
-    subtitle: 'Kinetic Ram Prow',
-    description: '蛇頭撞擊傷害提升 60%，衝刺撞擊將直接粉碎沿途幾何敵軍並爆發衝擊波。',
-    rarity: 'rare',
-    category: 'snake_hull',
-    icon: 'ShieldAlert',
-    apply: () => {
-      engine.ramDamage = Math.round(engine.ramDamage * 1.6);
-    },
-  });
-
-  // 7. Turbo Dash
-  candidates.push({
-    id: `dash_cooldown_${Math.random()}`,
-    title: '渦輪推進超頻冷卻',
-    subtitle: 'Turbo Dash Supercharger',
-    description: '衝刺冷卻時間縮短 30%，並在啟動時向周圍爆射破片。',
-    rarity: 'rare',
-    category: 'snake_hull',
-    icon: 'FastForward',
-    apply: () => {
-      engine.maxDashCooldown = Math.max(1.0, engine.maxDashCooldown * 0.7);
-    },
-  });
-
-  // 8. Resonant Loop Overload
-  candidates.push({
-    id: `resonant_overload_${Math.random()}`,
-    title: '烏洛波羅斯幾何共振環爆',
-    subtitle: 'Ouroboros Resonance Loop',
-    description: '蛇身自繞成環時觸發的「超導幾何共振」威力提升 120%，瞬間秒殺環內密集蟲群！',
-    rarity: 'epic',
-    category: 'relic',
-    icon: 'Zap',
-    apply: () => {
-      engine.globalDamageMult += 0.25;
-    },
-  });
-
-  // 9. Emergency Abyss Nanite Repair (No Reactor Core!)
-  candidates.push({
-    id: `core_repair_${Math.random()}`,
-    title: '深淵奈米緊急修復與超頻',
-    subtitle: 'Abyssal Nanite Restoration',
-    description: '立即修復巨蛇 60% 最大生命並補滿護盾，同時獲得本層深淵全傷害 +12% 永久增幅！',
-    rarity: 'rare',
-    category: 'core_defense',
-    icon: 'Wrench',
-    apply: () => {
-      engine.snakeHp = Math.min(engine.snakeMaxHp, engine.snakeHp + Math.round(engine.snakeMaxHp * 0.6));
-      engine.snakeShield = engine.snakeMaxShield;
-      engine.abyssDamageBonus += 0.12;
-    },
-  });
-
-  // 10. Nanite Serpent Chassis
-  candidates.push({
-    id: `hull_armor_${Math.random()}`,
-    title: '奈米合金重裝甲',
-    subtitle: 'Nanite Serpent Chassis',
-    description: '巨蛇最大生命值 +100，護盾上限 +40，並立即完全修復目前受損生命。',
-    rarity: 'common',
-    category: 'snake_hull',
-    icon: 'HeartPulse',
-    apply: () => {
-      engine.snakeMaxHp += 100;
-      engine.snakeHp = engine.snakeMaxHp;
-      engine.snakeMaxShield += 40;
-      engine.snakeShield = engine.snakeMaxShield;
-    },
-  });
-
-  // 11. Elemental Catalyst Core (元素反應流)
-  candidates.push({
-    id: `elemental_catalyst_${Math.random()}`,
-    title: '元素催化共振核心',
-    subtitle: 'Elemental Catalyst Matrix',
-    description: '熱震碎裂、超導脆化、電漿超載與劇毒爆燃傷害 +45%，爆發半徑擴大 30%！',
-    rarity: 'epic',
-    category: 'relic',
-    icon: 'Zap',
-    apply: () => {
-      engine.elementalDamageMult += 0.45;
-      engine.elementalRadiusMult += 0.3;
-    },
-  });
-
-  // 12. Tri-Stance Overclock Converter (三態切換流)
-  candidates.push({
-    id: `stance_converter_${Math.random()}`,
-    title: '三態超頻轉換器',
-    subtitle: 'Tri-Stance Shift Capacitor',
-    description: '切換突擊／堡壘／奇點姿態時，脈衝衝擊波威力翻倍並立即回復 +35 點共振護盾！',
-    rarity: 'rare',
-    category: 'snake_hull',
-    icon: 'ShieldAlert',
-    apply: () => {
-      engine.stanceShiftBonusShield += 35;
-    },
-  });
-
-  // 13. Singularity Gravity Capacitor (奇點過載流)
-  candidates.push({
-    id: `singularity_cap_${Math.random()}`,
-    title: '奇點重力擴容電容',
-    subtitle: 'Singularity Gravity Capacitor',
-    description: '星核過載充能速度 +30%，奇點重力脈衝 [R] 冷卻縮短並額外施加劇毒腐蝕！',
-    rarity: 'epic',
-    category: 'relic',
-    icon: 'Radio',
-    apply: () => {
-      engine.overdriveGainBonus += 0.3;
-      engine.gravityPulseCorrode = true;
-    },
-  });
-
-  // 14. Serpent Auto-Defense Pulse Shield
-  candidates.push({
-    id: `reactor_sync_pulse_${Math.random()}`,
-    title: '機體自動脈衝護盾',
-    subtitle: 'Autonomous Aegis Pulse',
-    description: '巨蛇定期自動釋放高壓防衛電漿波震退周邊敵軍，並同步補充大量共振護盾！',
-    rarity: 'rare',
-    category: 'core_defense',
-    icon: 'Wrench',
-    apply: () => {
-      engine.reactorAutoShieldLevel += 1;
-      engine.reactorAutoPulseTimer = 1.5;
-    },
-  });
-
+  // Pick 3 distinct weapons so the 3 cards always showcase clean, diverse weapon avatars!
   const shuffled = [...candidates].sort(() => Math.random() - 0.5);
-  return shuffled.slice(0, 3);
+  const picked: UpgradeOption[] = [];
+  const usedWeapons = new Set<TurretType>();
+  for (const c of shuffled) {
+    if (c.weaponKey && !usedWeapons.has(c.weaponKey)) {
+      picked.push(c);
+      usedWeapons.add(c.weaponKey);
+      if (picked.length === 3) break;
+    }
+  }
+  while (picked.length < 3 && shuffled.length > picked.length) {
+    const extra = shuffled.find((c) => !picked.includes(c));
+    if (!extra) break;
+    picked.push(extra);
+  }
+
+  return picked;
 }

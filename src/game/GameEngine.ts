@@ -111,6 +111,27 @@ export class GameEngine {
   public activeMeteorVein: { id: string; x: number; y: number; radius: number; hp: number; maxHp: number; timeLeft: number; maxTime: number; scrapReward: number } | null = null;
   public activeVoidRift: { id: string; x: number; y: number; radius: number; progress: number; timeLeft: number; maxTime: number } | null = null;
   public activeLeyline: { id: string; x: number; y: number; radius: number; progress: number; timeLeft: number; maxTime: number } | null = null;
+  public voidMirrorEncounter: {
+    gateId: string;
+    gateX: number;
+    gateY: number;
+    phase: 'GUARDING' | 'REPAIRING_DECOY' | 'DUEL';
+    pillar: { x: number; y: number; radius: number; hp: number; maxHp: number; shielded: boolean; broken: boolean };
+    decoy: { x: number; y: number; radius: number; hp: number; maxHp: number; broken: boolean; repairTimer: number };
+    boss: {
+      x: number;
+      y: number;
+      angle: number;
+      speed: number;
+      maxTurnRate: number;
+      boostTimer: number;
+      boostCooldown: number;
+      segments: { x: number; y: number }[];
+      pathHistory: { x: number; y: number }[];
+    };
+    arenaRadius: number;
+    duelTimer: number;
+  } | null = null;
   public currentBiome: BiomeDef = BIOMES.astral_plains;
   private smoothBiomeRgba = { r: 16, g: 185, b: 129, a: 0.16 };
   public currentChunkX: number = 0;
@@ -1498,6 +1519,7 @@ export class GameEngine {
     this.activeMeteorVein = null;
     this.activeVoidRift = null;
     this.activeLeyline = null;
+    this.voidMirrorEncounter = null;
     this.exploredChunkCount = 0;
     this.bossesDefeatedCount = 0;
     this.structuresClearedCount = 0;
@@ -2284,6 +2306,9 @@ export class GameEngine {
     // Dynamic Battlefield Tactical Events (能源中繼塔 / 離子風暴 / 懸賞菁英)
     this.updateBattlefieldEvents(dt);
 
+    // 50,000m Void Gate & Void Mirror Serpent Boss Encounter (Decoy + Pillar + True Snake Duel AI)
+    this.updateVoidMirrorEncounter(dt);
+
     // Items & Magnet
     this.updateItems(dt);
 
@@ -2528,6 +2553,9 @@ export class GameEngine {
         g.displayName = ch.biome.mobNames[i % ch.biome.mobNames.length];
       }
       this.actionBanner = { text: `🏰 踏入 ${st.name} (Lv.${st.level})！清光守軍奪取秘寶`, color: st.color, timer: 2.0, maxTimer: 2.0 };
+    } else if (st.type === 'VOID_GATE' && !st.cleared && !this.voidMirrorEncounter && dist <= 950) {
+      st.spawned = true;
+      this.spawnVoidMirrorEncounter(st);
     } else if (st.type === 'BOSS_CITADEL' && !st.cleared && !st.spawned && dist <= 820) {
       // Prevent two Bosses from crowding too close to each other
       const tooCloseToExistingBoss = this.enemies.some((e) => e.isBoss && Math.hypot(e.x - st.x, e.y - st.y) < 2800);
@@ -2543,7 +2571,8 @@ export class GameEngine {
     const bossLevel = st.level;
     // Substantially tougher Bosses so same-level & lower-level Bosses still feel like epic, dramatic fights!
     const bossHp = Math.round(240000 * Math.pow(1.11, Math.max(0, bossLevel - 8)) * biome.difficultyMult);
-    const isBionic = Boolean(biome.bionicBoss || bossLevel >= 16);
+    // Respect biome's true Boss identity so ALL 6 Geometric Bosses are restored alongside Bionic Bosses!
+    const isBionic = Boolean(biome.bionicBoss);
     const bossRadius = isBionic ? 148 : 136;
     const boss: Enemy = {
       id: `boss_${st.id}_${Date.now()}`,
@@ -2786,7 +2815,9 @@ export class GameEngine {
     forcedElite?: boolean
   ): Enemy {
     const enemyLevel = forcedLevel ?? this.getLevelAtPosition(x, y);
-    const lvlHpScale = Math.pow(1.13, Math.max(0, enemyLevel - 1));
+    const lvlDiff = Math.max(0, enemyLevel - this.level);
+    const highLvlMult = lvlDiff > 0 ? Math.pow(1.22, lvlDiff) : 1.0;
+    const lvlHpScale = 2.4 * Math.pow(1.16, Math.max(0, enemyLevel - 1)) * highLvlMult;
     const lvlDmgScale = 1 + Math.max(0, enemyLevel - 1) * 0.1;
 
     let baseHp = 45;
@@ -3132,12 +3163,19 @@ export class GameEngine {
       this.targetAngle = this.aimAngle;
     }
 
-    // Smooth angle turning
-    let diff = this.targetAngle - this.snakeAngle;
-    while (diff > Math.PI) diff -= Math.PI * 2;
-    while (diff < -Math.PI) diff += Math.PI * 2;
-    const turnSpeed = this.isDashing ? 12.0 : 10.5;
-    this.snakeAngle += diff * Math.min(1, turnSpeed * dt);
+    // Turning-Circle Physics: cap angular turn rate (rad/s) so player cannot instantaneously 180° flip in place!
+    if (isMoving) {
+      let diff = this.targetAngle - this.snakeAngle;
+      while (diff > Math.PI) diff -= Math.PI * 2;
+      while (diff < -Math.PI) diff += Math.PI * 2;
+      const maxTurnRate = this.isDashing ? 4.4 : 3.85; // rad/s -> carves a tactile tight turning circle
+      const maxStep = maxTurnRate * dt;
+      if (Math.abs(diff) <= maxStep) {
+        this.snakeAngle = this.targetAngle;
+      } else {
+        this.snakeAngle += Math.sign(diff) * maxStep;
+      }
+    }
 
     // Compute terrain speed modifier BEFORE moving
     let terrainSpeedMult = 1.0;
@@ -4843,6 +4881,10 @@ export class GameEngine {
       }
       const maxHitCap = Math.max(120, Math.round(enemy.maxHp * (isBossBreakCrit ? 0.085 : 0.042)));
       finalDamage = Math.min(finalDamage, maxHitCap);
+    } else if (lvlGap >= -3 && this.rainbowGodTimer <= 0) {
+      // Same-level & higher-level mobs take at least 2 solid hits even when player is super strong!
+      const mobHitCap = Math.max(35, Math.round(enemy.maxHp * 0.56));
+      finalDamage = Math.min(finalDamage, mobHitCap);
     }
     // Infinite Continuous Elemental Stack Amplification (+4% damage per stack, uncapped!)
     if (enemy.elementalStacks) {
@@ -6141,6 +6183,7 @@ export class GameEngine {
       safeDraw(() => this.drawSanctuaryOutpost(ctx));
       safeDraw(() => this.drawAbyssLandmarks(ctx));
       safeDraw(() => this.drawBattlefieldEvents(ctx));
+      safeDraw(() => this.drawVoidMirrorEncounter(ctx));
       safeDraw(() => this.draw25DShadows(ctx));
       safeDraw(() => this.drawItems(ctx));
       safeDraw(() => this.drawSnake(ctx));
@@ -6231,6 +6274,583 @@ export class GameEngine {
       ctx.ellipse(e.x, e.y + Math.max(14, e.radius * 0.65), e.radius * 1.05, e.radius * 0.6, 0, 0, Math.PI * 2);
       ctx.fill();
     }
+    ctx.restore();
+  }
+
+  private spawnVoidMirrorEncounter(st: ChunkStructure) {
+    const decoyAngle = Math.atan2(st.y, st.x) + 1.15;
+    const decoyDist = 1950; // ~1 biome away so player must venture out to sabotage it!
+    const segCount = Math.max(22, this.segments.length + 6);
+    const startX = st.x + 170;
+    const startY = st.y;
+    const segs: { x: number; y: number }[] = [];
+    const hist: { x: number; y: number }[] = [];
+    for (let i = 0; i < segCount; i++) {
+      segs.push({ x: startX, y: startY + i * SEGMENT_DISTANCE });
+    }
+    for (let i = 0; i < segCount * 6; i++) {
+      hist.push({ x: startX, y: startY + i * 6 });
+    }
+
+    this.voidMirrorEncounter = {
+      gateId: st.id,
+      gateX: st.x,
+      gateY: st.y,
+      phase: 'GUARDING',
+      pillar: { x: st.x, y: st.y, radius: 48, hp: 320, maxHp: 320, shielded: true, broken: false },
+      decoy: {
+        x: st.x + Math.cos(decoyAngle) * decoyDist,
+        y: st.y + Math.sin(decoyAngle) * decoyDist,
+        radius: 40,
+        hp: 260,
+        maxHp: 260,
+        broken: false,
+        repairTimer: 0,
+      },
+      boss: {
+        x: startX,
+        y: startY,
+        angle: -Math.PI / 2,
+        speed: Math.max(295, this.snakeSpeed * 1.06),
+        maxTurnRate: 4.3,
+        boostTimer: 0,
+        boostCooldown: 1.5,
+        segments: segs,
+        pathHistory: hist,
+      },
+      arenaRadius: 940,
+      duelTimer: 0,
+    };
+
+    sound.playBossAlarm();
+    this.actionBanner = {
+      text: '🌀 發現 50,000m 虛無域門！虛無鏡像正守護包圍柱，請依箭頭前往 1 生態域內破壞【X 干擾核心】引開他！',
+      color: '#c084fc',
+      timer: 5.0,
+      maxTimer: 5.0,
+    };
+  }
+
+  private isPointEnclosedBySegments(px: number, py: number, pts: { x: number; y: number }[]): boolean {
+    if (pts.length < 12) return false;
+    // Check if total signed winding angle around (px, py) exceeds ~300 degrees (true encirclement!)
+    let totalAngle = 0;
+    for (let i = 0; i < pts.length - 1; i++) {
+      const a1 = Math.atan2(pts[i].y - py, pts[i].x - px);
+      const a2 = Math.atan2(pts[i + 1].y - py, pts[i + 1].x - px);
+      let d = a2 - a1;
+      while (d > Math.PI) d -= Math.PI * 2;
+      while (d < -Math.PI) d += Math.PI * 2;
+      totalAngle += d;
+    }
+    return Math.abs(totalAngle) >= Math.PI * 1.72;
+  }
+
+  private updateVoidMirrorEncounter(dt: number) {
+    const enc = this.voidMirrorEncounter;
+    if (!enc) return;
+
+    const b = enc.boss;
+    const distPlayerToGate = Math.hypot(this.snakeX - enc.gateX, this.snakeY - enc.gateY);
+
+    // If player abandons the region completely (> 4200px away) during Phase 1, keep it paused
+    if (enc.phase !== 'DUEL' && distPlayerToGate > 4200) return;
+
+    // 1. Check player weapons / ramming against X-Artifact Decoy (Phase GUARDING)
+    if (enc.phase === 'GUARDING' && !enc.decoy.broken) {
+      const dDecoy = Math.hypot(this.snakeX - enc.decoy.x, this.snakeY - enc.decoy.y);
+      if (dDecoy <= enc.decoy.radius + SNAKE_HEAD_RADIUS + 26) {
+        enc.decoy.hp -= 190 * dt;
+      }
+      for (let i = this.projectiles.length - 1; i >= 0; i--) {
+        const p = this.projectiles[i];
+        if (p.source === 'player' && Math.hypot(p.x - enc.decoy.x, p.y - enc.decoy.y) <= enc.decoy.radius + p.radius + 10) {
+          enc.decoy.hp -= Math.max(25, p.damage * 0.4);
+          this.projectiles.splice(i, 1);
+        }
+      }
+      if (enc.decoy.hp <= 0) {
+        enc.decoy.broken = true;
+        enc.decoy.repairTimer = 15.0;
+        enc.phase = 'REPAIRING_DECOY';
+        sound.playExplosion();
+        this.screenShake = Math.max(this.screenShake, 12);
+        this.slashArcs.push({ x: enc.decoy.x, y: enc.decoy.y, angle: 0, radius: 180, life: 0.4, maxLife: 0.4, color: '#c084fc', fullCircle: true });
+        this.actionBanner = {
+          text: '⚡ 【X 干擾核心】已破壞！虛無鏡像正高速前往修復，趁現在趕回並破壞他的【虛無包圍柱】！',
+          color: '#facc15',
+          timer: 4.5,
+          maxTimer: 4.5,
+        };
+      }
+    }
+
+    // 2. Check Void Pillar vulnerability when Boss is distracted away from pillar
+    const bossDistToPillar = Math.hypot(b.x - enc.pillar.x, b.y - enc.pillar.y);
+    enc.pillar.shielded = enc.phase === 'GUARDING' || bossDistToPillar < 520;
+
+    if (enc.phase === 'REPAIRING_DECOY' && !enc.pillar.broken) {
+      if (!enc.pillar.shielded) {
+        const dPillar = Math.hypot(this.snakeX - enc.pillar.x, this.snakeY - enc.pillar.y);
+        if (dPillar <= enc.pillar.radius + SNAKE_HEAD_RADIUS + 34) {
+          enc.pillar.hp -= 240 * dt;
+        }
+        for (let i = this.projectiles.length - 1; i >= 0; i--) {
+          const p = this.projectiles[i];
+          if (p.source === 'player' && Math.hypot(p.x - enc.pillar.x, p.y - enc.pillar.y) <= enc.pillar.radius + p.radius + 10) {
+            enc.pillar.hp -= Math.max(30, p.damage * 0.45);
+            this.projectiles.splice(i, 1);
+          }
+        }
+        // Encircling the pillar immediately shatters it!
+        const playerPts = [{ x: this.snakeX, y: this.snakeY }, ...this.segments.map((s) => ({ x: s.x, y: s.y }))];
+        if (this.isPointEnclosedBySegments(enc.pillar.x, enc.pillar.y, playerPts)) {
+          enc.pillar.hp = 0;
+        }
+      }
+
+      if (enc.pillar.hp <= 0) {
+        enc.pillar.broken = true;
+        enc.phase = 'DUEL';
+        enc.duelTimer = 0;
+        // Clear non-duel mobs & projectiles for a pure 1v1 True Snake Duel!
+        this.enemies = [];
+        this.projectiles = [];
+        // Position Void Mirror Boss across the Duel Arena from player
+        const oppA = Math.atan2(this.snakeY - enc.gateY, this.snakeX - enc.gateX) + Math.PI;
+        b.x = enc.gateX + Math.cos(oppA) * 460;
+        b.y = enc.gateY + Math.sin(oppA) * 460;
+        b.angle = oppA + Math.PI;
+        b.pathHistory = [];
+        for (let i = 0; i < b.segments.length; i++) {
+          b.segments[i].x = b.x - Math.cos(b.angle) * (i + 1) * SEGMENT_DISTANCE;
+          b.segments[i].y = b.y - Math.sin(b.angle) * (i + 1) * SEGMENT_DISTANCE;
+        }
+        for (let i = 0; i < b.segments.length * 6; i++) {
+          b.pathHistory.push({ x: b.x - Math.cos(b.angle) * i * 6, y: b.y - Math.sin(b.angle) * i * 6 });
+        }
+        sound.playBossAlarm();
+        this.screenShake = 18;
+        this.slashArcs.push({ x: enc.pillar.x, y: enc.pillar.y, angle: 0, radius: 260, life: 0.5, maxLife: 0.5, color: '#ef4444', fullCircle: true });
+        this.actionBanner = {
+          text: '⚔️ 包圍柱已破！真實貪吃蛇決戰開始！停火——以蛇身截斷對手蛇頭獲勝，切勿撞上對手或被包圍！',
+          color: '#ef4444',
+          timer: 5.5,
+          maxTimer: 5.5,
+        };
+      }
+    }
+
+    // 3. Void Mirror Serpent Steering AI
+    let desiredAngle = b.angle;
+    let wantBoost = false;
+
+    if (enc.phase === 'GUARDING') {
+      // Tightly orbit & guard its Void Pillar
+      const orbitA = Math.atan2(b.y - enc.pillar.y, b.x - enc.pillar.x) + 0.55;
+      const targetX = enc.pillar.x + Math.cos(orbitA) * 190;
+      const targetY = enc.pillar.y + Math.sin(orbitA) * 190;
+      desiredAngle = Math.atan2(targetY - b.y, targetX - b.x);
+    } else if (enc.phase === 'REPAIRING_DECOY') {
+      const dToDecoy = Math.hypot(enc.decoy.x - b.x, enc.decoy.y - b.y);
+      if (dToDecoy > 110) {
+        desiredAngle = Math.atan2(enc.decoy.y - b.y, enc.decoy.x - b.x);
+        wantBoost = true;
+      } else {
+        // Orbit decoy while repairing it
+        const orbitA = Math.atan2(b.y - enc.decoy.y, b.x - enc.decoy.x) + 0.65;
+        desiredAngle = Math.atan2(enc.decoy.y + Math.sin(orbitA) * 110 - b.y, enc.decoy.x + Math.cos(orbitA) * 110 - b.x);
+        enc.decoy.repairTimer -= dt;
+        if (enc.decoy.repairTimer <= 0) {
+          enc.decoy.broken = false;
+          enc.decoy.hp = enc.decoy.maxHp;
+          enc.phase = 'GUARDING';
+          this.actionBanner = {
+            text: '⚠️ 虛無鏡像修復了 X 干擾核心，正返回守護包圍柱！',
+            color: '#f97316',
+            timer: 3.0,
+            maxTimer: 3.0,
+          };
+        }
+      }
+    } else if (enc.phase === 'DUEL') {
+      enc.duelTimer += dt;
+      // Suppress regular weapons during pure True Snake Duel!
+      this.projectiles = [];
+
+      // Softly constrain player inside Duel Arena ring
+      if (distPlayerToGate > enc.arenaRadius - 24) {
+        const pullA = Math.atan2(this.snakeY - enc.gateY, this.snakeX - enc.gateX);
+        this.snakeX = enc.gateX + Math.cos(pullA) * (enc.arenaRadius - 24);
+        this.snakeY = enc.gateY + Math.sin(pullA) * (enc.arenaRadius - 24);
+      }
+
+      // ELITE SLITHER AI: 9-ray multi-step lookahead + predictive head-cutoff + aggressive coiling!
+      const leadDist = Math.min(280, Math.hypot(this.snakeX - b.x, this.snakeY - b.y) * 0.62);
+      const interceptX = this.snakeX + Math.cos(this.snakeAngle) * leadDist;
+      const interceptY = this.snakeY + Math.sin(this.snakeAngle) * leadDist;
+
+      let bestAngle = b.angle;
+      let bestScore = -1e9;
+      for (let k = -4; k <= 4; k++) {
+        const candA = b.angle + k * 0.34;
+        let score = 0;
+
+        // Multi-step collision avoidance against player's body segments & arena wall
+        for (const stepDist of [110, 230, 360]) {
+          const sx = b.x + Math.cos(candA) * stepDist;
+          const sy = b.y + Math.sin(candA) * stepDist;
+
+          // Arena boundary avoidance
+          const dGate = Math.hypot(sx - enc.gateX, sy - enc.gateY);
+          if (dGate > enc.arenaRadius - 75) {
+            score -= (dGate - (enc.arenaRadius - 75)) * 18;
+          }
+
+          // Player body segment danger avoidance (never recklessly crash into player's body!)
+          for (let si = 0; si < this.segments.length; si++) {
+            const seg = this.segments[si];
+            const dSeg = Math.hypot(sx - seg.x, sy - seg.y);
+            if (dSeg < 105) {
+              score -= (105 - dSeg) * (stepDist === 110 ? 34 : 14);
+            }
+          }
+        }
+
+        // Aggressive head-cutoff & intercept reward
+        const nextX = b.x + Math.cos(candA) * 180;
+        const nextY = b.y + Math.sin(candA) * 180;
+        const dIntercept = Math.hypot(nextX - interceptX, nextY - interceptY);
+        score -= dIntercept * 1.45;
+
+        // Slight preference for smooth steering when scores tie
+        score -= Math.abs(k) * 4;
+
+        if (score > bestScore) {
+          bestScore = score;
+          bestAngle = candA;
+        }
+      }
+      desiredAngle = bestAngle;
+
+      // Trigger AI Turbo Boost when lining up a lethal head-cutoff!
+      const distHeadToIntercept = Math.hypot(b.x - interceptX, b.y - interceptY);
+      if (b.boostCooldown > 0) b.boostCooldown -= dt;
+      if (b.boostTimer > 0) {
+        b.boostTimer -= dt;
+        wantBoost = true;
+      } else if (b.boostCooldown <= 0 && distHeadToIntercept > 140 && distHeadToIntercept < 440 && bestScore > -1500) {
+        b.boostTimer = 1.05;
+        b.boostCooldown = 2.6;
+        wantBoost = true;
+      }
+    }
+
+    // Apply turning-circle steering & advance Void Mirror Boss
+    let diff = desiredAngle - b.angle;
+    while (diff > Math.PI) diff -= Math.PI * 2;
+    while (diff < -Math.PI) diff += Math.PI * 2;
+    const maxStep = b.maxTurnRate * dt;
+    b.angle += Math.abs(diff) <= maxStep ? diff : Math.sign(diff) * maxStep;
+
+    const moveSpd = b.speed * (wantBoost ? 1.58 : 1.0);
+    b.x += Math.cos(b.angle) * moveSpd * dt;
+    b.y += Math.sin(b.angle) * moveSpd * dt;
+
+    // Keep boss inside duel ring during DUEL
+    if (enc.phase === 'DUEL') {
+      const bGateD = Math.hypot(b.x - enc.gateX, b.y - enc.gateY);
+      if (bGateD > enc.arenaRadius - 28) {
+        const pullA = Math.atan2(b.y - enc.gateY, b.x - enc.gateX);
+        b.x = enc.gateX + Math.cos(pullA) * (enc.arenaRadius - 28);
+        b.y = enc.gateY + Math.sin(pullA) * (enc.arenaRadius - 28);
+      }
+    }
+
+    // Update Void Mirror Serpent exact path history & trailing body segments
+    b.pathHistory.unshift({ x: b.x, y: b.y });
+    const maxHist = b.segments.length * 10 + 40;
+    if (b.pathHistory.length > maxHist) b.pathHistory.length = maxHist;
+
+    let histIdx = 0;
+    let accum = 0;
+    for (let i = 0; i < b.segments.length; i++) {
+      const targetDist = (i + 1) * SEGMENT_DISTANCE;
+      while (histIdx < b.pathHistory.length - 1 && accum < targetDist) {
+        const p0 = b.pathHistory[histIdx];
+        const p1 = b.pathHistory[histIdx + 1];
+        accum += Math.hypot(p1.x - p0.x, p1.y - p0.y);
+        histIdx++;
+      }
+      const pt = b.pathHistory[Math.min(histIdx, b.pathHistory.length - 1)];
+      if (pt) {
+        b.segments[i].x = pt.x;
+        b.segments[i].y = pt.y;
+      }
+    }
+
+    // 4. DUEL Win / Lose Detection (True Slither Rules: body blocks head OR encirclement!)
+    if (enc.phase === 'DUEL' && enc.duelTimer > 1.2) {
+      // Check WIN: Boss head hits ANY of player's body segments!
+      let playerWon = false;
+      for (const seg of this.segments) {
+        if (Math.hypot(b.x - seg.x, b.y - seg.y) <= SNAKE_BODY_RADIUS + 20) {
+          playerWon = true;
+          break;
+        }
+      }
+      // Or player encircles Boss's head!
+      if (!playerWon) {
+        const playerPts = [{ x: this.snakeX, y: this.snakeY }, ...this.segments.map((s) => ({ x: s.x, y: s.y }))];
+        if (this.isPointEnclosedBySegments(b.x, b.y, playerPts)) {
+          playerWon = true;
+        }
+      }
+
+      if (playerWon) {
+        for (const ch of this.chunks.values()) {
+          if (ch.structure?.id === enc.gateId) {
+            ch.structure.cleared = true;
+          }
+        }
+        this.bossesDefeatedCount += 1;
+        this.scrap += 1500;
+        this.stats.scrapsGained += 1500;
+        this.addExp(5000);
+        sound.playBossDeath();
+        this.screenShake = 24;
+        this.slashArcs.push({ x: b.x, y: b.y, angle: 0, radius: 320, life: 0.65, maxLife: 0.65, color: '#facc15', fullCircle: true });
+        this.actionBanner = {
+          text: '👑 虛無鏡像擊破！真實貪吃蛇對決完勝！獲得 +1,500 零件與 +5,000 EXP！',
+          color: '#facc15',
+          timer: 6.0,
+          maxTimer: 6.0,
+        };
+        this.voidMirrorEncounter = null;
+        return;
+      }
+
+      // Check LOSE: Player head hits ANY of Boss's body segments OR Boss encircles player!
+      let playerLost = false;
+      for (const seg of b.segments) {
+        if (Math.hypot(this.snakeX - seg.x, this.snakeY - seg.y) <= SNAKE_HEAD_RADIUS + 14) {
+          playerLost = true;
+          break;
+        }
+      }
+      if (!playerLost) {
+        const bossPts = [{ x: b.x, y: b.y }, ...b.segments];
+        if (this.isPointEnclosedBySegments(this.snakeX, this.snakeY, bossPts)) {
+          playerLost = true;
+        }
+      }
+
+      if (playerLost) {
+        this.actionBanner = {
+          text: '💀 遭虛無鏡像截斷／包圍！貪吃蛇決戰敗北！',
+          color: '#ef4444',
+          timer: 4.0,
+          maxTimer: 4.0,
+        };
+        this.snakeShield = 0;
+        this.snakeHp = 0;
+        this.voidMirrorEncounter = null;
+      }
+    }
+  }
+
+  private drawVoidMirrorEncounter(ctx: CanvasRenderingContext2D) {
+    const enc = this.voidMirrorEncounter;
+    if (!enc) return;
+
+    const time = performance.now() / 1000;
+    ctx.save();
+
+    // 1. Duel Arena Ring during DUEL
+    if (enc.phase === 'DUEL') {
+      ctx.strokeStyle = '#c084fc';
+      ctx.lineWidth = 6;
+      ctx.setLineDash([18, 12]);
+      ctx.beginPath();
+      ctx.arc(enc.gateX, enc.gateY, enc.arenaRadius, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.setLineDash([]);
+      ctx.fillStyle = 'rgba(88, 28, 135, 0.12)';
+      ctx.beginPath();
+      ctx.arc(enc.gateX, enc.gateY, enc.arenaRadius, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    // 2. Void Encirclement Pillar (at gate center)
+    if (!enc.pillar.broken) {
+      const p = enc.pillar;
+      ctx.save();
+      ctx.translate(p.x, p.y);
+      ctx.fillStyle = p.shielded ? 'rgba(168, 85, 247, 0.25)' : 'rgba(239, 68, 68, 0.30)';
+      ctx.strokeStyle = p.shielded ? '#c084fc' : '#facc15';
+      ctx.lineWidth = 4;
+      ctx.beginPath();
+      ctx.arc(0, 0, p.radius + (p.shielded ? 18 : 6) + Math.sin(time * 5) * 3, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+
+      // Pillar core hex
+      ctx.fillStyle = p.shielded ? '#581c87' : '#dc2626';
+      ctx.beginPath();
+      for (let i = 0; i < 6; i++) {
+        const a = (i / 6) * Math.PI * 2 + time * 0.6;
+        const rx = Math.cos(a) * p.radius * 0.72;
+        const ry = Math.sin(a) * p.radius * 0.72;
+        if (i === 0) ctx.moveTo(rx, ry);
+        else ctx.lineTo(rx, ry);
+      }
+      ctx.closePath();
+      ctx.fill();
+      ctx.strokeStyle = '#ffffff';
+      ctx.lineWidth = 2;
+      ctx.stroke();
+
+      ctx.fillStyle = '#ffffff';
+      ctx.font = 'bold 13px "Microsoft JhengHei", sans-serif';
+      ctx.textAlign = 'center';
+      ctx.fillText(
+        p.shielded ? '🛡️ 虛無包圍柱（鏡像守護無敵中）' : `⚡ 虛無包圍柱（破防！快破壞 ${Math.ceil(p.hp)}）`,
+        0,
+        -p.radius - 26
+      );
+      ctx.restore();
+    }
+
+    // 3. X-Artifact Decoy (1 biome away)
+    if (enc.phase !== 'DUEL' && !enc.decoy.broken) {
+      const d = enc.decoy;
+      ctx.save();
+      ctx.translate(d.x, d.y);
+      ctx.strokeStyle = '#facc15';
+      ctx.fillStyle = 'rgba(250, 204, 21, 0.22)';
+      ctx.lineWidth = 3.5;
+      ctx.beginPath();
+      ctx.arc(0, 0, d.radius + Math.sin(time * 6) * 4, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+
+      // Bold glowing "X" emblem
+      ctx.strokeStyle = '#fef08a';
+      ctx.lineWidth = 6;
+      ctx.lineCap = 'round';
+      ctx.beginPath();
+      ctx.moveTo(-16, -16);
+      ctx.lineTo(16, 16);
+      ctx.moveTo(16, -16);
+      ctx.lineTo(-16, 16);
+      ctx.stroke();
+
+      ctx.fillStyle = '#fef08a';
+      ctx.font = 'bold 13px "Microsoft JhengHei", sans-serif';
+      ctx.textAlign = 'center';
+      ctx.fillText(`🎯 【X 干擾核心】破壞以引開鏡像 (${Math.ceil(d.hp)})`, 0, -d.radius - 14);
+      ctx.restore();
+    }
+
+    // 4. Directional Waypoint Arrow around Player pointing to X-Artifact or Vulnerable Pillar
+    if (enc.phase === 'GUARDING' || enc.phase === 'REPAIRING_DECOY') {
+      const target = enc.phase === 'GUARDING' ? enc.decoy : enc.pillar;
+      const dx = target.x - this.snakeX;
+      const dy = target.y - this.snakeY;
+      const dist = Math.hypot(dx, dy);
+      if (dist > 260) {
+        const ang = Math.atan2(dy, dx);
+        const ax = this.snakeX + Math.cos(ang) * 145;
+        const ay = this.snakeY + Math.sin(ang) * 145;
+        ctx.save();
+        ctx.translate(ax, ay);
+        ctx.rotate(ang);
+        ctx.fillStyle = enc.phase === 'GUARDING' ? '#facc15' : '#ef4444';
+        ctx.beginPath();
+        ctx.moveTo(18, 0);
+        ctx.lineTo(-10, -11);
+        ctx.lineTo(-4, 0);
+        ctx.lineTo(-10, 11);
+        ctx.closePath();
+        ctx.fill();
+        ctx.rotate(-ang);
+        ctx.fillStyle = '#ffffff';
+        ctx.font = 'bold 11px "Microsoft JhengHei", sans-serif';
+        ctx.textAlign = 'center';
+        ctx.fillText(
+          enc.phase === 'GUARDING' ? `X核心 ${Math.round(dist)}m` : `虛無柱 ${Math.round(dist)}m`,
+          0,
+          -18
+        );
+        ctx.restore();
+      }
+    }
+
+    // 5. Render Void Mirror Serpent (Dark Obsidian + Crimson/Violet Mirrored Player Snake)
+    const b = enc.boss;
+    // Draw body segments tail-to-head
+    for (let i = b.segments.length - 1; i >= 0; i--) {
+      const seg = b.segments[i];
+      const frac = 1 - i / b.segments.length;
+      const r = 13 + frac * 7;
+      ctx.fillStyle = i % 2 === 0 ? '#1e0b2e' : '#2e1038';
+      ctx.strokeStyle = i % 3 === 0 ? '#ef4444' : '#a855f7';
+      ctx.lineWidth = 2.6;
+      ctx.beginPath();
+      ctx.arc(seg.x, seg.y, r, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+
+      // Glowing crimson spine node
+      ctx.fillStyle = '#f43f5e';
+      ctx.beginPath();
+      ctx.arc(seg.x, seg.y, r * 0.34, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    // Draw Void Mirror Head
+    ctx.save();
+    ctx.translate(b.x, b.y);
+    ctx.rotate(b.angle);
+    ctx.fillStyle = '#0f0518';
+    ctx.strokeStyle = '#ef4444';
+    ctx.lineWidth = 3.2;
+    ctx.beginPath();
+    ctx.moveTo(30, 0);
+    ctx.lineTo(-14, -22);
+    ctx.lineTo(-6, 0);
+    ctx.lineTo(-14, 22);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+
+    // Glowing Crimson Mirror Eyes
+    ctx.fillStyle = '#ef4444';
+    ctx.beginPath();
+    ctx.arc(8, -8, 4.5, 0, Math.PI * 2);
+    ctx.arc(8, 8, 4.5, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = '#ffffff';
+    ctx.beginPath();
+    ctx.arc(9, -8, 1.8, 0, Math.PI * 2);
+    ctx.arc(9, 8, 1.8, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+
+    // Boss Nameplate
+    ctx.fillStyle = '#f43f5e';
+    ctx.font = 'bold 13px "Microsoft JhengHei", sans-serif';
+    ctx.textAlign = 'center';
+    ctx.fillText(
+      enc.phase === 'DUEL'
+        ? '👑 虛無鏡像蛇王（貪吃蛇決戰：用蛇身截斷他！）'
+        : enc.phase === 'REPAIRING_DECOY'
+        ? '⚠️ 虛無鏡像（分心修復 X 核心中）'
+        : '👁️ 虛無鏡像（守護包圍柱中）',
+      b.x,
+      b.y - 38
+    );
+
     ctx.restore();
   }
 
