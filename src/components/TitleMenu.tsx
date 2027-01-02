@@ -63,7 +63,8 @@ export const TitleMenu: React.FC<TitleMenuProps> = ({
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [activeRun, onResumeGame, onStartGame]);
   return (
-    <div className="relative min-h-[calc(100vh-53px)] w-full flex items-center justify-center p-5 sm:p-8 bg-[#030712] overflow-hidden select-none">
+    <div className="relative h-full w-full overflow-y-auto overflow-x-hidden touch-pan-y bg-[#030712] select-none">
+      <div className="relative min-h-full w-full flex items-start lg:items-center justify-center p-4 sm:p-8">
       {/* ============================================================
           LAYER 0 (z-0): Deep Cosmic Gradient + 3D Perspective Grid
       ============================================================ */}
@@ -182,72 +183,67 @@ export const TitleMenu: React.FC<TitleMenuProps> = ({
             </div>
           </div>
 
-          <p className="text-sm sm:text-base text-slate-300/90 max-w-xl leading-relaxed mb-6">
-            無核心束縛的開放世界深淵潛航！從星港補給站向外推進 4.6 公里，<span className="text-rose-300 font-semibold">越深入敵人等級越高</span>。
-            清剿<span className="text-amber-300 font-semibold">菁英據點</span>、串聯<span className="text-purple-300 font-semibold">元素反應與三態切換</span>，
-            斬殺深淵層主開啟<span className="text-cyan-300 font-semibold">下層躍遷門</span>無限潛入！
-          </p>
-
-          {/* Compact Tactical Combat Strip */}
-          <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5 w-full mb-7">
-            <div className="bg-slate-900/75 backdrop-blur-md border border-rose-500/35 rounded-xl px-3 py-2.5">
-              <div className="text-rose-300 font-bold text-xs flex items-center gap-1.5">
-                <RefreshCw className="w-3.5 h-3.5" /> 三態切換
-              </div>
-              <div className="text-[11px] text-slate-400 font-mono mt-0.5">1 / 2 / 3 / Tab</div>
-            </div>
-            <div className="bg-slate-900/75 backdrop-blur-md border border-amber-500/35 rounded-xl px-3 py-2.5">
-              <div className="text-amber-400 font-bold text-xs flex items-center gap-1.5">
-                <Shield className="w-3.5 h-3.5" /> 完美彈反
-              </div>
-              <div className="text-[11px] text-slate-400 font-mono mt-0.5">Shift / 右鍵</div>
-            </div>
-            <div className="bg-slate-900/75 backdrop-blur-md border border-sky-500/35 rounded-xl px-3 py-2.5">
-              <div className="text-sky-400 font-bold text-xs flex items-center gap-1.5">
-                <Zap className="w-3.5 h-3.5" /> 極限閃避
-              </div>
-              <div className="text-[11px] text-slate-400 font-mono mt-0.5">Space / K</div>
-            </div>
-            <div className="bg-slate-900/75 backdrop-blur-md border border-cyan-500/35 rounded-xl px-3 py-2.5">
-              <div className="text-cyan-300 font-bold text-xs flex items-center gap-1.5">
-                <Swords className="w-3.5 h-3.5" /> 弧光脈衝斬
-              </div>
-              <div className="text-[11px] text-slate-400 font-mono mt-0.5">左鍵 / F</div>
-            </div>
-            <div className="bg-slate-900/75 backdrop-blur-md border border-purple-500/35 rounded-xl px-3 py-2.5">
-              <div className="text-purple-300 font-bold text-xs flex items-center gap-1.5">
-                <Sparkles className="w-3.5 h-3.5" /> 奇點重力場
-              </div>
-              <div className="text-[11px] text-slate-400 font-mono mt-0.5">R (50% 過載)</div>
-            </div>
-            <div className="bg-slate-900/75 backdrop-blur-md border border-yellow-500/35 rounded-xl px-3 py-2.5">
-              <div className="text-yellow-300 font-bold text-xs flex items-center gap-1.5">
-                <Flame className="w-3.5 h-3.5" /> 星穹過載解放
-              </div>
-              <div className="text-[11px] text-slate-400 font-mono mt-0.5">E / Q (100%)</div>
-            </div>
-          </div>
-
-          {/* Primary Launch & Resume Buttons */}
-          <div className="flex flex-wrap items-center gap-3 w-full">
+          {/* Primary Launch & Resume Buttons RIGHT UNDER THE TITLE! */}
+          <div className="flex flex-wrap items-center gap-3 w-full mb-6">
             <button
               onClick={onStartGame}
-              className="group relative flex-1 sm:flex-none min-w-[260px] py-4 px-7 rounded-2xl bg-gradient-to-r from-cyan-400 via-sky-400 to-amber-300 hover:from-cyan-300 hover:to-amber-200 text-slate-950 font-black text-lg flex items-center justify-center gap-3 shadow-[0_0_32px_rgba(56,189,248,0.35)] transition-all duration-200 hover:scale-[1.03] active:scale-[0.99] cursor-pointer"
+              className="group relative flex-1 sm:flex-none min-w-[240px] py-4 px-7 rounded-2xl bg-gradient-to-r from-cyan-400 via-sky-400 to-amber-300 hover:from-cyan-300 hover:to-amber-200 text-slate-950 font-black text-lg flex items-center justify-center gap-3 shadow-[0_0_32px_rgba(56,189,248,0.4)] transition-all duration-200 hover:scale-[1.03] active:scale-[0.99] cursor-pointer"
             >
               <Play className="w-5 h-5 fill-slate-950 transition-transform group-hover:translate-x-0.5" />
-              <span>潛入深淵第 {selectedStage} 層 · 啟動探索</span>
+              <span>啟動探索 · 深淵第 {selectedStage} 層</span>
+              <kbd className="hidden sm:inline px-1.5 py-0.5 rounded bg-slate-950/20 text-[11px] font-mono">[Space]</kbd>
             </button>
 
             {activeRun && onResumeGame && (
               <button
                 onClick={onResumeGame}
-                className="flex-1 sm:flex-none py-4 px-6 rounded-2xl bg-emerald-500/20 hover:bg-emerald-500/30 border border-emerald-400/70 text-emerald-200 font-black text-sm flex items-center justify-center gap-2 shadow-[0_0_20px_rgba(16,185,129,0.25)] transition-all cursor-pointer"
+                className="flex-1 sm:flex-none py-4 px-5 rounded-2xl bg-emerald-500/20 hover:bg-emerald-500/30 border border-emerald-400/70 text-emerald-200 font-black text-sm flex items-center justify-center gap-2 shadow-[0_0_20px_rgba(16,185,129,0.25)] transition-all cursor-pointer"
                 title="還原上次自動儲存的深淵潛航進度"
               >
                 <RotateCcw className="w-4 h-4" />
-                <span>繼續上次潛航（深淵 F{activeRun.abyssFloor || activeRun.stageNumber} · Lv.{activeRun.level}）</span>
+                <span>繼續潛航（F{activeRun.abyssFloor || activeRun.stageNumber} · Lv.{activeRun.level}）</span>
               </button>
             )}
+          </div>
+
+          {/* Compact Tactical Keybind Strip below Start Button */}
+          <div className="grid grid-cols-2 sm:grid-cols-3 gap-2 w-full">
+            <div className="bg-slate-900/75 backdrop-blur-md border border-rose-500/35 rounded-xl px-3 py-2">
+              <div className="text-rose-300 font-bold text-xs flex items-center gap-1.5">
+                <RefreshCw className="w-3.5 h-3.5" /> 三態切換
+              </div>
+              <div className="text-[11px] text-slate-400 font-mono mt-0.5">1 / 2 / 3 / Tab</div>
+            </div>
+            <div className="bg-slate-900/75 backdrop-blur-md border border-amber-500/35 rounded-xl px-3 py-2">
+              <div className="text-amber-400 font-bold text-xs flex items-center gap-1.5">
+                <Shield className="w-3.5 h-3.5" /> 完美彈反
+              </div>
+              <div className="text-[11px] text-slate-400 font-mono mt-0.5">Shift / 右鍵</div>
+            </div>
+            <div className="bg-slate-900/75 backdrop-blur-md border border-sky-500/35 rounded-xl px-3 py-2">
+              <div className="text-sky-400 font-bold text-xs flex items-center gap-1.5">
+                <Zap className="w-3.5 h-3.5" /> 極限閃避
+              </div>
+              <div className="text-[11px] text-slate-400 font-mono mt-0.5">Space / K</div>
+            </div>
+            <div className="bg-slate-900/75 backdrop-blur-md border border-cyan-500/35 rounded-xl px-3 py-2">
+              <div className="text-cyan-300 font-bold text-xs flex items-center gap-1.5">
+                <Swords className="w-3.5 h-3.5" /> 長按瞄準射擊
+              </div>
+              <div className="text-[11px] text-slate-400 font-mono mt-0.5">左鍵長按子彈時間</div>
+            </div>
+            <div className="bg-slate-900/75 backdrop-blur-md border border-purple-500/35 rounded-xl px-3 py-2">
+              <div className="text-purple-300 font-bold text-xs flex items-center gap-1.5">
+                <Sparkles className="w-3.5 h-3.5" /> 即時地圖
+              </div>
+              <div className="text-[11px] text-slate-400 font-mono mt-0.5">M 鍵邊走邊看</div>
+            </div>
+            <div className="bg-slate-900/75 backdrop-blur-md border border-yellow-500/35 rounded-xl px-3 py-2">
+              <div className="text-yellow-300 font-bold text-xs flex items-center gap-1.5">
+                <Flame className="w-3.5 h-3.5" /> 星穹過載解放
+              </div>
+              <div className="text-[11px] text-slate-400 font-mono mt-0.5">E / Q (100%)</div>
+            </div>
           </div>
         </div>
 
@@ -374,6 +370,7 @@ export const TitleMenu: React.FC<TitleMenuProps> = ({
             </div>
           </div>
         </div>
+      </div>
       </div>
     </div>
   );
