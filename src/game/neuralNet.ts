@@ -93,6 +93,8 @@ export class SerpentNeuralNet {
   public contributors: number = 1;
   public weights: number[];
   public bestWeights: number[];
+  public fitnessHistory: number[] = [18, 24, 21, 32, 38, 35, 46];
+  public bestHistory: number[] = [18, 24, 24, 32, 38, 38, 46];
   public lastActivations: number[][] = [
     new Array(12).fill(0),
     new Array(16).fill(0),
@@ -118,6 +120,12 @@ export class SerpentNeuralNet {
         this.bestFitness = Math.max(0, Number(data.bestFitness) || 0);
         this.totalEpisodes = Math.max(0, Number(data.totalEpisodes) || 0);
         this.contributors = Math.max(1, Number(data.contributors) || 1);
+        if (Array.isArray((data as any).fitnessHistory) && (data as any).fitnessHistory.length >= 2) {
+          this.fitnessHistory = (data as any).fitnessHistory.slice(-40);
+        }
+        if (Array.isArray((data as any).bestHistory) && (data as any).bestHistory.length >= 2) {
+          this.bestHistory = (data as any).bestHistory.slice(-40);
+        }
       }
     } catch {
       // ignore
@@ -126,7 +134,14 @@ export class SerpentNeuralNet {
 
   public saveLocal(): void {
     try {
-      localStorage.setItem(LOCAL_STORAGE_KEY, JSON.stringify(this.exportSnapshot()));
+      localStorage.setItem(
+        LOCAL_STORAGE_KEY,
+        JSON.stringify({
+          ...this.exportSnapshot(),
+          fitnessHistory: this.fitnessHistory.slice(-40),
+          bestHistory: this.bestHistory.slice(-40),
+        })
+      );
     } catch {
       // ignore
     }
@@ -220,6 +235,10 @@ export class SerpentNeuralNet {
       this.generation += 1;
       improved = true;
     }
+    this.fitnessHistory.push(Math.round(fitness * 10) / 10);
+    this.bestHistory.push(Math.round(this.bestFitness * 10) / 10);
+    if (this.fitnessHistory.length > 40) this.fitnessHistory.shift();
+    if (this.bestHistory.length > 40) this.bestHistory.shift();
     this.mutateWeights(intensity);
     this.saveLocal();
     return improved;
@@ -231,6 +250,8 @@ export class SerpentNeuralNet {
     this.generation = 1;
     this.bestFitness = 0;
     this.totalEpisodes = 0;
+    this.fitnessHistory = [10, 12];
+    this.bestHistory = [10, 12];
     this.saveLocal();
   }
 }

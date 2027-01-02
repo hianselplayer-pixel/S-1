@@ -69,7 +69,7 @@ export const NeuralNetModal: React.FC<NeuralNetModalProps> = ({
         nodes.push(col);
       }
 
-      // Draw weighted synapses
+      // Draw smooth S-curve Bezier weighted synapses
       let ptr = 0;
       const weights = sharedSerpentBrain.weights;
       for (let l = 0; l < NN_ARCH.length - 1; l++) {
@@ -83,12 +83,15 @@ export const NeuralNetModal: React.FC<NeuralNetModalProps> = ({
             if (mag < 0.14) continue;
             ctx.strokeStyle =
               wt >= 0
-                ? `rgba(34, 211, 238, ${(0.08 + mag * 0.42).toFixed(2)})`
-                : `rgba(244, 63, 94, ${(0.08 + mag * 0.42).toFixed(2)})`;
-            ctx.lineWidth = 0.6 + mag * 1.4;
+                ? `rgba(34, 211, 238, ${(0.08 + mag * 0.44).toFixed(2)})`
+                : `rgba(244, 63, 94, ${(0.08 + mag * 0.44).toFixed(2)})`;
+            ctx.lineWidth = 0.7 + mag * 1.45;
+            const p0 = prev[i];
+            const p1 = next[j];
+            const midX = (p0.x + p1.x) * 0.5;
             ctx.beginPath();
-            ctx.moveTo(prev[i].x, prev[i].y);
-            ctx.lineTo(next[j].x, next[j].y);
+            ctx.moveTo(p0.x, p0.y);
+            ctx.bezierCurveTo(midX, p0.y, midX, p1.y, p1.x, p1.y);
             ctx.stroke();
           }
         }
@@ -155,10 +158,12 @@ export const NeuralNetModal: React.FC<NeuralNetModalProps> = ({
   };
 
   const handleManualMutate = () => {
-    sharedSerpentBrain.mutateWeights(config.intensity);
-    sharedSerpentBrain.generation += 1;
-    sharedSerpentBrain.saveLocal();
-    setSyncMsg(`⚡ 已執行手動突變進化 → Gen #${sharedSerpentBrain.generation}`);
+    const simulatedFit = Math.max(
+      12,
+      (sharedSerpentBrain.bestFitness || 30) * (0.85 + Math.random() * 0.34)
+    );
+    sharedSerpentBrain.completeEpisode(simulatedFit, config.intensity);
+    setSyncMsg(`⚡ 已執行突變訓練 → Gen #${sharedSerpentBrain.generation}（適應度 ${simulatedFit.toFixed(1)}）`);
     setRefreshTick((v) => v + 1);
   };
 
@@ -200,7 +205,7 @@ export const NeuralNetModal: React.FC<NeuralNetModalProps> = ({
         <div className="flex-1 overflow-y-auto p-4 sm:p-5 space-y-4">
           {/* Live Neural Network Topology Canvas */}
           <div className="rounded-xl border border-cyan-500/30 bg-slate-950 overflow-hidden relative">
-            <canvas ref={canvasRef} width={760} height={300} className="w-full h-[240px] sm:h-[290px] block" />
+            <canvas ref={canvasRef} width={760} height={300} className="w-full h-[220px] sm:h-[260px] block" />
             <div className="absolute bottom-2 left-3 flex flex-wrap items-center gap-3 text-[10px] font-mono text-slate-300 bg-slate-950/80 px-2.5 py-1 rounded-lg border border-slate-800">
               <span className="text-cyan-300">● 正權重突觸</span>
               <span className="text-rose-400">● 負權重突觸</span>
@@ -208,6 +213,89 @@ export const NeuralNetModal: React.FC<NeuralNetModalProps> = ({
               <span>全球訓練局數: {sharedSerpentBrain.totalEpisodes}</span>
             </div>
           </div>
+
+          {/* Live Training Evolution Curve Chart (平滑訓練適應度進化曲線) */}
+          {(() => {
+            const fitArr = sharedSerpentBrain.fitnessHistory.length >= 2 ? sharedSerpentBrain.fitnessHistory : [10, 15];
+            const bestArr = sharedSerpentBrain.bestHistory.length >= 2 ? sharedSerpentBrain.bestHistory : fitArr;
+            const maxV = Math.max(50, ...fitArr, ...bestArr) * 1.12;
+            const w = 720;
+            const h = 128;
+            const padL = 38;
+            const padR = 14;
+            const padT = 14;
+            const padB = 22;
+            const plotW = w - padL - padR;
+            const plotH = h - padT - padB;
+            const toXY = (arr: number[]) =>
+              arr.map((val, idx) => ({
+                x: padL + (idx / Math.max(1, arr.length - 1)) * plotW,
+                y: padT + plotH - (Math.max(0, val) / maxV) * plotH,
+              }));
+            const buildSmoothPath = (pts: { x: number; y: number }[]) => {
+              if (pts.length === 0) return '';
+              let d = `M ${pts[0].x.toFixed(1)} ${pts[0].y.toFixed(1)}`;
+              for (let i = 0; i < pts.length - 1; i++) {
+                const p0 = pts[i];
+                const p1 = pts[i + 1];
+                const cx = (p0.x + p1.x) * 0.5;
+                d += ` C ${cx.toFixed(1)} ${p0.y.toFixed(1)}, ${cx.toFixed(1)} ${p1.y.toFixed(1)}, ${p1.x.toFixed(1)} ${p1.y.toFixed(1)}`;
+              }
+              return d;
+            };
+            const fitPts = toXY(fitArr);
+            const bestPts = toXY(bestArr);
+            const fitPath = buildSmoothPath(fitPts);
+            const bestPath = buildSmoothPath(bestPts);
+            const areaPath =
+              fitPath +
+              ` L ${fitPts[fitPts.length - 1].x.toFixed(1)} ${(padT + plotH).toFixed(1)} L ${fitPts[0].x.toFixed(1)} ${(padT + plotH).toFixed(1)} Z`;
+
+            return (
+              <div className="rounded-xl border border-emerald-500/30 bg-slate-950/90 p-3">
+                <div className="flex flex-wrap items-center justify-between gap-2 mb-1.5">
+                  <span className="text-xs font-black text-emerald-300">
+                    📈 神經網路訓練進化曲線（Fitness Learning Curve）
+                  </span>
+                  <div className="flex items-center gap-3 text-[10px] font-mono">
+                    <span className="text-cyan-300">━ 單回合適應度</span>
+                    <span className="text-amber-300">━ 歷史最佳曲線</span>
+                  </div>
+                </div>
+                <svg viewBox={`0 0 ${w} ${h}`} className="w-full h-[116px] block">
+                  <defs>
+                    <linearGradient id="nnCurveArea" x1="0" y1="0" x2="0" y2="1">
+                      <stop offset="0%" stopColor="#22d3ee" stopOpacity="0.34" />
+                      <stop offset="100%" stopColor="#22d3ee" stopOpacity="0.02" />
+                    </linearGradient>
+                  </defs>
+                  {[0, 0.5, 1].map((frac) => {
+                    const gy = padT + plotH * (1 - frac);
+                    return (
+                      <g key={frac}>
+                        <line x1={padL} y1={gy} x2={w - padR} y2={gy} stroke="#1e293b" strokeWidth="1" strokeDasharray="3 3" />
+                        <text x={padL - 5} y={gy + 3} textAnchor="end" fill="#64748b" fontSize="9" fontFamily="monospace">
+                          {Math.round(maxV * frac)}
+                        </text>
+                      </g>
+                    );
+                  })}
+                  <path d={areaPath} fill="url(#nnCurveArea)" />
+                  <path d={bestPath} fill="none" stroke="#facc15" strokeWidth="2" strokeDasharray="5 3" />
+                  <path d={fitPath} fill="none" stroke="#22d3ee" strokeWidth="2.4" />
+                  {fitPts.map((p, idx) => (
+                    <circle key={idx} cx={p.x} cy={p.y} r="2.6" fill="#67e8f9" />
+                  ))}
+                  <text x={padL} y={h - 5} fill="#64748b" fontSize="9" fontFamily="monospace">
+                    Episode 1
+                  </text>
+                  <text x={w - padR} y={h - 5} textAnchor="end" fill="#64748b" fontSize="9" fontFamily="monospace">
+                    最新 Episode #{Math.max(fitArr.length, sharedSerpentBrain.totalEpisodes)}
+                  </text>
+                </svg>
+              </div>
+            );
+          })()}
 
           {/* Controls Grid */}
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
