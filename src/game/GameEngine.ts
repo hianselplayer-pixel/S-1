@@ -831,7 +831,7 @@ export class GameEngine {
     const burstMult = this.getCardBurstMult();
     const headPower = 1 + this.headWeapons.reduce((acc, w) => acc + (w.level - 1) * 0.22, 0);
     const boltDmg =
-      (260 + this.level * 32) *
+      (175 + this.level * 22) *
       headPower *
       this.globalDamageMult *
       this.getStanceDamageMult() *
@@ -2631,7 +2631,7 @@ export class GameEngine {
     const bossLevel = st.level;
     // Substantially tougher Bosses + NG+ (Stage 2+) HP multiplier!
     const ngPlusBossHp = 1 + Math.max(0, this.abyssFloor - 1) * 0.95;
-    const bossHp = Math.round(240000 * Math.pow(1.11, Math.max(0, bossLevel - 8)) * biome.difficultyMult * ngPlusBossHp);
+    const bossHp = Math.round(420000 * Math.pow(1.13, Math.max(0, bossLevel - 8)) * biome.difficultyMult * ngPlusBossHp);
     // Respect biome's true Boss identity so ALL 6 Geometric Bosses are restored alongside Bionic Bosses!
     const isBionic = Boolean(biome.bionicBoss);
     const bossRadius = isBionic ? 148 : 136;
@@ -2645,8 +2645,8 @@ export class GameEngine {
       rotationSpeed: 0.003,
       hp: bossHp,
       maxHp: bossHp,
-      speed: isBionic ? 36 : 31,
-      damage: 62 + bossLevel * 2.4,
+      speed: isBionic ? 46 : 40,
+      damage: 85 + bossLevel * 3.4,
       radius: bossRadius,
       color: isBionic ? '#dc2626' : '#ef4444', // Cohesive Crimson/Red enemy legion!
       scoreValue: 25000 + bossLevel * 1200,
@@ -2877,10 +2877,10 @@ export class GameEngine {
   ): Enemy {
     const enemyLevel = forcedLevel ?? this.getLevelAtPosition(x, y);
     const lvlDiff = Math.max(0, enemyLevel - this.level);
-    const highLvlMult = lvlDiff > 0 ? Math.pow(1.22, lvlDiff) : 1.0;
+    const highLvlMult = lvlDiff > 0 ? Math.pow(1.25, lvlDiff) : 1.0;
     const ngPlusMobHp = 1 + Math.max(0, this.abyssFloor - 1) * 0.85;
-    const lvlHpScale = 2.4 * Math.pow(1.16, Math.max(0, enemyLevel - 1)) * highLvlMult * ngPlusMobHp;
-    const lvlDmgScale = 1 + Math.max(0, enemyLevel - 1) * 0.1;
+    const lvlHpScale = 3.4 * Math.pow(1.17, Math.max(0, enemyLevel - 1)) * highLvlMult * ngPlusMobHp;
+    const lvlDmgScale = 1.35 * (1 + Math.max(0, enemyLevel - 1) * 0.13);
 
     let baseHp = 45;
     let speed = 110;
@@ -5208,8 +5208,9 @@ export class GameEngine {
 
     const isBossBreakCrit = enemy.isBoss && (this.bossBreakCritTimer[enemy.id] || 0) > 0;
     const isCrit = isBossBreakCrit || Math.random() < (this.critChance + this.getTempBuffCritAdd());
+    // Global Player Attack Rebalance (0.55x) so fights are genuinely challenging & tactical!
     let finalDamage = Math.round(
-      amount * (1 + this.abyssDamageBonus) * this.getTempBuffDmgMult() * (isBossBreakCrit ? 2.5 : isCrit ? 1.85 : 1.0)
+      amount * 0.55 * (1 + this.abyssDamageBonus) * this.getTempBuffDmgMult() * (isBossBreakCrit ? 2.3 : isCrit ? 1.75 : 1.0)
     );
 
     // Elemental Armor-Break & Corrosion vulnerability multipliers
@@ -5220,16 +5221,16 @@ export class GameEngine {
       finalDamage = Math.round(finalDamage * 1.35);
     }
 
-    // Boss Heavy Armor & Per-Hit Cap: prevents same-level / lower-level Bosses from melting too fast!
+    // Tougher Boss Heavy Armor & Per-Hit Cap + Tougher Mob Per-Hit Cap!
     if (enemy.isBoss) {
       if (!isBossBreakCrit) {
-        finalDamage = Math.round(finalDamage * 0.58);
+        finalDamage = Math.round(finalDamage * 0.45);
       }
-      const maxHitCap = Math.max(120, Math.round(enemy.maxHp * (isBossBreakCrit ? 0.085 : 0.042)));
+      const maxHitCap = Math.max(100, Math.round(enemy.maxHp * (isBossBreakCrit ? 0.06 : 0.026)));
       finalDamage = Math.min(finalDamage, maxHitCap);
-    } else if (lvlGap >= -3 && this.rainbowGodTimer <= 0) {
-      // Same-level & higher-level mobs take at least 2 solid hits even when player is super strong!
-      const mobHitCap = Math.max(35, Math.round(enemy.maxHp * 0.56));
+    } else if (lvlGap >= -5 && this.rainbowGodTimer <= 0) {
+      // Mobs take at least ~3 solid hits even when player is heavily geared!
+      const mobHitCap = Math.max(30, Math.round(enemy.maxHp * 0.42));
       finalDamage = Math.min(finalDamage, mobHitCap);
     }
     // Infinite Continuous Elemental Stack Amplification (+4% damage per stack, uncapped!)
