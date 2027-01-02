@@ -146,6 +146,9 @@ export class GameEngine {
   private nnFireTick: number = 0;
   private nnExploreAngle: number = -Math.PI / 4;
   private nnExploreTimer: number = 0;
+  private nnSmoothAngle: number = -Math.PI / 2;
+  private nnEvadeSide: number = 1;
+  private nnEvadeLatchTimer: number = 0;
   public currentBiome: BiomeDef = BIOMES.astral_plains;
   private smoothBiomeRgba = { r: 16, g: 185, b: 129, a: 0.16 };
   public currentChunkX: number = 0;
@@ -3502,17 +3505,23 @@ export class GameEngine {
       return d < Math.PI * 0.42;
     };
 
+    if (this.nnEvadeLatchTimer > 0) this.nnEvadeLatchTimer -= dt;
+
     // Only interrupt Pillar-Clearing for point-blank lethal bullets (< 85px); otherwise clear ALL Boss Pillars FIRST!
-    const dodgeThresh = activeBossPillar ? 85 : 175 * this.neuralConfig.dodgeBias;
+    const dodgeThresh = activeBossPillar ? 85 : 155 * this.neuralConfig.dodgeBias;
     if (nearestBullet && nearestBulletD < dodgeThresh) {
-      // Dodge perpendicular to incoming crimson bullet while biasing outward!
+      // Dodge cleanly on ONE committed side (latched for 0.65s so it NEVER wiggles side-to-side!)
       const bAng = Math.atan2(nearestBullet.y - this.snakeY, nearestBullet.x - this.snakeX);
-      const opt1 = bAng + Math.PI * 0.55;
-      const opt2 = bAng - Math.PI * 0.55;
-      let d1 = Math.abs(opt1 - this.nnExploreAngle); if (d1 > Math.PI) d1 = Math.PI * 2 - d1;
-      let d2 = Math.abs(opt2 - this.nnExploreAngle); if (d2 > Math.PI) d2 = Math.PI * 2 - d2;
-      desiredAngle = d1 <= d2 ? opt1 : opt2;
-      if (this.dashCooldown <= 0 && nearestBulletD < 120) {
+      if (this.nnEvadeLatchTimer <= 0) {
+        const opt1 = bAng + Math.PI * 0.52;
+        const opt2 = bAng - Math.PI * 0.52;
+        let d1 = Math.abs(opt1 - this.nnExploreAngle); if (d1 > Math.PI) d1 = Math.PI * 2 - d1;
+        let d2 = Math.abs(opt2 - this.nnExploreAngle); if (d2 > Math.PI) d2 = Math.PI * 2 - d2;
+        this.nnEvadeSide = d1 <= d2 ? 1 : -1;
+        this.nnEvadeLatchTimer = 0.65;
+      }
+      desiredAngle = bAng + this.nnEvadeSide * Math.PI * 0.52;
+      if (this.dashCooldown <= 0 && nearestBulletD < 115) {
         this.triggerDash();
       }
     } else if (activeBossPillar) {
@@ -3526,30 +3535,34 @@ export class GameEngine {
         this.aimAngle = Math.atan2(nearestEnemy.y - this.snakeY, nearestEnemy.x - this.snakeX);
       }
     } else if (nearestEnemy && nearestEnemy.isBoss) {
-      // High-value Boss fight: strafe/orbit Boss while pouring full firepower!
+      // High-value Boss fight: smooth steady orbit around Boss while pouring full firepower!
       const eAng = Math.atan2(nearestEnemy.y - this.snakeY, nearestEnemy.x - this.snakeX);
       this.aimAngle = eAng;
-      const idealDist = 310;
+      const idealDist = 320;
       desiredAngle = nearestEnemyD > idealDist + 80 ? eAng : eAng + Math.PI * 0.46;
     } else if (targetStone && isForwardOfOutward(targetStone.x, targetStone.y)) {
       // Only encircle Resonant Stones ahead of our outward path (no backtracking!)
       const sDist = Math.hypot(targetStone.x - this.snakeX, targetStone.y - this.snakeY);
       desiredAngle = computeEncircleAngle(targetStone.x, targetStone.y, targetStone.radius, sDist);
     } else if (targetChest && isForwardOfOutward(targetChest.x, targetChest.y)) {
-      // Grab forward chests on the fly without slowing down
+      // Grab forward chests straight on the fly
       desiredAngle = Math.atan2(targetChest.y - this.snakeY, targetChest.x - this.snakeX);
       if (this.dashCooldown <= 0) this.triggerDash();
     } else {
-      // OUTWARD SPEEDRUN MODE (高速向外推進 + 邊衝邊打不戀戰!)
-      desiredAngle = this.nnExploreAngle + out.turnDelta * 0.18;
+      // RAZOR-STRAIGHT OUTWARD SPEEDRUN (筆直高速推進，不再左右扭動!)
+      desiredAngle = this.nnExploreAngle;
       if (nearestEnemy) {
         const eAng = Math.atan2(nearestEnemy.y - this.snakeY, nearestEnemy.x - this.snakeX);
         this.aimAngle = eAng;
-        // If a mob is directly blocking our nose (< 195px), weave slightly around it while keeping outward momentum!
-        if (nearestEnemyD < 195) {
-          desiredAngle = eAng + (out.turnDelta >= 0 ? 0.85 : -0.85);
+        // Only smoothly sidestep on one committed side if a mob is right in our nose (< 145px)
+        if (nearestEnemyD < 145) {
+          if (this.nnEvadeLatchTimer <= 0) {
+            this.nnEvadeSide = out.turnDelta >= 0 ? 1 : -1;
+            this.nnEvadeLatchTimer = 0.7;
+          }
+          desiredAngle = eAng + this.nnEvadeSide * 0.72;
         }
-      } else if (nearestItem && nearestItemD < 260 && isForwardOfOutward(nearestItem.x, nearestItem.y)) {
+      } else if (nearestItem && nearestItemD < 220 && isForwardOfOutward(nearestItem.x, nearestItem.y)) {
         desiredAngle = Math.atan2(nearestItem.y - this.snakeY, nearestItem.x - this.snakeX);
         this.aimAngle = desiredAngle;
       } else {
@@ -3560,6 +3573,14 @@ export class GameEngine {
         this.triggerDash();
       }
     }
+
+    // Low-pass angular damping eliminates all micro-wiggle when cruising straight!
+    let smDiff = desiredAngle - this.nnSmoothAngle;
+    while (smDiff > Math.PI) smDiff -= Math.PI * 2;
+    while (smDiff < -Math.PI) smDiff += Math.PI * 2;
+    const damp = activeBossPillar || targetStone ? 14.0 : 7.5;
+    this.nnSmoothAngle += smDiff * Math.min(1, damp * dt);
+    desiredAngle = this.nnSmoothAngle;
 
     // Fire & Tactical Cards driven by Neural Network outputs
     this.nnFireTick += dt;
