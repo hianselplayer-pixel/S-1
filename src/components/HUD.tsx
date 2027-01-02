@@ -248,7 +248,7 @@ export const HUD: React.FC<HUDProps> = ({
           <button
             onClick={onDash}
             disabled={!dashReady}
-            className={`pointer-events-auto w-full py-2 px-3 rounded-lg border flex items-center justify-between text-xs font-medium transition-all ${
+            className={`hidden lg:flex pointer-events-auto w-full py-2 px-3 rounded-lg border items-center justify-between text-xs font-medium transition-all ${
               dashReady
                 ? 'bg-cyan-950/70 border-cyan-500 text-cyan-200 hover:bg-cyan-900/80 cursor-pointer shadow-[0_0_12px_rgba(6,182,212,0.3)]'
                 : 'bg-slate-900/60 border-slate-800 text-slate-500 cursor-not-allowed'
@@ -263,8 +263,10 @@ export const HUD: React.FC<HUDProps> = ({
             </span>
           </button>
 
-          {/* Tactical Radar Minimap */}
-          <Minimap engine={engine} />
+          {/* Tactical Radar Minimap (desktop only; mobile uses dedicated thumb Map button) */}
+          <div className="hidden lg:block">
+            <Minimap engine={engine} />
+          </div>
         </div>
       </div>
 
@@ -313,7 +315,7 @@ export const HUD: React.FC<HUDProps> = ({
         {/* Center: Interactive Card Hand, Merge Crafting & Play Zone */}
         <CardDock engine={engine} />
 
-        <div className="flex flex-col items-end gap-2 pointer-events-auto">
+        <div className="hidden lg:flex flex-col items-end gap-2 pointer-events-auto">
           {/* Resonance Chain Rank Badge */}
           {engine.comboCount >= 3 && (
             <div className="flex items-center gap-2 bg-slate-950/90 backdrop-blur-md px-3.5 py-1.5 rounded-xl border border-cyan-400/50 shadow-lg">
