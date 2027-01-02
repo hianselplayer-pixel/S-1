@@ -3464,8 +3464,30 @@ export class GameEngine {
       }
     }
 
-    // Only interrupt Pillar-Clearing for point-blank lethal bullets (< 95px); otherwise clear ALL Boss Pillars FIRST!
-    const dodgeThresh = activeBossPillar ? 95 : 210 * this.neuralConfig.dodgeBias;
+    // Smooth Tangent-Entry Circle Controller: guarantees textbook closed encirclement around Pillars & Stones!
+    const computeEncircleAngle = (tx: number, ty: number, objRadius: number, dist: number): number => {
+      // Scale orbit radius to snake body length so head ALWAYS closes the loop cleanly around the target!
+      const snakeLen = Math.max(240, this.segments.length * SEGMENT_DISTANCE);
+      const orbitR = Math.max(objRadius + SNAKE_HEAD_RADIUS + 14, Math.min(objRadius + 56, snakeLen / (Math.PI * 2.15)));
+      const radialOut = Math.atan2(this.snakeY - ty, this.snakeX - tx);
+
+      if (dist > orbitR * 1.45) {
+        // Approach the EXACT tangent point on the orbit circle (never slam straight into the pillar center!)
+        const ratio = Math.min(0.95, orbitR / Math.max(1, dist));
+        const tangentOffset = Math.asin(ratio);
+        const toCenter = Math.atan2(ty - this.snakeY, tx - this.snakeX);
+        return toCenter - tangentOffset;
+      }
+
+      // Smooth continuous vector-field orbit (clockwise tangent + radial spring holding exact orbitR)
+      const tangAngle = radialOut + Math.PI * 0.5;
+      const err = (dist - orbitR) / Math.max(30, orbitR); // >0 too far (steer inward +), <0 too close (steer outward -)
+      const radialCorrection = Math.max(-0.68, Math.min(0.82, err * 1.35));
+      return tangAngle + radialCorrection;
+    };
+
+    // Only interrupt Pillar-Clearing for point-blank lethal bullets (< 85px); otherwise clear ALL Boss Pillars FIRST!
+    const dodgeThresh = activeBossPillar ? 85 : 210 * this.neuralConfig.dodgeBias;
     if (nearestBullet && nearestBulletD < dodgeThresh) {
       // Dodge perpendicular to incoming crimson bullet!
       const bAng = Math.atan2(nearestBullet.y - this.snakeY, nearestBullet.x - this.snakeX);
@@ -3474,36 +3496,19 @@ export class GameEngine {
         this.triggerDash();
       }
     } else if (activeBossPillar) {
-      // #1 Priority: Dash straight to nearest unbroken Boss Lock Pillar and encircle it tightly until ALL pillars are cleared!
-      const pDist = nearestPillarD;
-      const pAng = Math.atan2(activeBossPillar.y - this.snakeY, activeBossPillar.x - this.snakeX);
-      const orbitR = activeBossPillar.radius + 62;
-      if (pDist > orbitR + 55) {
-        desiredAngle = pAng;
-        if (this.dashCooldown <= 0 && pDist > 260) {
-          this.triggerDash();
-        }
-      } else {
-        // Tight tangent circle around pillar to trigger immediate encirclement shatter!
-        const radialOut = Math.atan2(this.snakeY - activeBossPillar.y, this.snakeX - activeBossPillar.x);
-        const radiusError = (orbitR - pDist) / orbitR;
-        desiredAngle = radialOut + Math.PI * 0.5 - Math.max(-0.55, Math.min(0.55, radiusError * 1.15));
+      // #1 Priority: Glide on exact tangent straight into a tight closed circle around nearest Boss Lock Pillar!
+      desiredAngle = computeEncircleAngle(activeBossPillar.x, activeBossPillar.y, activeBossPillar.radius, nearestPillarD);
+      // Only dash when far away (> 340px) so we never widen turning radius while circling!
+      if (this.dashCooldown <= 0 && nearestPillarD > 340) {
+        this.triggerDash();
       }
       if (nearestEnemy) {
         this.aimAngle = Math.atan2(nearestEnemy.y - this.snakeY, nearestEnemy.x - this.snakeX);
       }
     } else if (targetStone) {
-      // Encircle unawakened Resonant Stone to awaken turret & buff!
+      // Encircle unawakened Resonant Stone smoothly with the same exact tangent-entry controller!
       const sDist = Math.hypot(targetStone.x - this.snakeX, targetStone.y - this.snakeY);
-      const sAng = Math.atan2(targetStone.y - this.snakeY, targetStone.x - this.snakeX);
-      const orbitR = targetStone.radius + 58;
-      if (sDist > orbitR + 50) {
-        desiredAngle = sAng;
-      } else {
-        const radialOut = Math.atan2(this.snakeY - targetStone.y, this.snakeX - targetStone.x);
-        const radiusError = (orbitR - sDist) / orbitR;
-        desiredAngle = radialOut + Math.PI * 0.5 - Math.max(-0.55, Math.min(0.55, radiusError * 1.1));
-      }
+      desiredAngle = computeEncircleAngle(targetStone.x, targetStone.y, targetStone.radius, sDist);
     } else if (nearestEnemy) {
       const eAng = Math.atan2(nearestEnemy.y - this.snakeY, nearestEnemy.x - this.snakeX);
       this.aimAngle = eAng;
