@@ -51,9 +51,9 @@ export const VirtualControls: React.FC<VirtualControlsProps> = ({
   const aimHasDraggedOutRef = useRef<boolean>(false);
   const aimCancelRef = useRef<boolean>(false);
 
-  const maxRadius = 42;
-  const cancelRadius = 15;
-  const dragOutThreshold = 18;
+  const maxRadius = 30;
+  const cancelRadius = 11;
+  const dragOutThreshold = 14;
 
   const updateMoveStick = (clientX: number, clientY: number) => {
     if (!moveStickRef.current) return;
@@ -103,8 +103,8 @@ export const VirtualControls: React.FC<VirtualControlsProps> = ({
   };
 
   return (
-    <div className="fixed inset-x-0 bottom-2 sm:bottom-4 pointer-events-none flex items-end justify-between px-3 sm:px-6 z-30 select-none touch-none">
-      {/* Left: Move Joystick tucked cleanly in bottom-left corner */}
+    <div className="fixed inset-x-0 bottom-1.5 pointer-events-none flex items-end justify-between px-2.5 sm:px-5 z-30 select-none touch-none">
+      {/* Left: Compact Landscape Move Joystick */}
       <div
         ref={moveStickRef}
         onPointerDown={(e) => {
@@ -134,28 +134,28 @@ export const VirtualControls: React.FC<VirtualControlsProps> = ({
           setMoveKnob({ x: 0, y: 0 });
           onSteer(0, 0);
         }}
-        className="pointer-events-auto relative w-24 h-24 rounded-full bg-slate-950/60 backdrop-blur-sm border-2 border-cyan-400/50 flex items-center justify-center touch-none shadow-2xl"
+        className="pointer-events-auto relative w-[74px] h-[74px] rounded-full bg-slate-950/50 backdrop-blur-sm border-2 border-cyan-400/50 flex items-center justify-center touch-none shadow-xl"
       >
         <div
-          className={`w-10 h-10 rounded-full border-2 transition-transform duration-75 ${
-            isMovingStick ? 'bg-cyan-400/85 border-white scale-105' : 'bg-cyan-950/80 border-cyan-400/70'
+          className={`w-8 h-8 rounded-full border-2 transition-transform duration-75 ${
+            isMovingStick ? 'bg-cyan-400/85 border-white scale-105' : 'bg-cyan-950/75 border-cyan-400/70'
           }`}
           style={{ transform: `translate(${moveKnob.x}px, ${moveKnob.y}px)` }}
         />
       </div>
 
-      {/* Right: Compact Bottom-Right Brawl-Stars Cluster (ZERO overlap with HUD or CardDock!) */}
-      <div className="flex items-end gap-2 pointer-events-none">
-        <div className="flex flex-col gap-1.5 items-center pointer-events-auto">
+      {/* Right: Low-Profile Landscape Brawl-Stars Arc Cluster */}
+      <div className="flex items-end gap-1.5 pointer-events-none">
+        <div className="flex flex-col gap-1 items-center pointer-events-auto mb-0.5">
           <button
             onPointerDown={(e) => {
               e.preventDefault();
               onToggleMap();
             }}
-            className="w-10 h-10 rounded-full bg-slate-950/80 border border-cyan-400/60 text-cyan-200 flex items-center justify-center active:scale-95 shadow-lg"
+            className="w-8 h-8 rounded-full bg-slate-950/75 border border-cyan-400/60 text-cyan-200 flex items-center justify-center active:scale-95 shadow-md"
             title="地圖"
           >
-            <Map className="w-4 h-4" />
+            <Map className="w-3.5 h-3.5" />
           </button>
 
           <button
@@ -164,35 +164,35 @@ export const VirtualControls: React.FC<VirtualControlsProps> = ({
               if (overdriveReady) onOverdrive();
             }}
             disabled={!overdriveReady}
-            className={`w-11 h-11 rounded-full border-2 flex items-center justify-center active:scale-95 shadow-lg ${
+            className={`w-9 h-9 rounded-full border-2 flex items-center justify-center active:scale-95 shadow-md ${
               overdriveReady
                 ? 'bg-amber-400/90 border-yellow-200 text-slate-950 font-black animate-pulse'
-                : 'bg-slate-950/65 border-slate-700 text-slate-500'
+                : 'bg-slate-950/60 border-slate-700 text-slate-500'
             }`}
             title="過載"
           >
-            <Flame className="w-4 h-4" />
-          </button>
-
-          <button
-            onPointerDown={(e) => {
-              e.preventDefault();
-              if (dashReady) onDash();
-            }}
-            disabled={!dashReady}
-            className={`w-11 h-11 rounded-full border-2 flex flex-col items-center justify-center active:scale-95 shadow-lg ${
-              dashReady
-                ? 'bg-cyan-400/90 border-white text-slate-950 font-black'
-                : 'bg-slate-950/65 border-slate-800 text-slate-500'
-            }`}
-            title="衝刺"
-          >
-            <Zap className="w-3.5 h-3.5" />
-            {!dashReady && <span className="text-[8px] font-mono">{dashCooldown.toFixed(0)}s</span>}
+            <Flame className="w-3.5 h-3.5" />
           </button>
         </div>
 
-        {/* Hold-to-Aim + Drag-to-Center Cancel + Release-to-Fire Stick */}
+        <button
+          onPointerDown={(e) => {
+            e.preventDefault();
+            if (dashReady) onDash();
+          }}
+          disabled={!dashReady}
+          className={`pointer-events-auto mb-1 w-9 h-9 rounded-full border-2 flex flex-col items-center justify-center active:scale-95 shadow-md ${
+            dashReady
+              ? 'bg-cyan-400/90 border-white text-slate-950 font-black'
+              : 'bg-slate-950/60 border-slate-800 text-slate-500'
+          }`}
+          title="衝刺"
+        >
+          <Zap className="w-3.5 h-3.5" />
+          {!dashReady && <span className="text-[7px] font-mono leading-none">{dashCooldown.toFixed(0)}s</span>}
+        </button>
+
+        {/* Compact Hold-to-Aim + Drag-to-Center Cancel + Release-to-Fire Stick */}
         <div
           ref={aimStickRef}
           onPointerDown={(e) => {
@@ -236,36 +236,36 @@ export const VirtualControls: React.FC<VirtualControlsProps> = ({
             setAimKnob({ x: 0, y: 0 });
             onReleaseAim(true);
           }}
-          className={`pointer-events-auto relative w-24 h-24 rounded-full backdrop-blur-sm border-2 flex items-center justify-center touch-none shadow-2xl transition-colors ${
+          className={`pointer-events-auto relative w-[74px] h-[74px] rounded-full backdrop-blur-sm border-2 flex items-center justify-center touch-none shadow-xl transition-colors ${
             isAimCancelling
               ? 'bg-red-950/90 border-red-500 shadow-red-500/50'
               : hasArmedCard
-              ? 'bg-amber-950/75 border-amber-400 shadow-amber-400/35'
-              : 'bg-rose-950/65 border-rose-400/70 shadow-rose-500/25'
+              ? 'bg-amber-950/70 border-amber-400 shadow-amber-400/35'
+              : 'bg-rose-950/55 border-rose-400/70 shadow-rose-500/25'
           }`}
         >
           {/* Center cancel zone indicator when actively aiming */}
           {isAimingStick && hasDraggedAim && (
             <div
-              className={`pointer-events-none absolute w-8 h-8 rounded-full border border-dashed flex items-center justify-center ${
+              className={`pointer-events-none absolute w-6 h-6 rounded-full border border-dashed flex items-center justify-center ${
                 isAimCancelling
                   ? 'border-red-300 bg-red-500/35 text-red-100'
                   : 'border-slate-300/60 bg-slate-950/50 text-slate-300/70'
               }`}
             >
-              <X className="w-3.5 h-3.5" />
+              <X className="w-3 h-3" />
             </div>
           )}
 
           {/* Cancel status badge above stick */}
           {isAimCancelling && (
-            <div className="pointer-events-none absolute -top-7 left-1/2 -translate-x-1/2 whitespace-nowrap px-2 py-0.5 rounded-full bg-red-600/95 border border-red-300 text-[10px] font-black text-white shadow-lg">
-              ✕ 放開取消開火
+            <div className="pointer-events-none absolute -top-6 left-1/2 -translate-x-1/2 whitespace-nowrap px-1.5 py-0.5 rounded-full bg-red-600/95 border border-red-300 text-[9px] font-black text-white shadow-lg">
+              ✕ 放開取消
             </div>
           )}
 
           <div
-            className={`w-11 h-11 rounded-full border-2 flex items-center justify-center transition-transform duration-75 ${
+            className={`w-8 h-8 rounded-full border-2 flex items-center justify-center transition-transform duration-75 ${
               isAimCancelling
                 ? 'bg-red-600 border-red-200 text-white scale-95'
                 : isAimingStick
@@ -278,7 +278,7 @@ export const VirtualControls: React.FC<VirtualControlsProps> = ({
             }`}
             style={{ transform: `translate(${aimKnob.x}px, ${aimKnob.y}px)` }}
           >
-            {isAimCancelling ? <X className="w-5 h-5" /> : <Crosshair className="w-5 h-5" />}
+            {isAimCancelling ? <X className="w-4 h-4" /> : <Crosshair className="w-4 h-4" />}
           </div>
         </div>
       </div>

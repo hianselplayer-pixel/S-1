@@ -17,6 +17,7 @@ interface HUDProps {
   onOpenWorldMap?: () => void;
   autoOptimalUpgrade?: boolean;
   onToggleAutoUpgrade?: () => void;
+  isMobileMode?: boolean;
 }
 
 export const HUD: React.FC<HUDProps> = ({
@@ -25,6 +26,7 @@ export const HUD: React.FC<HUDProps> = ({
   onOpenWorldMap,
   autoOptimalUpgrade,
   onToggleAutoUpgrade,
+  isMobileMode = false,
 }) => {
   if (!engine) return null;
 
@@ -69,12 +71,17 @@ export const HUD: React.FC<HUDProps> = ({
   const dashReady = engine.dashCooldown <= 0;
 
   return (
-    <div className="absolute inset-0 pointer-events-none flex flex-col justify-between p-2 sm:p-4 select-none font-sans">
-      {/* Top HUD Row — ultra-clean compact pills on landscape phones, full telemetry on desktop */}
+    <div
+      className={`absolute inset-0 pointer-events-none flex flex-col justify-between select-none font-sans ${
+        isMobileMode ? 'p-1.5' : 'p-2 sm:p-4'
+      }`}
+    >
+      {/* Top HUD Row — ultra-compact landscape pills in MOBILE mode, full telemetry on PC */}
       <div className="flex items-start justify-between gap-2 sm:gap-4">
         {/* Left: Health & Status Gauges */}
-        <div className="flex flex-col gap-1.5 w-44 sm:w-56 md:w-64 origin-top-left max-[520px]:scale-[0.78] max-[900px]:max-h-[480px]:scale-[0.75]">
-          {/* Infinite Biome & Difficulty Telemetry (hidden on short landscape phones to keep battlefield clean!) */}
+        <div className={`flex flex-col gap-1.5 ${isMobileMode ? 'w-36' : 'w-44 sm:w-56 md:w-64'}`}>
+          {/* Infinite Biome & Difficulty Telemetry (PC only) */}
+          {!isMobileMode && (
           <div className="hidden lg:block bg-slate-950/80 backdrop-blur-md p-2.5 rounded-lg border border-slate-800">
             <div className="flex justify-between items-center text-xs font-medium mb-1">
               <span className="font-bold flex items-center gap-1.5" style={{ color: engine.currentBiome.color }}>
@@ -93,16 +100,17 @@ export const HUD: React.FC<HUDProps> = ({
               <span>{engine.inSanctuary ? '🛡️ 前哨安全區（自動回血）' : engine.currentBiome.subtitle}</span>
             </div>
           </div>
+          )}
 
           {/* Snake Hull & Shield */}
-          <div className="bg-slate-950/80 backdrop-blur-md p-2.5 rounded-lg border border-slate-800">
-            <div className="flex justify-between items-center text-xs font-medium mb-1">
-              <span className="text-slate-300">蛇頭戰艦機體</span>
-              <span className="font-mono tabular-nums text-slate-400">
-                {Math.round(engine.snakeHp)} / {engine.snakeMaxHp}
+          <div className={`bg-slate-950/75 backdrop-blur-sm rounded-lg border border-slate-800/80 ${isMobileMode ? 'px-2 py-1' : 'p-2.5'}`}>
+            <div className={`flex justify-between items-center font-medium ${isMobileMode ? 'text-[10px] mb-0.5' : 'text-xs mb-1'}`}>
+              <span className="text-slate-300">{isMobileMode ? 'HP' : '蛇頭戰艦機體'}</span>
+              <span className="font-mono tabular-nums text-slate-300">
+                {Math.round(engine.snakeHp)}/{engine.snakeMaxHp}
               </span>
             </div>
-            <div className="w-full h-2 bg-slate-800 rounded-full overflow-hidden mb-1.5">
+            <div className={`w-full bg-slate-800 rounded-full overflow-hidden ${isMobileMode ? 'h-1.5 mb-1' : 'h-2 mb-1.5'}`}>
               <div
                 className={`h-full transition-all duration-200 ${
                   snakeHpPercent > 50 ? 'bg-emerald-500' : snakeHpPercent > 25 ? 'bg-amber-500' : 'bg-red-500'
@@ -111,12 +119,14 @@ export const HUD: React.FC<HUDProps> = ({
               />
             </div>
 
-            <div className="flex justify-between items-center text-[11px] text-slate-400 mb-0.5">
-              <span>共振護盾</span>
-              <span className="font-mono tabular-nums">
-                {Math.round(engine.snakeShield)} / {engine.snakeMaxShield}
-              </span>
-            </div>
+            {!isMobileMode && (
+              <div className="flex justify-between items-center text-[11px] text-slate-400 mb-0.5">
+                <span>共振護盾</span>
+                <span className="font-mono tabular-nums">
+                  {Math.round(engine.snakeShield)} / {engine.snakeMaxShield}
+                </span>
+              </div>
+            )}
             <div className="w-full h-1 bg-slate-800 rounded-full overflow-hidden">
               <div
                 className="h-full bg-sky-400 transition-all duration-200"
@@ -125,7 +135,8 @@ export const HUD: React.FC<HUDProps> = ({
             </div>
           </div>
 
-          {/* Infinite World Exploration Log & World Map Button (desktop only; mobile uses dedicated thumb Map button) */}
+          {/* Infinite World Exploration Log & World Map Button (PC only) */}
+          {!isMobileMode && (
           <div className="hidden lg:flex bg-slate-950/80 backdrop-blur-md p-2 rounded-lg border border-cyan-500/30 text-[10px] font-mono flex-col gap-1.5">
             <div className="flex items-center justify-between text-cyan-300 font-bold">
               <span>🗺️ {engine.exploredChunkCount} 區塊</span>
@@ -143,9 +154,27 @@ export const HUD: React.FC<HUDProps> = ({
               </button>
             )}
           </div>
+          )}
         </div>
 
-        {/* Center: Infinite World Biome Header (desktop only; keeps mobile landscape view crystal clear!) */}
+        {/* Center: Ultra-slim 1-line pill on Mobile Landscape, full Biome Header on PC */}
+        {isMobileMode ? (
+          <div className="flex flex-col items-center gap-1">
+            <div className="bg-slate-950/70 backdrop-blur-sm px-2.5 py-0.5 rounded-full border border-slate-800/80 flex items-center gap-1.5 text-[10px] font-mono">
+              <span className="w-1.5 h-1.5 rounded-full" style={{ backgroundColor: engine.currentBiome.color }} />
+              <span className="font-bold" style={{ color: engine.currentBiome.color }}>{engine.currentBiome.name}</span>
+              <span className="text-slate-500">·</span>
+              <span className="text-slate-200 font-bold">{engine.currentDepthMeters}m</span>
+              <span className="text-slate-500">·</span>
+              <span className="text-cyan-300">擊潰 {engine.stats.kills}</span>
+            </div>
+            {hasBoss && (
+              <div className="bg-red-950/85 border border-red-500/80 text-red-200 px-2 py-0.5 rounded-full text-[9px] font-mono font-bold animate-pulse">
+                ⚠️ BOSS 降臨
+              </div>
+            )}
+          </div>
+        ) : (
         <div className="hidden lg:flex flex-col items-center gap-1.5">
           <div className="bg-slate-950/85 backdrop-blur-md px-5 py-2.5 rounded-xl border border-slate-800 flex flex-col items-center shadow-lg">
             <div className="text-[11px] font-medium tracking-wider uppercase flex items-center gap-2">
@@ -213,17 +242,18 @@ export const HUD: React.FC<HUDProps> = ({
             </div>
           )}
         </div>
+        )}
 
-        {/* Right: Level & EXP + Auto-Upgrade (Dash button hidden on touch devices since thumb stick has Dash) */}
-        <div className="flex flex-col items-end gap-1.5 w-40 sm:w-48 md:w-56 origin-top-right">
-          <div className="bg-slate-950/80 backdrop-blur-md p-2.5 rounded-lg border border-slate-800 w-full">
-            <div className="flex justify-between items-center text-xs font-medium mb-1">
-              <span className="text-cyan-400 font-bold font-mono">LV. {engine.level}</span>
-              <span className="font-mono tabular-nums text-slate-400 text-[11px]">
-                {engine.exp} / {engine.maxExp} EXP
+        {/* Right: Level & EXP + Auto-Upgrade */}
+        <div className={`flex flex-col items-end gap-1.5 ${isMobileMode ? 'w-32' : 'w-40 sm:w-48 md:w-56'}`}>
+          <div className={`bg-slate-950/75 backdrop-blur-sm rounded-lg border border-slate-800/80 w-full ${isMobileMode ? 'px-2 py-1' : 'p-2.5'}`}>
+            <div className={`flex justify-between items-center font-medium ${isMobileMode ? 'text-[10px] mb-0.5' : 'text-xs mb-1'}`}>
+              <span className="text-cyan-400 font-bold font-mono">LV.{engine.level}</span>
+              <span className={`font-mono tabular-nums text-slate-400 ${isMobileMode ? 'text-[9px]' : 'text-[11px]'}`}>
+                {engine.exp}/{engine.maxExp}
               </span>
             </div>
-            <div className="w-full h-2 bg-slate-800 rounded-full overflow-hidden">
+            <div className={`w-full bg-slate-800 rounded-full overflow-hidden ${isMobileMode ? 'h-1.5' : 'h-2'}`}>
               <div
                 className="h-full bg-cyan-400 transition-all duration-200"
                 style={{ width: `${expPercent}%` }}
@@ -232,19 +262,22 @@ export const HUD: React.FC<HUDProps> = ({
             {onToggleAutoUpgrade && (
               <button
                 onClick={onToggleAutoUpgrade}
-                className={`pointer-events-auto mt-2 w-full py-1.5 px-2.5 rounded-md border text-[11px] font-black flex items-center justify-between cursor-pointer transition-all ${
+                className={`pointer-events-auto w-full rounded-md border font-black flex items-center justify-between cursor-pointer transition-all ${
+                  isMobileMode ? 'mt-1 py-0.5 px-1.5 text-[9px]' : 'mt-2 py-1.5 px-2.5 text-[11px]'
+                } ${
                   autoOptimalUpgrade
                     ? 'bg-emerald-500/25 border-emerald-400 text-emerald-200 shadow-[0_0_12px_rgba(16,185,129,0.4)]'
                     : 'bg-amber-500/15 border-amber-400/60 text-amber-200 hover:bg-amber-500/25'
                 }`}
                 title="開啟後升級不再一直彈窗，自動選擇最優升級強化！"
               >
-                <span>🤖 自動選最優升級</span>
-                <span className="font-mono px-1.5 py-0.5 rounded bg-black/40">{autoOptimalUpgrade ? 'ON' : 'OFF'}</span>
+                <span>{isMobileMode ? '🤖 自動升級' : '🤖 自動選最優升級'}</span>
+                <span className="font-mono px-1 py-0.2 rounded bg-black/40">{autoOptimalUpgrade ? 'ON' : 'OFF'}</span>
               </button>
             )}
           </div>
 
+          {!isMobileMode && (
           <button
             onClick={onDash}
             disabled={!dashReady}
@@ -262,16 +295,20 @@ export const HUD: React.FC<HUDProps> = ({
               {dashReady ? '[空白鍵]' : `${engine.dashCooldown.toFixed(1)}s`}
             </span>
           </button>
+          )}
 
-          {/* Tactical Radar Minimap (desktop only; mobile uses dedicated thumb Map button) */}
+          {/* Tactical Radar Minimap (PC only) */}
+          {!isMobileMode && (
           <div className="hidden lg:block">
             <Minimap engine={engine} />
           </div>
+          )}
         </div>
       </div>
 
       {/* Bottom HUD: Ultra-Compact Weapon Strip (Left) + Card Hand & Play Zone (Center) + Tactical Controls (Right) */}
-      <div className="flex flex-col lg:flex-row items-center lg:items-end justify-between gap-2">
+      <div className={`flex items-end ${isMobileMode ? 'justify-center' : 'flex-col lg:flex-row items-center lg:items-end justify-between gap-2'}`}>
+        {!isMobileMode && (
         <div className="hidden xl:flex flex-wrap items-center gap-1 max-w-xs opacity-50 hover:opacity-95 transition-opacity">
           {/* Compact Head Battery Chips */}
           <div className="bg-slate-950/55 px-1.5 py-0.5 rounded-md border border-slate-800/60 flex items-center gap-1">
@@ -311,10 +348,12 @@ export const HUD: React.FC<HUDProps> = ({
             })}
           </div>
         </div>
+        )}
 
         {/* Center: Interactive Card Hand, Merge Crafting & Play Zone */}
-        <CardDock engine={engine} />
+        <CardDock engine={engine} isMobileMode={isMobileMode} />
 
+        {!isMobileMode && (
         <div className="hidden lg:flex flex-col items-end gap-2 pointer-events-auto">
           {/* Resonance Chain Rank Badge */}
           {engine.comboCount >= 3 && (
@@ -466,6 +505,7 @@ export const HUD: React.FC<HUDProps> = ({
             </button>
           </div>
         </div>
+        )}
       </div>
     </div>
   );

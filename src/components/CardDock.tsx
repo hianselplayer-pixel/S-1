@@ -10,6 +10,7 @@ import { TacticalCard } from '../types/game';
 
 interface CardDockProps {
   engine: GameEngine;
+  isMobileMode?: boolean;
 }
 
 const HOTKEYS = ['Z', 'X', 'C', 'V', 'B'];
@@ -23,7 +24,7 @@ interface ActiveDrag {
   dy: number;
 }
 
-export const CardDock: React.FC<CardDockProps> = ({ engine }) => {
+export const CardDock: React.FC<CardDockProps> = ({ engine, isMobileMode = false }) => {
   const [drag, setDrag] = useState<ActiveDrag | null>(null);
   const [hoveredId, setHoveredId] = useState<string | null>(null);
   const [mergeTargetId, setMergeTargetId] = useState<string | null>(null);
@@ -129,7 +130,11 @@ export const CardDock: React.FC<CardDockProps> = ({ engine }) => {
   const totalCards = engine.hand.length;
 
   return (
-    <div className="pointer-events-auto flex flex-col items-center gap-1.5 select-none touch-none origin-bottom scale-[0.64] sm:scale-[0.72] lg:scale-100">
+    <div
+      className={`pointer-events-auto flex flex-col items-center select-none touch-none origin-bottom ${
+        isMobileMode ? 'gap-0.5 scale-[0.50] -mb-2' : 'gap-1.5 scale-[0.68] sm:scale-[0.78] lg:scale-100'
+      }`}
+    >
       {/* 1. Status & Pull-Up Play Zone Indicator */}
       <div
         className={`relative w-80 sm:w-[400px] px-3.5 py-2 rounded-2xl border-2 border-dashed transition-all text-center backdrop-blur-md ${
