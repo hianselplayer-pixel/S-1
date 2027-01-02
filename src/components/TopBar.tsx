@@ -29,7 +29,7 @@ export const TopBar: React.FC<TopBarProps> = ({
   onOpenSaveModal,
 }) => {
   return (
-    <header className="w-full flex items-center justify-between px-4 sm:px-8 py-3 bg-slate-950/80 backdrop-blur-md border-b border-slate-800/80 select-none z-30">
+    <header className="w-full h-[53px] shrink-0 flex items-center justify-between gap-2 px-3 sm:px-8 py-2.5 bg-slate-950/80 backdrop-blur-md border-b border-slate-800/80 select-none z-30 overflow-hidden whitespace-nowrap">
       {/* Zone 1: Single text element wordmark */}
       <button
         onClick={() => onNavigate('TITLE_MENU')}

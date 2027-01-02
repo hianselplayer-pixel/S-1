@@ -129,7 +129,7 @@ export const CardDock: React.FC<CardDockProps> = ({ engine }) => {
   const totalCards = engine.hand.length;
 
   return (
-    <div className="pointer-events-auto flex flex-col items-center gap-2 select-none touch-none">
+    <div className="pointer-events-auto flex flex-col items-center gap-2 select-none touch-none origin-bottom scale-[0.74] sm:scale-[0.88] md:scale-100">
       {/* 1. Status & Pull-Up Play Zone Indicator */}
       <div
         className={`relative w-80 sm:w-[400px] px-3.5 py-2 rounded-2xl border-2 border-dashed transition-all text-center backdrop-blur-md ${

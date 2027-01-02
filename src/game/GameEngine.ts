@@ -5575,6 +5575,8 @@ export class GameEngine {
     const shakeY = (Math.random() - 0.5) * this.screenShake;
 
     // Dynamic zoom punch during Overdrive Burst / Perfect Parry / Slow-Mo / Aim Bullet-Time
+    // Plus proportional viewport scaling so mobile screens match desktop FOV cleanly without crowding!
+    const viewportFitScale = Math.max(0.56, Math.min(1.0, Math.min(width / 960, height / 580)));
     const actionZoomBoost =
       this.overdriveActiveTimer > 0
         ? 1.05
@@ -5583,7 +5585,7 @@ export class GameEngine {
         : this.slowMoTimer > 0 || this.isBulletTimeAiming
         ? 1.035
         : 1.0;
-    const effectiveZoom = this.cameraZoom * actionZoomBoost;
+    const effectiveZoom = this.cameraZoom * viewportFitScale * actionZoomBoost;
 
     // Apply subtle 2.5D depth tilt while preserving rich original artwork
     ctx.save();
