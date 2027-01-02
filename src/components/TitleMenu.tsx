@@ -4,7 +4,7 @@
  */
 
 import React, { useEffect } from 'react';
-import { Play, Wrench, Sparkles, RefreshCw, Zap, Shield, ChevronRight, ChevronLeft, Swords, Flame, Lock, Crown, RotateCcw, Brain, Bot } from 'lucide-react';
+import { Play, Wrench, Sparkles, RefreshCw, Zap, Shield, ChevronRight, ChevronLeft, Swords, Flame, Lock, Crown, RotateCcw, Brain, Bot, Trophy } from 'lucide-react';
 import { MetaUpgrades } from '../types/game';
 import { getStageConfig } from '../game/stages';
 import { RunSnapshot } from '../utils/saveSystem';
@@ -18,6 +18,8 @@ interface TitleMenuProps {
   onOpenHangar: () => void;
   onOpenCodex: () => void;
   onOpenNeuralNet: () => void;
+  onOpenAchievements: () => void;
+  claimableAchievements: number;
   neuralConfig: NeuralConfig;
   onChangeNeuralConfig: (next: NeuralConfig) => void;
   scrapCount: number;
@@ -39,6 +41,8 @@ export const TitleMenu: React.FC<TitleMenuProps> = ({
   onOpenHangar,
   onOpenCodex,
   onOpenNeuralNet,
+  onOpenAchievements,
+  claimableAchievements,
   neuralConfig,
   onChangeNeuralConfig,
   scrapCount,
@@ -407,21 +411,34 @@ export const TitleMenu: React.FC<TitleMenuProps> = ({
                 <ChevronRight className="w-4 h-4 text-cyan-400" />
               </button>
 
-              <div className="grid grid-cols-2 gap-2.5">
+              <div className="grid grid-cols-3 gap-2">
                 <button
                   onClick={onOpenGacha}
-                  className="py-3 px-4 rounded-xl bg-slate-950/75 hover:bg-slate-800/90 text-slate-200 border border-slate-800 hover:border-purple-400/50 font-semibold text-xs flex items-center justify-center gap-2 transition-all cursor-pointer"
+                  className="py-3 px-2.5 rounded-xl bg-slate-950/75 hover:bg-slate-800/90 text-slate-200 border border-slate-800 hover:border-purple-400/50 font-semibold text-xs flex items-center justify-center gap-1.5 transition-all cursor-pointer"
                 >
-                  <RefreshCw className="w-4 h-4 text-purple-400" />
-                  <span>星穹輪盤召喚</span>
+                  <RefreshCw className="w-3.5 h-3.5 text-purple-400 shrink-0" />
+                  <span>星穹召喚</span>
+                </button>
+
+                <button
+                  onClick={onOpenAchievements}
+                  className="relative py-3 px-2.5 rounded-xl bg-slate-950/75 hover:bg-slate-800/90 text-amber-200 border border-amber-500/35 hover:border-amber-400 font-semibold text-xs flex items-center justify-center gap-1.5 transition-all cursor-pointer"
+                >
+                  <Trophy className="w-3.5 h-3.5 text-amber-400 shrink-0" />
+                  <span>成就殿堂</span>
+                  {claimableAchievements > 0 && (
+                    <span className="absolute -top-1.5 -right-1.5 px-1.5 py-0.2 rounded-full bg-rose-500 text-white text-[10px] font-black shadow animate-pulse">
+                      {claimableAchievements}
+                    </span>
+                  )}
                 </button>
 
                 <button
                   onClick={onOpenCodex}
-                  className="py-3 px-4 rounded-xl bg-slate-950/75 hover:bg-slate-800/90 text-slate-200 border border-slate-800 hover:border-emerald-400/50 font-semibold text-xs flex items-center justify-center gap-2 transition-all cursor-pointer"
+                  className="py-3 px-2.5 rounded-xl bg-slate-950/75 hover:bg-slate-800/90 text-slate-200 border border-slate-800 hover:border-emerald-400/50 font-semibold text-xs flex items-center justify-center gap-1.5 transition-all cursor-pointer"
                 >
-                  <Shield className="w-4 h-4 text-emerald-400" />
-                  <span>幾何情報圖鑑</span>
+                  <Shield className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
+                  <span>情報圖鑑</span>
                 </button>
               </div>
             </div>

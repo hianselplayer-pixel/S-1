@@ -104,12 +104,14 @@ const WEAPON_RUNE_INFO: Record<
  * ★4 ~ ★5 -> blue  (精良藍 R)
  * ★6 ~ ★7 -> purple (史詩紫 SR)
  * ★8 ~ ★9 -> gold  (傳說金 SSR)
- * ★10+    -> crimson (神話紅彩 UR)
+ * ★10 ~ ★11 -> crimson (猩紅神話 UR)
+ * ★12+    -> neon  (🌈 真霓虹虹彩神域)
  */
 export function getStarTierRarity(starLevel: number): {
-  tierRarity: 'white' | 'blue' | 'purple' | 'gold' | 'crimson';
+  tierRarity: 'white' | 'blue' | 'purple' | 'gold' | 'crimson' | 'neon';
   rarity: UpgradeOption['rarity'];
 } {
+  if (starLevel >= 12) return { tierRarity: 'neon', rarity: 'legendary' };
   if (starLevel >= 10) return { tierRarity: 'crimson', rarity: 'legendary' };
   if (starLevel >= 8) return { tierRarity: 'gold', rarity: 'legendary' };
   if (starLevel >= 6) return { tierRarity: 'purple', rarity: 'epic' };

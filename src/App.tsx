@@ -20,7 +20,13 @@ import { GachaModal } from './components/GachaModal';
 import { SaveModal } from './components/SaveModal';
 import { WorldMapModal } from './components/WorldMapModal';
 import { NeuralNetModal } from './components/NeuralNetModal';
+import { AchievementsModal } from './components/AchievementsModal';
 import { NeuralConfig, loadNeuralConfig, saveNeuralConfig, sharedSerpentBrain } from './game/neuralNet';
+import {
+  countClaimableAchievements,
+  loadClaimedAchievements,
+  saveClaimedAchievements,
+} from './game/achievements';
 import { GachaInventory } from './types/gacha';
 import {
   DEFAULT_INVENTORY,
@@ -82,6 +88,8 @@ export default function App() {
   const [showSaveModal, setShowSaveModal] = useState<boolean>(false);
   const [showWorldMap, setShowWorldMap] = useState<boolean>(false);
   const [showNeuralModal, setShowNeuralModal] = useState<boolean>(false);
+  const [showAchievementsModal, setShowAchievementsModal] = useState<boolean>(false);
+  const [claimedAchievements, setClaimedAchievements] = useState<string[]>(() => loadClaimedAchievements());
   const [neuralConfig, setNeuralConfig] = useState<NeuralConfig>(() => loadNeuralConfig());
   const [aiAutoPilotLive, setAiAutoPilotLive] = useState<boolean>(false);
   const [controlMode, setControlMode] = useState<'PC' | 'MOBILE'>(() => detectDefaultControlMode());
@@ -379,7 +387,7 @@ export default function App() {
     const engine = engineRef.current;
     const options = generateUpgradeOptions(engine);
     if ((autoUpgradeRef.current || engine.aiAutoPilot) && options.length > 0) {
-      const tierScore: Record<string, number> = { crimson: 50, gold: 40, purple: 30, blue: 20, white: 10 };
+      const tierScore: Record<string, number> = { neon: 60, crimson: 50, gold: 40, purple: 30, blue: 20, white: 10 };
       const best = [...options].sort((a, b) => {
         const sa = (tierScore[a.tierRarity || 'white'] || 10) + (a.starLevel || 1) * 3 + (a.isWeaponRune ? 8 : 0);
         const sb = (tierScore[b.tierRarity || 'white'] || 10) + (b.starLevel || 1) * 3 + (b.isWeaponRune ? 8 : 0);
@@ -591,6 +599,25 @@ export default function App() {
     return () => clearInterval(timer);
   }, [gameState]);
 
+  const achievementContext = {
+    career: careerStats,
+    inventory: gachaInventory,
+    meta: metaUpgrades,
+    unlockedStage,
+    activeRun,
+    scrapCount,
+  };
+  const claimableAchievementsCount = countClaimableAchievements(achievementContext, claimedAchievements);
+
+  const handleClaimAchievements = (ids: string[], rewardScrap: number) => {
+    const next = Array.from(new Set([...claimedAchievements, ...ids]));
+    setClaimedAchievements(next);
+    saveClaimedAchievements(next);
+    if (rewardScrap > 0) {
+      setScrapCount((prev) => prev + rewardScrap);
+    }
+  };
+
   return (
     <div className="relative w-screen h-[100dvh] overflow-hidden bg-slate-950 text-slate-100 flex flex-col font-sans select-none">
       {/* Universal TopBar conforming to 3-zone contract */}
@@ -608,6 +635,8 @@ export default function App() {
         cloudUserEmail={cloudUser?.email || cloudUser?.displayName || null}
         canInstallPwa={Boolean(deferredInstallPrompt)}
         onInstallPwa={handleInstallPwa}
+        claimableAchievements={claimableAchievementsCount}
+        onOpenAchievements={() => setShowAchievementsModal(true)}
       />
 
       {/* Main View Area */}
@@ -690,6 +719,8 @@ export default function App() {
             onOpenHangar={() => setGameState('HANGAR')}
             onOpenCodex={() => setGameState('CODEX')}
             onOpenNeuralNet={() => setShowNeuralModal(true)}
+            onOpenAchievements={() => setShowAchievementsModal(true)}
+            claimableAchievements={claimableAchievementsCount}
             neuralConfig={neuralConfig}
             onChangeNeuralConfig={handleUpdateNeuralConfig}
             scrapCount={scrapCount}
@@ -778,6 +809,16 @@ export default function App() {
             onClose={() => {
               setShowWorldMap(false);
             }}
+          />
+        )}
+
+        {/* Achievements Hall Modal */}
+        {showAchievementsModal && (
+          <AchievementsModal
+            context={achievementContext}
+            claimedIds={claimedAchievements}
+            onClaim={handleClaimAchievements}
+            onClose={() => setShowAchievementsModal(false)}
           />
         )}
 

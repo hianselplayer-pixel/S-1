@@ -163,10 +163,13 @@ export const GachaModal: React.FC<GachaModalProps> = ({
     for (let i = 0; i < count; i++) {
       const rand = Math.random();
       let chosen: SerpentAvatar | Talisman;
-      if (rand < 0.06) {
+      if (rand < 0.015) {
+        const neonPool = pool.filter((p) => p.rarity === 'NEON');
+        chosen = neonPool[Math.floor(Math.random() * neonPool.length)] || pool[0];
+      } else if (rand < 0.08) {
         const urPool = pool.filter((p) => p.rarity === 'UR');
         chosen = urPool[Math.floor(Math.random() * urPool.length)];
-      } else if (rand < 0.28) {
+      } else if (rand < 0.30) {
         const ssrPool = pool.filter((p) => p.rarity === 'SSR');
         chosen = ssrPool[Math.floor(Math.random() * ssrPool.length)];
       } else if (rand < 0.68 || (count === 10 && i === count - 1 && !rawDrops.some((d) => d.rarity !== 'R'))) {
@@ -180,7 +183,7 @@ export const GachaModal: React.FC<GachaModalProps> = ({
     }
 
     // 2. Guarantee the RAREST pull is ALWAYS the LAST star! (最後一顆永遠是本次最稀有！)
-    const rarityRank: Record<Rarity, number> = { R: 1, SR: 2, SSR: 3, UR: 4 };
+    const rarityRank: Record<Rarity, number> = { R: 1, SR: 2, SSR: 3, UR: 4, NEON: 5 };
     let rarestIdx = 0;
     for (let i = 1; i < rawDrops.length; i++) {
       if (rarityRank[rawDrops[i].rarity] > rarityRank[rawDrops[rarestIdx].rarity]) {
@@ -206,11 +209,15 @@ export const GachaModal: React.FC<GachaModalProps> = ({
     const startTime = performance.now();
     const duration =
       count === 1
-        ? bestRarity === 'UR'
+        ? bestRarity === 'NEON'
+          ? 7000
+          : bestRarity === 'UR'
           ? 6400
           : bestRarity === 'SSR'
           ? 5600
           : 4600
+        : bestRarity === 'NEON'
+        ? 8000
         : bestRarity === 'UR'
         ? 7400
         : bestRarity === 'SSR'
@@ -397,6 +404,7 @@ export const GachaModal: React.FC<GachaModalProps> = ({
 
           // 1. Deep Cosmic Nebula Backdrop — NEVER spoil final rarity color at the start!
           const hue = (elapsed * 0.55) % 360;
+          const isNEON = bestRarity === 'NEON';
           const isUR = bestRarity === 'UR';
           const isSSR = bestRarity === 'SSR';
           const isSR = bestRarity === 'SR';
@@ -404,13 +412,16 @@ export const GachaModal: React.FC<GachaModalProps> = ({
           const inFinale = p >= finaleStartP;
           const fp = inFinale ? Math.min(1, (p - finaleStartP) / (1 - finaleStartP)) : 0;
 
-          // Progressive Ascension Stages during slow descent (藍 -> 紫 -> 金 -> 虹彩 UR!)
-          const ascendedToSR = inFinale && (isSR || isSSR || isUR) && fp >= 0.22;
-          const ascendedToSSR = inFinale && (isSSR || isUR) && fp >= 0.38;
-          const ascendedToUR = inFinale && isUR && fp >= 0.50;
+          // Progressive Ascension Stages: 藍(R) -> 紫(SR) -> 金(SSR) -> 猩紅(UR) -> 🌈全光譜真霓虹(NEON)!
+          const ascendedToSR = inFinale && (isSR || isSSR || isUR || isNEON) && fp >= 0.20;
+          const ascendedToSSR = inFinale && (isSSR || isUR || isNEON) && fp >= 0.34;
+          const ascendedToUR = inFinale && (isUR || isNEON) && fp >= 0.45;
+          const ascendedToNEON = inFinale && isNEON && fp >= 0.53;
           const detonated = inFinale && fp >= 0.58;
 
-          const currentVisualRarity: Rarity = ascendedToUR
+          const currentVisualRarity: Rarity = ascendedToNEON
+            ? 'NEON'
+            : ascendedToUR
             ? 'UR'
             : ascendedToSSR
             ? 'SSR'
@@ -418,35 +429,41 @@ export const GachaModal: React.FC<GachaModalProps> = ({
             ? 'SR'
             : 'R';
 
-          const themeCol = ascendedToUR
+          const themeCol = ascendedToNEON
             ? `hsl(${hue}, 95%, 64%)`
+            : ascendedToUR
+            ? '#ef4444'
             : ascendedToSSR
             ? '#facc15'
             : ascendedToSR
             ? '#a855f7'
             : '#38bdf8';
 
-          const themeHex = ascendedToUR
-            ? '#ec4899'
+          const themeHex = ascendedToNEON
+            ? '#f472b6'
+            : ascendedToUR
+            ? '#ef4444'
             : ascendedToSSR
             ? '#facc15'
             : ascendedToSR
             ? '#a855f7'
             : '#38bdf8';
 
-          const themeColMid = ascendedToUR
-            ? `hsla(${hue}, 95%, 64%, 0.35)`
+          const themeColMid = ascendedToNEON
+            ? `hsla(${hue}, 95%, 64%, 0.38)`
             : `${themeHex}55`;
 
-          const themeColRing = ascendedToUR
-            ? `hsla(${hue}, 95%, 64%, 0.55)`
+          const themeColRing = ascendedToNEON
+            ? `hsla(${hue}, 95%, 64%, 0.60)`
             : `${themeHex}88`;
 
           const bgGrad = ctx.createRadialGradient(cx, cy, 20, cx, cy, Math.max(w, h) * 0.78);
           bgGrad.addColorStop(
             0,
-            ascendedToUR
-              ? `hsla(${hue}, 80%, 24%, 0.96)`
+            ascendedToNEON
+              ? `hsla(${hue}, 85%, 26%, 0.96)`
+              : ascendedToUR
+              ? 'rgba(80, 10, 16, 0.96)'
               : ascendedToSSR
               ? 'rgba(66, 32, 6, 0.96)'
               : ascendedToSR
@@ -957,8 +974,8 @@ export const GachaModal: React.FC<GachaModalProps> = ({
         <div className="flex-1 p-5 overflow-y-auto space-y-6">
           <div className="flex flex-col items-center">
               {/* Rarity Level Legend Bar */}
-              <div className="flex items-center gap-2 sm:gap-4 mb-4 text-[11px] font-mono">
-                {(['R', 'SR', 'SSR', 'UR'] as Rarity[]).map((r) => {
+              <div className="flex flex-wrap items-center justify-center gap-2 sm:gap-3 mb-4 text-[11px] font-mono">
+                {(['R', 'SR', 'SSR', 'UR', 'NEON'] as Rarity[]).map((r) => {
                   const cfg = RARITY_CONFIG[r];
                   return (
                     <div
@@ -966,11 +983,18 @@ export const GachaModal: React.FC<GachaModalProps> = ({
                       className="flex items-center gap-1.5 px-2.5 py-1 rounded-md border font-bold"
                       style={{
                         borderColor: cfg.border + '99',
-                        backgroundColor: cfg.bg,
+                        background: cfg.bg,
                         color: cfg.color,
                       }}
                     >
-                      <span className="w-2 h-2 rounded-full" style={{ backgroundColor: cfg.color }} />
+                      <span
+                        className="w-2 h-2 rounded-full"
+                        style={{
+                          background: cfg.isRainbow
+                            ? 'linear-gradient(135deg, #f43f5e, #facc15, #22d3ee, #a855f7)'
+                            : cfg.color,
+                        }}
+                      />
                       <span>{cfg.label}</span>
                     </div>
                   );
@@ -1085,7 +1109,7 @@ export const GachaModal: React.FC<GachaModalProps> = ({
                           }`}
                           style={{
                             borderColor: cfg.border,
-                            backgroundColor: cfg.bg,
+                            background: cfg.bg,
                             boxShadow: isRarestFinale ? `0 0 22px ${cfg.glow}` : `0 0 12px ${cfg.glow}`,
                           }}
                         >

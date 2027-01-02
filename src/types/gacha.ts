@@ -3,36 +3,47 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-export type Rarity = 'R' | 'SR' | 'SSR' | 'UR';
+export type Rarity = 'R' | 'SR' | 'SSR' | 'UR' | 'NEON';
 
-export const RARITY_CONFIG: Record<Rarity, { label: string; color: string; glow: string; border: string; bg: string }> = {
+export const RARITY_CONFIG: Record<
+  Rarity,
+  { label: string; color: string; glow: string; border: string; bg: string; isRainbow?: boolean }
+> = {
   R: {
-    label: 'R級·常規',
+    label: 'R級·常規藍',
     color: '#38bdf8', // Blue
     glow: 'rgba(56, 189, 248, 0.4)',
     border: '#38bdf8',
     bg: 'rgba(56, 189, 248, 0.12)',
   },
   SR: {
-    label: 'SR級·高階',
+    label: 'SR級·史詩紫',
     color: '#a855f7', // Purple
     glow: 'rgba(168, 85, 247, 0.4)',
     border: '#a855f7',
     bg: 'rgba(168, 85, 247, 0.14)',
   },
   SSR: {
-    label: 'SSR級·傳奇',
+    label: 'SSR級·傳說金',
     color: '#f59e0b', // Gold
     glow: 'rgba(245, 158, 11, 0.5)',
     border: '#f59e0b',
     bg: 'rgba(245, 158, 11, 0.16)',
   },
   UR: {
-    label: 'UR級·極限',
-    color: '#ec4899', // Rainbow / Neon Pink-Red
-    glow: 'rgba(236, 72, 153, 0.6)',
-    border: '#ec4899',
-    bg: 'rgba(236, 72, 153, 0.20)',
+    label: 'UR級·猩紅神話',
+    color: '#ef4444', // Pure Crimson Red (NOT rainbow!)
+    glow: 'rgba(239, 68, 68, 0.6)',
+    border: '#ef4444',
+    bg: 'rgba(239, 68, 68, 0.20)',
+  },
+  NEON: {
+    label: '🌈 真霓虹·虹彩神域',
+    color: '#22d3ee', // Rainbow Prismatic (highest tier above UR!)
+    glow: 'rgba(236, 72, 153, 0.72)',
+    border: '#f472b6',
+    bg: 'linear-gradient(135deg, rgba(244,63,94,0.24), rgba(250,204,21,0.20), rgba(34,211,238,0.24), rgba(168,85,247,0.26))',
+    isRainbow: true,
   },
 };
 

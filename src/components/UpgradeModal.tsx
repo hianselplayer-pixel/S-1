@@ -17,7 +17,7 @@ interface UpgradeModalProps {
 
 function pickOptimalOption(options: UpgradeOption[]): UpgradeOption | null {
   if (!options.length) return null;
-  const tierScore: Record<string, number> = { crimson: 50, gold: 40, purple: 30, blue: 20, white: 10 };
+  const tierScore: Record<string, number> = { neon: 60, crimson: 50, gold: 40, purple: 30, blue: 20, white: 10 };
   return [...options].sort((a, b) => {
     const sa = (tierScore[a.tierRarity || 'white'] || 10) + (a.starLevel || 1) * 3 + (a.isWeaponRune ? 8 : 0);
     const sb = (tierScore[b.tierRarity || 'white'] || 10) + (b.starLevel || 1) * 3 + (b.isWeaponRune ? 8 : 0);
@@ -103,7 +103,7 @@ const WeaponPortrait: React.FC<{ weapon?: TurretType; accent: string; isRune?: b
 };
 
 const TIER_STYLES: Record<
-  'white' | 'blue' | 'purple' | 'gold' | 'crimson',
+  'white' | 'blue' | 'purple' | 'gold' | 'crimson' | 'neon',
   { label: string; color: string; border: string; bg: string; glow: string }
 > = {
   white: {
@@ -135,11 +135,18 @@ const TIER_STYLES: Record<
     glow: 'rgba(250,204,21,0.50)',
   },
   crimson: {
-    label: 'UR · 神話紅彩',
-    color: '#fb7185',
+    label: 'UR · 猩紅神話',
+    color: '#ef4444',
     border: '#ef4444',
-    bg: 'linear-gradient(155deg, rgba(239,68,68,0.34), rgba(168,85,247,0.22), rgba(20,5,14,0.96))',
-    glow: 'rgba(239,68,68,0.60)',
+    bg: 'linear-gradient(155deg, rgba(239,68,68,0.34), rgba(36,8,10,0.96))',
+    glow: 'rgba(239,68,68,0.58)',
+  },
+  neon: {
+    label: '🌈 真霓虹 · 虹彩',
+    color: '#22d3ee',
+    border: '#f472b6',
+    bg: 'linear-gradient(135deg, rgba(244,63,94,0.32), rgba(250,204,21,0.24), rgba(34,211,238,0.30), rgba(168,85,247,0.34))',
+    glow: 'rgba(236,72,153,0.72)',
   },
 };
 

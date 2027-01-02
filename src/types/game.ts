@@ -416,7 +416,7 @@ export interface UpgradeOption {
   subtitle: string;
   description: string;
   rarity: 'common' | 'rare' | 'epic' | 'legendary';
-  tierRarity?: 'white' | 'blue' | 'purple' | 'gold' | 'crimson';
+  tierRarity?: 'white' | 'blue' | 'purple' | 'gold' | 'crimson' | 'neon';
   starLevel?: number;
   weaponKey?: TurretType;
   isWeaponRune?: boolean;

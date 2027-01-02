@@ -868,17 +868,19 @@ export const HangarModal: React.FC<HangarModalProps> = ({
                 </h3>
 
                 <div className="flex flex-wrap items-center gap-1.5">
-                  {(['ALL', 'OWNED', 'UR', 'SSR', 'SR', 'R'] as TalismanFilter[]).map((f) => (
+                  {(['ALL', 'OWNED', 'NEON', 'UR', 'SSR', 'SR', 'R'] as TalismanFilter[]).map((f) => (
                     <button
                       key={f}
                       onClick={() => setTalismanFilter(f)}
                       className={`px-2.5 py-1 rounded-lg text-[11px] font-bold font-mono transition-all cursor-pointer border ${
                         talismanFilter === f
-                          ? 'bg-cyan-400 text-slate-950 border-cyan-300'
+                          ? f === 'NEON'
+                            ? 'bg-gradient-to-r from-rose-400 via-amber-300 to-cyan-400 text-slate-950 border-white'
+                            : 'bg-cyan-400 text-slate-950 border-cyan-300'
                           : 'bg-slate-900 text-slate-400 border-slate-800 hover:text-slate-100'
                       }`}
                     >
-                      {f === 'ALL' ? '全部' : f === 'OWNED' ? '已擁有' : f}
+                      {f === 'ALL' ? '全部' : f === 'OWNED' ? '已擁有' : f === 'NEON' ? '🌈 真霓虹' : f}
                     </button>
                   ))}
                 </div>

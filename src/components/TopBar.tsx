@@ -4,7 +4,7 @@
  */
 
 import React, { useState, useEffect } from 'react';
-import { Volume2, VolumeX, Pause, Play, Sparkles, Save, Maximize2, Minimize2, Monitor, Smartphone, Download, Cloud } from 'lucide-react';
+import { Volume2, VolumeX, Pause, Play, Sparkles, Save, Maximize2, Minimize2, Monitor, Smartphone, Download, Cloud, Trophy } from 'lucide-react';
 import { GameState } from '../types/game';
 
 interface TopBarProps {
@@ -21,6 +21,8 @@ interface TopBarProps {
   cloudUserEmail?: string | null;
   canInstallPwa?: boolean;
   onInstallPwa?: () => void;
+  claimableAchievements?: number;
+  onOpenAchievements?: () => void;
 }
 
 export const TopBar: React.FC<TopBarProps> = ({
@@ -37,6 +39,8 @@ export const TopBar: React.FC<TopBarProps> = ({
   cloudUserEmail,
   canInstallPwa,
   onInstallPwa,
+  claimableAchievements = 0,
+  onOpenAchievements,
 }) => {
   const [isFullscreen, setIsFullscreen] = useState<boolean>(false);
 
@@ -117,6 +121,20 @@ export const TopBar: React.FC<TopBarProps> = ({
         >
           戰術情報庫
         </button>
+        {onOpenAchievements && (
+          <button
+            onClick={onOpenAchievements}
+            className="relative flex items-center gap-1 hover:text-amber-300 text-amber-400/90 transition-colors cursor-pointer"
+          >
+            <Trophy className="w-3.5 h-3.5" />
+            <span>成就殿堂</span>
+            {claimableAchievements > 0 && (
+              <span className="px-1.5 py-0.2 rounded-full bg-rose-500 text-white text-[10px] font-black leading-tight animate-pulse">
+                {claimableAchievements}
+              </span>
+            )}
+          </button>
+        )}
       </nav>
 
       {/* Zone 3: Actions */}
