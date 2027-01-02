@@ -378,18 +378,17 @@ export default function App() {
     if (!engineRef.current) return;
     const engine = engineRef.current;
     const options = generateUpgradeOptions(engine);
-    if (autoUpgradeRef.current && options.length > 0) {
-      const rarityScore: Record<string, number> = { legendary: 40, epic: 30, rare: 20, common: 10 };
-      const catScore: Record<string, number> = { head_mount: 15, relic: 14, module_upgrade: 12, snake_hull: 9, module_add: 8, core_defense: 7 };
-      const best = [...options].sort(
-        (a, b) =>
-          (rarityScore[b.rarity] || 0) + (catScore[b.category] || 0) -
-          ((rarityScore[a.rarity] || 0) + (catScore[a.category] || 0))
-      )[0];
+    if ((autoUpgradeRef.current || engine.aiAutoPilot) && options.length > 0) {
+      const tierScore: Record<string, number> = { crimson: 50, gold: 40, purple: 30, blue: 20, white: 10 };
+      const best = [...options].sort((a, b) => {
+        const sa = (tierScore[a.tierRarity || 'white'] || 10) + (a.starLevel || 1) * 3 + (a.isWeaponRune ? 8 : 0);
+        const sb = (tierScore[b.tierRarity || 'white'] || 10) + (b.starLevel || 1) * 3 + (b.isWeaponRune ? 8 : 0);
+        return sb - sa;
+      })[0];
       best.apply();
       engine.isPaused = false;
       engine.actionBanner = {
-        text: `🤖 自動最優升級：已選擇【${best.title}】`,
+        text: `${engine.aiAutoPilot ? '🤖 AI代打自動升級' : '🤖 自動最優升級'}：已選擇【${best.title} ★${best.starLevel || 1}】`,
         color: '#34d399',
         timer: 1.5,
         maxTimer: 1.5,
