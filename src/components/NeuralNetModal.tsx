@@ -30,7 +30,19 @@ export const NeuralNetModal: React.FC<NeuralNetModalProps> = ({
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const [syncMsg, setSyncMsg] = useState<string>('🌐 全球玩家共同訓練同一顆星穹巨蛇大腦');
   const [isSyncing, setIsSyncing] = useState<boolean>(false);
+  const [isAutoIterating, setIsAutoIterating] = useState<boolean>(false);
   const [, setRefreshTick] = useState<number>(0);
+
+  // Real-time bounded auto-iteration loop (evaluates actual 380 weights on 8 combat scenarios, converges smoothly to 1000!)
+  useEffect(() => {
+    if (!isAutoIterating) return;
+    const timer = window.setInterval(() => {
+      const fit = sharedSerpentBrain.evaluateBenchmark();
+      sharedSerpentBrain.completeEpisode(fit, config.intensity);
+      setRefreshTick((v) => v + 1);
+    }, 120);
+    return () => window.clearInterval(timer);
+  }, [isAutoIterating, config.intensity]);
 
   // Render live 4-layer Neural Topology Graph (12 -> 16 -> 8 -> 4)
   useEffect(() => {
@@ -158,12 +170,9 @@ export const NeuralNetModal: React.FC<NeuralNetModalProps> = ({
   };
 
   const handleManualMutate = () => {
-    const simulatedFit = Math.max(
-      12,
-      (sharedSerpentBrain.bestFitness || 30) * (0.85 + Math.random() * 0.34)
-    );
-    sharedSerpentBrain.completeEpisode(simulatedFit, config.intensity);
-    setSyncMsg(`⚡ 已執行突變訓練 → Gen #${sharedSerpentBrain.generation}（適應度 ${simulatedFit.toFixed(1)}）`);
+    const fit = sharedSerpentBrain.evaluateBenchmark();
+    sharedSerpentBrain.completeEpisode(fit, config.intensity);
+    setSyncMsg(`⚡ 已執行實戰基準訓練 → Gen #${sharedSerpentBrain.generation}（基準分數 ${fit.toFixed(1)} / 1000）`);
     setRefreshTick((v) => v + 1);
   };
 
@@ -214,23 +223,32 @@ export const NeuralNetModal: React.FC<NeuralNetModalProps> = ({
             </div>
           </div>
 
-          {/* Live Training Evolution Curve Chart (平滑訓練適應度進化曲線) */}
+          {/* Live Training Evolution Curve Chart (防 Infinity / 動態縮放平滑進化曲線) */}
           {(() => {
-            const fitArr = sharedSerpentBrain.fitnessHistory.length >= 2 ? sharedSerpentBrain.fitnessHistory : [10, 15];
-            const bestArr = sharedSerpentBrain.bestHistory.length >= 2 ? sharedSerpentBrain.bestHistory : fitArr;
-            const maxV = Math.max(50, ...fitArr, ...bestArr) * 1.12;
+            const safeList = (arr: number[], fallback: number[]) => {
+              const cleaned = arr.filter((v) => Number.isFinite(v) && v >= 0 && v <= 100000);
+              return cleaned.length >= 2 ? cleaned : fallback;
+            };
+            const fitArr = safeList(sharedSerpentBrain.fitnessHistory, [10, 15]);
+            const bestArr = safeList(sharedSerpentBrain.bestHistory, fitArr);
+            const allVals = [...fitArr, ...bestArr];
+            const rawMin = Math.min(...allVals);
+            const rawMax = Math.max(...allVals);
+            const minV = Math.max(0, Math.floor(rawMin * 0.85));
+            const maxV = Math.max(minV + 20, Math.ceil(rawMax * 1.12));
+            const span = Math.max(1, maxV - minV);
             const w = 720;
-            const h = 128;
-            const padL = 38;
+            const h = 132;
+            const padL = 44;
             const padR = 14;
-            const padT = 14;
+            const padT = 16;
             const padB = 22;
             const plotW = w - padL - padR;
             const plotH = h - padT - padB;
             const toXY = (arr: number[]) =>
               arr.map((val, idx) => ({
                 x: padL + (idx / Math.max(1, arr.length - 1)) * plotW,
-                y: padT + plotH - (Math.max(0, val) / maxV) * plotH,
+                y: padT + plotH - ((Math.max(minV, Math.min(maxV, val)) - minV) / span) * plotH,
               }));
             const buildSmoothPath = (pts: { x: number; y: number }[]) => {
               if (pts.length === 0) return '';
@@ -258,11 +276,11 @@ export const NeuralNetModal: React.FC<NeuralNetModalProps> = ({
                     📈 神經網路訓練進化曲線（Fitness Learning Curve）
                   </span>
                   <div className="flex items-center gap-3 text-[10px] font-mono">
-                    <span className="text-cyan-300">━ 單回合適應度</span>
-                    <span className="text-amber-300">━ 歷史最佳曲線</span>
+                    <span className="text-cyan-300">━ 單回合適應度 ({fitArr[fitArr.length - 1].toFixed(1)})</span>
+                    <span className="text-amber-300">━ 歷史最佳 ({bestArr[bestArr.length - 1].toFixed(1)})</span>
                   </div>
                 </div>
-                <svg viewBox={`0 0 ${w} ${h}`} className="w-full h-[116px] block">
+                <svg viewBox={`0 0 ${w} ${h}`} className="w-full h-[120px] block">
                   <defs>
                     <linearGradient id="nnCurveArea" x1="0" y1="0" x2="0" y2="1">
                       <stop offset="0%" stopColor="#22d3ee" stopOpacity="0.34" />
@@ -275,7 +293,7 @@ export const NeuralNetModal: React.FC<NeuralNetModalProps> = ({
                       <g key={frac}>
                         <line x1={padL} y1={gy} x2={w - padR} y2={gy} stroke="#1e293b" strokeWidth="1" strokeDasharray="3 3" />
                         <text x={padL - 5} y={gy + 3} textAnchor="end" fill="#64748b" fontSize="9" fontFamily="monospace">
-                          {Math.round(maxV * frac)}
+                          {Math.round(minV + span * frac)}
                         </text>
                       </g>
                     );
@@ -287,10 +305,10 @@ export const NeuralNetModal: React.FC<NeuralNetModalProps> = ({
                     <circle key={idx} cx={p.x} cy={p.y} r="2.6" fill="#67e8f9" />
                   ))}
                   <text x={padL} y={h - 5} fill="#64748b" fontSize="9" fontFamily="monospace">
-                    Episode 1
+                    近 {fitArr.length} 回合
                   </text>
                   <text x={w - padR} y={h - 5} textAnchor="end" fill="#64748b" fontSize="9" fontFamily="monospace">
-                    最新 Episode #{Math.max(fitArr.length, sharedSerpentBrain.totalEpisodes)}
+                    累計 Episode #{Math.max(fitArr.length, sharedSerpentBrain.totalEpisodes)}
                   </text>
                 </svg>
               </div>
@@ -401,11 +419,21 @@ export const NeuralNetModal: React.FC<NeuralNetModalProps> = ({
                   <span>{isSyncing ? '同步中...' : '🌐 同步世界神經網路'}</span>
                 </button>
                 <button
+                  onClick={() => setIsAutoIterating((v) => !v)}
+                  className={`py-2 px-3 rounded-lg font-black text-xs flex items-center gap-1 cursor-pointer border transition-all ${
+                    isAutoIterating
+                      ? 'bg-rose-500/25 border-rose-400 text-rose-200 animate-pulse'
+                      : 'bg-emerald-500/20 hover:bg-emerald-500/35 border-emerald-400/50 text-emerald-200'
+                  }`}
+                >
+                  <Zap className="w-3.5 h-3.5" />
+                  <span>{isAutoIterating ? '⏹ 停止自動迭代' : '⚡ 自動無限迭代'}</span>
+                </button>
+                <button
                   onClick={handleManualMutate}
                   className="py-2 px-3 rounded-lg bg-purple-500/20 hover:bg-purple-500/35 border border-purple-400/50 text-purple-200 font-bold text-xs flex items-center gap-1 cursor-pointer"
                 >
-                  <Zap className="w-3.5 h-3.5" />
-                  <span>突變一代</span>
+                  <span>單步訓練</span>
                 </button>
                 <button
                   onClick={handleReset}
