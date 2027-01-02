@@ -137,7 +137,7 @@ export function loadAutoSave(): SaveDataBundle {
   return {
     version: 2,
     savedAt: new Date().toISOString(),
-    scrapCount: scrapRaw ? Math.max(0, parseInt(scrapRaw, 10) || 0) : 0,
+    scrapCount: scrapRaw ? Math.max(0, parseInt(scrapRaw, 10) || 5000) : 5000,
     unlockedStage,
     selectedStage: unlockedStage,
     metaUpgrades: meta,
@@ -149,13 +149,10 @@ export function loadAutoSave(): SaveDataBundle {
 
 export function normalizeBundle(raw: Partial<SaveDataBundle>): SaveDataBundle {
   const unlockedStage = Math.max(1, Number(raw.unlockedStage) || 1);
-  const rawScrap = Math.max(0, Number(raw.scrapCount) || 0);
-  // Clean up temporary 999,999,999 test scrap back to 0 automatically
-  const cleanScrap = rawScrap >= 500000000 ? 0 : rawScrap;
   return {
     version: 2,
     savedAt: typeof raw.savedAt === 'string' ? raw.savedAt : new Date().toISOString(),
-    scrapCount: cleanScrap,
+    scrapCount: Math.max(0, Number(raw.scrapCount) || 0),
     unlockedStage,
     selectedStage: Math.max(1, Math.min(unlockedStage, Number(raw.selectedStage) || unlockedStage)),
     metaUpgrades: { ...DEFAULT_META, ...(raw.metaUpgrades || {}) },

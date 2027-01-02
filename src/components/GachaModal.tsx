@@ -453,6 +453,22 @@ export const GachaModal: React.FC<GachaModalProps> = ({
             ? '#a855f7'
             : '#38bdf8';
 
+          const themeHex = ascendedToUR
+            ? '#ec4899'
+            : ascendedToSSR
+            ? '#facc15'
+            : ascendedToSR
+            ? '#a855f7'
+            : '#38bdf8';
+
+          const themeColMid = ascendedToUR
+            ? `hsla(${hue}, 95%, 64%, 0.35)`
+            : `${themeHex}55`;
+
+          const themeColRing = ascendedToUR
+            ? `hsla(${hue}, 95%, 64%, 0.55)`
+            : `${themeHex}88`;
+
           const bgGrad = ctx.createRadialGradient(cx, cy, 20, cx, cy, Math.max(w, h) * 0.78);
           bgGrad.addColorStop(
             0,
@@ -495,8 +511,8 @@ export const GachaModal: React.FC<GachaModalProps> = ({
           const beamAlpha = Math.min(1, p * 4) * (detonated ? 0.95 : 0.42);
           const beamW = detonated ? 150 + Math.sin(t * 28) * 32 : 50 + p * 30;
           const beamGrad = ctx.createLinearGradient(cx, h, cx, cy - 120);
-          beamGrad.addColorStop(0, `${themeCol}`);
-          beamGrad.addColorStop(0.65, `${themeCol}55`);
+          beamGrad.addColorStop(0, themeCol);
+          beamGrad.addColorStop(0.65, themeColMid);
           beamGrad.addColorStop(1, 'rgba(0,0,0,0)');
           ctx.save();
           ctx.globalAlpha = beamAlpha * 0.45;
@@ -508,7 +524,7 @@ export const GachaModal: React.FC<GachaModalProps> = ({
           ctx.save();
           ctx.translate(cx, cy);
           ctx.rotate(t * (inFinale ? 1.8 : 0.7));
-          ctx.strokeStyle = `${themeCol}88`;
+          ctx.strokeStyle = themeColRing;
           ctx.lineWidth = 2.5;
           ctx.setLineDash([14, 10]);
           ctx.beginPath();
@@ -762,7 +778,7 @@ export const GachaModal: React.FC<GachaModalProps> = ({
               : Math.max(12, (58 + Math.sin(t * 22) * 8) * (1 - Math.max(0, (fp - 0.82) / 0.18) * 0.5));
             drawFourPointStar(ctx, sx, sy, starSize, themeCol, themeCol);
 
-            setWheelColor(themeCol);
+            setWheelColor(themeHex);
             if (detonated) {
               if (currentVisualRarity === 'UR') {
                 setWheelPhaseText('🌈 虹彩超新星爆裂！！創世星辰降臨！！');

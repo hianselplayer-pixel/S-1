@@ -107,6 +107,10 @@ export class GameEngine {
   public originY: number = 0;
   public worldSeed: number = Math.floor(100000 + Math.random() * 899999);
   public chunks: Map<string, WorldChunk> = new Map();
+  public clearedChunkKeys: Set<string> = new Set();
+  public activeMeteorVein: { id: string; x: number; y: number; radius: number; hp: number; maxHp: number; timeLeft: number; maxTime: number; scrapReward: number } | null = null;
+  public activeVoidRift: { id: string; x: number; y: number; radius: number; progress: number; timeLeft: number; maxTime: number } | null = null;
+  public activeLeyline: { id: string; x: number; y: number; radius: number; progress: number; timeLeft: number; maxTime: number } | null = null;
   public currentBiome: BiomeDef = BIOMES.astral_plains;
   public currentChunkX: number = 0;
   public currentChunkY: number = 0;
@@ -199,6 +203,9 @@ export class GameEngine {
   // Tactical Card Hand, Armed Card (打出後點擊發射), Merge/Combo Crafting & Timed Burst Window
   public hand: TacticalCard[] = [];
   public armedCard: TacticalCard | null = null;
+  private inputAbortController: AbortController = new AbortController();
+  private rafId: number | null = null;
+  private boundLoop: (now: number) => void = this.loop.bind(this);
   public controlMode: 'PC' | 'MOBILE' = 'PC';
   public isAimingAttack: boolean = false;
   public isTouchAimActive: boolean = false;
@@ -452,6 +459,7 @@ export class GameEngine {
   }
 
   private setupInputs() {
+    const signal = this.inputAbortController.signal;
     window.addEventListener('keydown', (e) => {
       if (!this.isRunning) return;
       const k = e.key.toLowerCase();
@@ -495,7 +503,7 @@ export class GameEngine {
         e.preventDefault();
         this.cycleStance();
       }
-    });
+    }, { signal });
 
     window.addEventListener('keyup', (e) => {
       const k = e.key.toLowerCase();
@@ -507,7 +515,7 @@ export class GameEngine {
       if (e.key === 'Shift' || k === 'j' || e.code === 'KeyJ') {
         this.stopBlock();
       }
-    });
+    }, { signal });
 
     this.canvas.addEventListener('mousemove', (e) => {
       if (this.controlMode === 'MOBILE') return;
@@ -518,9 +526,9 @@ export class GameEngine {
         x: (screenX - this.canvas.width / 2) / this.cameraZoom + this.cameraX,
         y: (screenY - this.canvas.height / 2) / (this.cameraZoom * this.PERSPECTIVE_Y) + this.cameraY,
       };
-    });
+    }, { signal });
 
-    this.canvas.addEventListener('contextmenu', (e) => e.preventDefault());
+    this.canvas.addEventListener('contextmenu', (e) => e.preventDefault(), { signal });
 
     this.canvas.addEventListener('mousedown', (e) => {
       if (this.controlMode === 'MOBILE') return;
@@ -536,7 +544,7 @@ export class GameEngine {
           this.aimHoldTime = 0;
         }
       }
-    });
+    }, { signal });
 
     window.addEventListener('mouseup', (e) => {
       if (this.controlMode === 'MOBILE') return;
@@ -547,7 +555,7 @@ export class GameEngine {
         this.aimHoldTime = 0;
         this.triggerPrimaryAttack();
       }
-    });
+    }, { signal });
   }
 
   public startBlock() {
@@ -930,43 +938,40 @@ export class GameEngine {
         break;
       }
       case 'PLASMA': {
-        // Massive Cluster Plasma Nuke that splits into secondary sub-warheads!
-        const aoe = 165 + card.tier * 55;
+        // Lobbed Parabolic Cluster Plasma Nuke — arcs OVER all walls and obstacles!
+        const aoe = 175 + card.tier * 55;
+        let throwDist = 420;
+        if (this.mousePos && this.controlMode === 'PC') {
+          throwDist = Math.max(150, Math.min(580, Math.hypot(this.mousePos.x - this.snakeX, this.mousePos.y - this.snakeY)));
+        }
+        const tx = this.snakeX + Math.cos(angle) * throwDist;
+        const ty = this.snakeY + Math.sin(angle) * throwDist;
+        const flightDur = Math.max(0.45, Math.min(0.78, throwDist / 650));
         this.projectiles.push({
           id: Math.random().toString(),
-          x: this.snakeX + Math.cos(angle) * 32,
-          y: this.snakeY + Math.sin(angle) * 32,
-          vx: Math.cos(angle) * 620,
-          vy: Math.sin(angle) * 620,
-          radius: 16 + card.tier * 4,
-          damage: power * 1.55,
+          x: this.snakeX,
+          y: this.snakeY,
+          vx: (tx - this.snakeX) / flightDur,
+          vy: (ty - this.snakeY) / flightDur,
+          radius: 17 + card.tier * 4,
+          damage: power * 1.75,
           color: '#a855f7',
           source: 'player',
-          duration: 0.95,
+          duration: flightDur + 0.15,
           aoeRadius: aoe,
           shape: 'helix_orb',
           bulletPattern: 'linear',
+          lobbed: true,
+          passThroughWalls: true,
+          startX: this.snakeX,
+          startY: this.snakeY,
+          targetX: tx,
+          targetY: ty,
+          arcHeight: 155 + throwDist * 0.12,
+          flightTime: 0,
+          maxFlightTime: flightDur,
+          clusterCount: 3 + card.tier * 2,
         });
-        // Also fire orbiting sub-bombs!
-        const subCount = 3 + card.tier * 2;
-        for (let s = 0; s < subCount; s++) {
-          const sa = angle + ((s / (subCount - 1)) - 0.5) * 0.65;
-          this.projectiles.push({
-            id: Math.random().toString(),
-            x: this.snakeX + Math.cos(sa) * 26,
-            y: this.snakeY + Math.sin(sa) * 26,
-            vx: Math.cos(sa) * (500 + (s % 2) * 110),
-            vy: Math.sin(sa) * (500 + (s % 2) * 110),
-            radius: 10 + card.tier,
-            damage: power * 0.72,
-            color: '#e879f9',
-            source: 'player',
-            duration: 0.85,
-            aoeRadius: 105 + card.tier * 25,
-            shape: 'circle',
-            bulletPattern: 'linear',
-          });
-        }
         break;
       }
       case 'TESLA': {
@@ -1468,6 +1473,16 @@ export class GameEngine {
     if (!chunk) {
       chunk = generateChunk(this.worldSeed, cx, cy, (this.abyssFloor - 1) * 15);
       this.chunks.set(key, chunk);
+      // Evict very far unmodified chunks to prevent mobile browser OOM crashes during long exploration
+      if (this.chunks.size > 96) {
+        for (const [k, ch] of this.chunks.entries()) {
+          const dist = Math.max(Math.abs(ch.cx - this.currentChunkX), Math.abs(ch.cy - this.currentChunkY));
+          if (dist > 6) {
+            this.chunks.delete(k);
+          }
+          if (this.chunks.size <= 72) break;
+        }
+      }
     }
     return chunk;
   }
@@ -1478,6 +1493,10 @@ export class GameEngine {
     this.stageConfig = getStageConfig(this.abyssFloor);
     this.worldSeed = customSeed ?? Math.floor(100000 + Math.random() * 899999);
     this.chunks.clear();
+    this.clearedChunkKeys.clear();
+    this.activeMeteorVein = null;
+    this.activeVoidRift = null;
+    this.activeLeyline = null;
     this.exploredChunkCount = 0;
     this.bossesDefeatedCount = 0;
     this.structuresClearedCount = 0;
@@ -1692,11 +1711,17 @@ export class GameEngine {
     this.isPaused = false;
     this.lastTime = performance.now();
     sound.startBgm();
-    requestAnimationFrame(this.loop.bind(this));
+    if (this.rafId !== null) cancelAnimationFrame(this.rafId);
+    this.rafId = requestAnimationFrame(this.boundLoop);
   }
 
   public stop() {
     this.isRunning = false;
+    if (this.rafId !== null) {
+      cancelAnimationFrame(this.rafId);
+      this.rafId = null;
+    }
+    this.inputAbortController.abort();
     sound.stopBgm();
   }
 
@@ -1758,15 +1783,24 @@ export class GameEngine {
   private loop(now: number) {
     if (!this.isRunning) return;
 
-    const dt = Math.min((now - this.lastTime) / 1000, 0.1);
+    const dt = Math.min(Math.max(0, (now - this.lastTime) / 1000), 0.08);
     this.lastTime = now;
 
-    if (!this.isPaused) {
-      this.update(dt);
+    try {
+      if (!this.isPaused) {
+        this.update(dt);
+        // Hard-cap high-volume pools so mobile RAM stays rock-solid during intense swarms
+        if (this.projectiles.length > 220) this.projectiles.splice(0, this.projectiles.length - 220);
+        if (this.items.length > 140) this.items.splice(0, this.items.length - 140);
+      }
+      this.render();
+    } catch (err) {
+      console.error('[Astral Serpent] Recovered from frame error:', err);
     }
-    this.render();
 
-    requestAnimationFrame(this.loop.bind(this));
+    if (this.isRunning) {
+      this.rafId = requestAnimationFrame(this.boundLoop);
+    }
   }
 
   private update(rawDt: number) {
@@ -2363,8 +2397,11 @@ export class GameEngine {
   }
 
   private updateChunkContents(ch: WorldChunk, dt: number) {
-    // 1. Wild Monster Respawn & Spawning per Chunk
-    if (ch.wildRespawnTimer > 0) {
+    // 1. Wild Monster Spawning per Chunk (Cleared areas NEVER respawn monsters!)
+    if (this.clearedChunkKeys.has(ch.key)) {
+      ch.wildSpawned = true;
+      ch.wildRespawnTimer = 0;
+    } else if (ch.wildRespawnTimer > 0) {
       ch.wildRespawnTimer = Math.max(0, ch.wildRespawnTimer - dt);
     } else if (!ch.wildSpawned && (ch.cx !== 0 || ch.cy !== 0) && this.enemies.length < 60) {
       const cxPos = ch.cx * CHUNK_SIZE + CHUNK_SIZE / 2;
@@ -2374,15 +2411,20 @@ export class GameEngine {
         const pool = ch.biome.enemyPool;
         const names = ch.biome.mobNames;
         const count = 4 + Math.min(3, Math.floor(ch.biome.difficultyMult * 2));
+        const elitePrefixes = ['⚡ 狂雷菁英', '🔥 炎核菁英', '❄️ 霜甲菁英', '🌌 虛空菁英'];
         for (let i = 0; i < count; i++) {
           const a = (i / count) * Math.PI * 2;
           const mx = cxPos + Math.cos(a) * (120 + Math.random() * 140);
           const my = cyPos + Math.sin(a) * (120 + Math.random() * 140);
-          const m = this.createGeometricEnemy(pool[i % pool.length], mx, my, ch.baseLevel, i === 0 && ch.baseLevel >= 8);
+          // More Elite monsters: 1 Elite in every Lv.2+ chunk, and 2 Elites in Lv.6+ chunks!
+          const isChunkElite = (i === 0 && ch.baseLevel >= 2) || (i === 1 && ch.baseLevel >= 6);
+          const m = this.createGeometricEnemy(pool[i % pool.length], mx, my, ch.baseLevel + (isChunkElite ? 1 : 0), isChunkElite);
           m.packId = ch.key;
           m.homeX = cxPos;
           m.homeY = cyPos;
-          m.displayName = names[i % names.length];
+          m.displayName = isChunkElite
+            ? `${elitePrefixes[(Math.abs(ch.cx * 3 + ch.cy * 5 + i)) % elitePrefixes.length]}・${names[i % names.length]}`
+            : names[i % names.length];
         }
       }
     }
@@ -2486,9 +2528,13 @@ export class GameEngine {
       }
       this.actionBanner = { text: `🏰 踏入 ${st.name} (Lv.${st.level})！清光守軍奪取秘寶`, color: st.color, timer: 2.0, maxTimer: 2.0 };
     } else if (st.type === 'BOSS_CITADEL' && !st.cleared && !st.spawned && dist <= 820) {
-      st.spawned = true;
-      sound.playBossAlarm();
-      this.spawnCitadelBoss(st, ch.biome);
+      // Prevent two Bosses from crowding too close to each other
+      const tooCloseToExistingBoss = this.enemies.some((e) => e.isBoss && Math.hypot(e.x - st.x, e.y - st.y) < 2800);
+      if (!tooCloseToExistingBoss) {
+        st.spawned = true;
+        sound.playBossAlarm();
+        this.spawnCitadelBoss(st, ch.biome);
+      }
     }
   }
 
@@ -2516,6 +2562,7 @@ export class GameEngine {
       expValue: 1200 + bossLevel * 65,
       isBoss: true,
       isBionicBoss: isBionic,
+      bionicVariant: biome.bionicVariant || 'leviathan',
       enemyLevel: bossLevel,
       campId: st.id,
       displayName: isBionic ? `🧬 仿生巨獸・${biome.bossTitle}` : biome.bossTitle,
@@ -2876,6 +2923,9 @@ export class GameEngine {
         break;
     }
 
+    // Bigger, bolder, more imposing & readable enemy silhouettes across all biomes!
+    radius = Math.round(radius * 1.48);
+
     // 怪物血量縮減為 1/10 (由原本的 100 倍基礎調整為 10 倍基礎)
     baseHp *= 10;
 
@@ -3171,6 +3221,14 @@ export class GameEngine {
           seg.y = last.y - (dy / d) * extra;
           seg.angle = Math.atan2(dy, dx);
         }
+      }
+
+      // Sanitize segment coordinates so NaN/Infinity can NEVER break rendering or reflections!
+      if (!Number.isFinite(seg.x) || !Number.isFinite(seg.y)) {
+        const refX = i === 0 ? this.snakeX : this.segments[i - 1].x;
+        const refY = i === 0 ? this.snakeY : this.segments[i - 1].y;
+        seg.x = refX - Math.cos(this.snakeAngle) * SEGMENT_DISTANCE;
+        seg.y = refY - Math.sin(this.snakeAngle) * SEGMENT_DISTANCE;
       }
 
       // Drop venom puddles if equipped
@@ -3719,18 +3777,68 @@ export class GameEngine {
         p.y += p.vy * dt;
       }
 
+      if (p.lobbed && p.startX !== undefined && p.startY !== undefined && p.targetX !== undefined && p.targetY !== undefined && p.maxFlightTime) {
+        // Lobbed Parabolic Warhead (arcs cleanly over walls & obstacles!)
+        p.flightTime = (p.flightTime || 0) + dt;
+        const frac = Math.min(1, p.flightTime / p.maxFlightTime);
+        p.x = p.startX + (p.targetX - p.startX) * frac;
+        p.y = p.startY + (p.targetY - p.startY) * frac;
+
+        if (frac >= 1) {
+          this.detonateExplosion(p.targetX, p.targetY, p.aoeRadius || 160, p.damage, 'Cluster Plasma Nuke');
+          if (p.clusterCount && p.clusterCount > 0) {
+            const subN = p.clusterCount;
+            for (let s = 0; s < subN; s++) {
+              const sa = (s / subN) * Math.PI * 2 + Math.random() * 0.35;
+              const sDist = 115 + Math.random() * 65;
+              const stx = p.targetX + Math.cos(sa) * sDist;
+              const sty = p.targetY + Math.sin(sa) * sDist;
+              this.projectiles.push({
+                id: Math.random().toString(),
+                x: p.targetX,
+                y: p.targetY,
+                vx: (stx - p.targetX) / 0.42,
+                vy: (sty - p.targetY) / 0.42,
+                radius: 10,
+                damage: p.damage * 0.48,
+                color: '#e879f9',
+                source: 'player',
+                duration: 0.55,
+                aoeRadius: 110,
+                shape: 'circle',
+                bulletPattern: 'linear',
+                lobbed: true,
+                passThroughWalls: true,
+                startX: p.targetX,
+                startY: p.targetY,
+                targetX: stx,
+                targetY: sty,
+                arcHeight: 82,
+                flightTime: 0,
+                maxFlightTime: 0.42,
+                clusterCount: 0,
+              });
+            }
+          }
+          this.projectiles.splice(i, 1);
+        }
+        continue;
+      }
+
       if (p.source === 'player') {
-        // Check solid terrain cover (rocks/crystals block bullets)
+        // Check solid terrain cover (rocks/crystals block normal bullets, NOT passThroughWalls projectiles)
         let hitTerrain = false;
-        const tcx = Math.floor(p.x / CHUNK_SIZE);
-        const tcy = Math.floor(p.y / CHUNK_SIZE);
-        const tch = this.chunks.get(`${tcx},${tcy}`);
-        if (tch) {
-          for (const tf of tch.terrain) {
-            if (tf.solid && Math.hypot(p.x - tf.x, p.y - tf.y) < tf.radius + p.radius) {
-              hitTerrain = true;
-              this.addParticle(p.x, p.y, -p.vx * 0.15, -p.vy * 0.15, tf.edgeColor, 0.18, 3, 'square');
-              break;
+        if (!p.passThroughWalls) {
+          const tcx = Math.floor(p.x / CHUNK_SIZE);
+          const tcy = Math.floor(p.y / CHUNK_SIZE);
+          const tch = this.chunks.get(`${tcx},${tcy}`);
+          if (tch) {
+            for (const tf of tch.terrain) {
+              if (tf.solid && Math.hypot(p.x - tf.x, p.y - tf.y) < tf.radius + p.radius) {
+                hitTerrain = true;
+                this.addParticle(p.x, p.y, -p.vx * 0.15, -p.vy * 0.15, tf.edgeColor, 0.18, 3, 'square');
+                break;
+              }
             }
           }
         }
@@ -3942,6 +4050,20 @@ export class GameEngine {
         }
       }
 
+      // Keep Bosses well clear of unbroken HP-lock pillars so they can never sit on or surround a pillar!
+      if (enemy.isBoss && this.bossPillars.length > 0) {
+        for (const pillar of this.bossPillars) {
+          if (pillar.broken) continue;
+          const pd = Math.hypot(enemy.x - pillar.x, enemy.y - pillar.y);
+          const minClearance = enemy.radius + pillar.radius + 115;
+          if (pd < minClearance) {
+            const ang = pd > 0.01 ? Math.atan2(enemy.y - pillar.y, enemy.x - pillar.x) : Math.random() * Math.PI * 2;
+            enemy.x = pillar.x + Math.cos(ang) * minClearance;
+            enemy.y = pillar.y + Math.sin(ang) * minClearance;
+          }
+        }
+      }
+
       // Geometric rotation
       enemy.rotation += enemy.rotationSpeed;
 
@@ -4007,6 +4129,31 @@ export class GameEngine {
         if (!playedSalvoSound && this.enemies.length > 0) {
           sound.playSynchronizedSalvo();
           playedSalvoSound = true;
+        }
+
+        // Elite Synchronized Geometric Mandala Salvo (6-way golden-crimson bloom on the global beat!)
+        if (enemy.isElite && !enemy.isBoss) {
+          const petals = 6;
+          for (let k = 0; k < petals; k++) {
+            const pa = inwardAngle + (k / petals) * Math.PI * 2;
+            this.projectiles.push({
+              id: Math.random().toString(),
+              x: enemy.x,
+              y: enemy.y,
+              vx: Math.cos(pa) * 205,
+              vy: Math.sin(pa) * 205,
+              radius: 7.5,
+              damage: enemy.damage * 0.95,
+              color: k % 2 === 0 ? '#facc15' : '#f43f5e',
+              source: 'enemy',
+              duration: 2.8,
+              shape: 'diamond',
+              bulletPattern: 'linear',
+            });
+          }
+          if (this.slashArcs.length < 18) {
+            this.slashArcs.push({ x: enemy.x, y: enemy.y, angle: 0, radius: enemy.radius * 1.85, life: 0.24, maxLife: 0.24, color: '#facc15', fullCircle: true });
+          }
         }
 
         // 1. Pentagon: 3-way geometric dart shotgun spread
@@ -4169,7 +4316,7 @@ export class GameEngine {
         }
         // 9. Boss Synchronized Super-Attacks
         else if (enemy.isBoss) {
-          if (enemy.type === 'boss_tesseract') {
+          if (enemy.type === 'boss_tesseract' || enemy.type === 'boss_icosahedron' || enemy.type === 'boss_hyper_ring' || enemy.type === 'boss_prism_monolith') {
             for (let b = 0; b < 12; b++) {
               const bAngle = inwardAngle + (b / 12) * Math.PI * 2;
               this.projectiles.push({
@@ -4833,14 +4980,27 @@ export class GameEngine {
       this.snakeHp = Math.min(this.snakeMaxHp, this.snakeHp + this.lifestealBonus);
     }
 
-    // Wild Monster Chunk Respawn Tracking
+    // Wild Monster Chunk Cleared Tracking (Cleared areas stay cleared & grant a bonus!)
     if (enemy.packId) {
       const stillAlive = this.enemies.some((e) => e.packId === enemy.packId);
       if (!stillAlive) {
         const ch = this.chunks.get(enemy.packId);
-        if (ch) {
-          ch.wildSpawned = false;
-          ch.wildRespawnTimer = 45;
+        if (ch && !this.clearedChunkKeys.has(ch.key)) {
+          this.clearedChunkKeys.add(ch.key);
+          ch.wildSpawned = true;
+          ch.wildRespawnTimer = 0;
+          const clearScrap = 20 + ch.baseLevel * 3;
+          const clearExp = 45 + ch.baseLevel * 8;
+          this.scrap += clearScrap;
+          this.stats.scrapsGained += clearScrap;
+          this.addExp(clearExp);
+          sound.playPickup();
+          this.actionBanner = {
+            text: `✅ 區域肅清完成！此區不再刷怪 · +${clearScrap} 零件 · +${clearExp} EXP`,
+            color: '#34d399',
+            timer: 1.9,
+            maxTimer: 1.9,
+          };
         }
       }
     }
@@ -5032,9 +5192,9 @@ export class GameEngine {
     // 1. Trigger periodic dynamic battlefield events
     this.nextEventTimer -= dt;
     if (this.nextEventTimer <= 0) {
-      this.nextEventTimer = 32;
+      this.nextEventTimer = 26;
       const roll = Math.random();
-      if (roll < 0.38 && !this.activeRelay) {
+      if (roll < 0.20 && !this.activeRelay) {
         // Spawn Energy Relay Capture Tower near player's current open-world position
         const ang = Math.random() * Math.PI * 2;
         const dist = 260 + Math.random() * 240;
@@ -5053,7 +5213,75 @@ export class GameEngine {
           color: '#22d3ee',
           timer: 4.5,
         };
-      } else if (roll < 0.72) {
+      } else if (roll < 0.42 && !this.activeMeteorVein) {
+        // NEW WORLD ACTIVITY 1: Meteorite Crystal Vein (星隕秘寶礦脈!)
+        const ang = Math.random() * Math.PI * 2;
+        const dist = 320 + Math.random() * 240;
+        const lvl = this.getLevelAtPosition(this.snakeX, this.snakeY);
+        this.activeMeteorVein = {
+          id: Math.random().toString(),
+          x: this.snakeX + Math.cos(ang) * dist,
+          y: this.snakeY + Math.sin(ang) * dist,
+          radius: 44,
+          hp: 100,
+          maxHp: 100,
+          timeLeft: 24,
+          maxTime: 24,
+          scrapReward: 75 + lvl * 5,
+        };
+        this.activeEventAlert = {
+          title: '☄️ 世界玩法：星隕秘寶礦脈墜落！',
+          subtitle: '靠近撞擊或包圍金色星隕礦脈，爆出大量零件與額外戰術卡牌！',
+          color: '#facc15',
+          timer: 4.5,
+        };
+      } else if (roll < 0.62 && !this.activeVoidRift) {
+        // NEW WORLD ACTIVITY 2: Void Rift Surge (虛空裂隙封印!)
+        const ang = Math.random() * Math.PI * 2;
+        const dist = 340 + Math.random() * 220;
+        const rx = this.snakeX + Math.cos(ang) * dist;
+        const ry = this.snakeY + Math.sin(ang) * dist;
+        this.activeVoidRift = {
+          id: Math.random().toString(),
+          x: rx,
+          y: ry,
+          radius: 90,
+          progress: 0,
+          timeLeft: 22,
+          maxTime: 22,
+        };
+        const rLvl = this.getLevelAtPosition(rx, ry);
+        for (let k = 0; k < 3; k++) {
+          const ea = (k / 3) * Math.PI * 2;
+          const m = this.createGeometricEnemy(k === 0 ? 'geo_octagon' : 'geo_diamond', rx + Math.cos(ea) * 70, ry + Math.sin(ea) * 70, rLvl, k === 0);
+          m.displayName = k === 0 ? '裂隙守衛者' : '虛空影襲者';
+        }
+        this.activeEventAlert = {
+          title: '🌀 世界玩法：虛空裂隙突襲！',
+          subtitle: '進入紫色裂隙圈 2.5 秒完成封印，過載立即 100% 並永久 +6% 全傷！',
+          color: '#c084fc',
+          timer: 4.5,
+        };
+      } else if (roll < 0.80 && !this.activeLeyline) {
+        // NEW WORLD ACTIVITY 3: Astral Overcharge Leyline (星穹超頻地脈!)
+        const ang = Math.random() * Math.PI * 2;
+        const dist = 280 + Math.random() * 240;
+        this.activeLeyline = {
+          id: Math.random().toString(),
+          x: this.snakeX + Math.cos(ang) * dist,
+          y: this.snakeY + Math.sin(ang) * dist,
+          radius: 105,
+          progress: 0,
+          timeLeft: 20,
+          maxTime: 20,
+        };
+        this.activeEventAlert = {
+          title: '⚡ 世界玩法：星穹超頻地脈湧現！',
+          subtitle: '停留在翡翠超頻環內 3 秒充能，獲得 16 秒極速狂暴＋全血盾回滿！',
+          color: '#34d399',
+          timer: 4.5,
+        };
+      } else if (roll < 0.90) {
         // Spawn Ion Storm telegraphed strike zones around player
         const count = 5;
         for (let k = 0; k < count; k++) {
@@ -5123,6 +5351,101 @@ export class GameEngine {
         }
       } else if (relay.timeLeft <= 0) {
         this.activeRelay = null;
+      }
+    }
+
+    // 2b. Update Meteorite Crystal Vein (星隕秘寶礦脈)
+    if (this.activeMeteorVein) {
+      const mv = this.activeMeteorVein;
+      mv.timeLeft -= dt;
+      const dist = Math.hypot(this.snakeX - mv.x, this.snakeY - mv.y);
+      if (dist <= mv.radius + SNAKE_HEAD_RADIUS + 35) {
+        mv.hp -= 85 * dt;
+      }
+      if (mv.hp <= 0) {
+        this.scrap += mv.scrapReward;
+        this.stats.scrapsGained += mv.scrapReward;
+        this.addExp(120 + this.level * 12);
+        if (this.hand.length < this.maxHandSize) {
+          this.hand.push(this.createCard('GOLD_BLESSING', 2));
+        }
+        sound.playLevelUp();
+        this.screenShake = 11;
+        this.slashArcs.push({ x: mv.x, y: mv.y, angle: 0, radius: 220, life: 0.45, maxLife: 0.45, color: '#facc15', fullCircle: true });
+        this.actionBanner = {
+          text: `☄️ 星隕礦脈擊碎！獲得 +${mv.scrapReward} 零件 + 立即抽牌！`,
+          color: '#facc15',
+          timer: 2.2,
+          maxTimer: 2.2,
+        };
+        this.activeMeteorVein = null;
+      } else if (mv.timeLeft <= 0) {
+        this.activeMeteorVein = null;
+      }
+    }
+
+    // 2c. Update Void Rift Surge (虛空裂隙封印)
+    if (this.activeVoidRift) {
+      const vr = this.activeVoidRift;
+      vr.timeLeft -= dt;
+      const dist = Math.hypot(this.snakeX - vr.x, this.snakeY - vr.y);
+      if (dist <= vr.radius + SNAKE_HEAD_RADIUS) {
+        vr.progress = Math.min(1, vr.progress + dt / 2.5);
+        if (vr.progress >= 1) {
+          this.overdriveGauge = 100;
+          this.abyssDamageBonus += 0.06;
+          this.scrap += 95;
+          this.stats.scrapsGained += 95;
+          sound.playLoopResonance();
+          this.screenShake = 14;
+          this.slashArcs.push({ x: vr.x, y: vr.y, angle: 0, radius: 360, life: 0.5, maxLife: 0.5, color: '#c084fc', fullCircle: true });
+          this.actionBanner = {
+            text: '🌀 虛空裂隙封印成功！過載 100% · +95 零件 · 永久全傷 +6%！',
+            color: '#c084fc',
+            timer: 2.3,
+            maxTimer: 2.3,
+          };
+          this.activeVoidRift = null;
+        }
+      } else if (vr.timeLeft <= 0) {
+        this.activeVoidRift = null;
+      }
+    }
+
+    // 2d. Update Astral Overcharge Leyline (星穹超頻地脈)
+    if (this.activeLeyline) {
+      const ly = this.activeLeyline;
+      ly.timeLeft -= dt;
+      const dist = Math.hypot(this.snakeX - ly.x, this.snakeY - ly.y);
+      if (dist <= ly.radius + SNAKE_HEAD_RADIUS) {
+        ly.progress = Math.min(1, ly.progress + dt / 3.0);
+        if (ly.progress >= 1) {
+          this.snakeHp = this.snakeMaxHp;
+          this.snakeShield = this.snakeMaxShield;
+          this.addTempBuff({
+            id: 'leyline_overclock',
+            name: '地脈超頻狂暴',
+            icon: '⚡',
+            color: '#34d399',
+            timer: 16,
+            dmgMult: 0.35,
+            speedMult: 0.28,
+            critAdd: 0.25,
+            reloadMult: 0.45,
+          });
+          sound.playLevelUp();
+          this.screenShake = 10;
+          this.slashArcs.push({ x: ly.x, y: ly.y, angle: 0, radius: 340, life: 0.45, maxLife: 0.45, color: '#34d399', fullCircle: true });
+          this.actionBanner = {
+            text: '⚡ 星穹地脈充能完成！16 秒極速超頻狂暴 ＋ 血盾全滿！',
+            color: '#34d399',
+            timer: 2.3,
+            maxTimer: 2.3,
+          };
+          this.activeLeyline = null;
+        }
+      } else if (ly.timeLeft <= 0) {
+        this.activeLeyline = null;
       }
     }
 
@@ -5277,7 +5600,7 @@ export class GameEngine {
   private triggerBossHpLock(boss: Enemy, pillarCount: number) {
     this.bossLockedIds.add(boss.id);
     delete this.bossBreakCritTimer[boss.id];
-    const ringDist = pillarCount >= 3 ? 285 : 245;
+    const ringDist = Math.max(boss.radius + 360, pillarCount >= 3 ? 520 : 460);
     const baseAngle = Math.random() * Math.PI * 2;
     for (let i = 0; i < pillarCount; i++) {
       const a = baseAngle + (i / pillarCount) * Math.PI * 2;
@@ -5550,22 +5873,43 @@ export class GameEngine {
   }
 
   private updateCamera() {
-    const hasBoss = this.enemies.some((e) => e.isBoss);
-    this.targetZoom = hasBoss ? this.bossZoom : this.baseZoom;
-    this.cameraZoom += (this.targetZoom - this.cameraZoom) * 0.05;
+    // Find nearest active Boss within engagement range so far-away Bosses NEVER yank the camera!
+    let nearestBoss: Enemy | null = null;
+    let nearestBossDist = Infinity;
+    for (const e of this.enemies) {
+      if (!e.isBoss) continue;
+      const d = Math.hypot(e.x - this.snakeX, e.y - this.snakeY);
+      if (d < nearestBossDist) {
+        nearestBossDist = d;
+        nearestBoss = e;
+      }
+    }
+
+    const inBossRange = nearestBoss !== null && nearestBossDist <= 1050;
+    this.targetZoom = inBossRange ? this.bossZoom : this.baseZoom;
+    this.cameraZoom += (this.targetZoom - this.cameraZoom) * 0.045;
 
     let targetCamX = this.snakeX;
     let targetCamY = this.snakeY;
 
-    const boss = this.enemies.find((e) => e.isBoss);
-    if (boss) {
-      // Blend slightly towards boss for cinematic panoramic confrontation
-      targetCamX = this.snakeX * 0.62 + boss.x * 0.38;
-      targetCamY = this.snakeY * 0.62 + boss.y * 0.38;
+    if (nearestBoss && inBossRange) {
+      // Smooth distance-faded & clamped Boss framing: keeps snake comfortably centered, never yanks off-screen!
+      const falloff = nearestBossDist <= 680 ? 1 : Math.max(0, 1 - (nearestBossDist - 680) / 370);
+      const rawOffX = (nearestBoss.x - this.snakeX) * 0.22 * falloff;
+      const rawOffY = (nearestBoss.y - this.snakeY) * 0.22 * falloff;
+      const maxPull = 155;
+      const pullMag = Math.hypot(rawOffX, rawOffY);
+      if (pullMag > maxPull) {
+        targetCamX += (rawOffX / pullMag) * maxPull;
+        targetCamY += (rawOffY / pullMag) * maxPull;
+      } else {
+        targetCamX += rawOffX;
+        targetCamY += rawOffY;
+      }
     }
 
-    this.cameraX += (targetCamX - this.cameraX) * 0.12;
-    this.cameraY += (targetCamY - this.cameraY) * 0.12;
+    this.cameraX += (targetCamX - this.cameraX) * 0.14;
+    this.cameraY += (targetCamY - this.cameraY) * 0.14;
   }
 
   private distToSegment(px: number, py: number, x1: number, y1: number, x2: number, y2: number): number {
@@ -5589,9 +5933,24 @@ export class GameEngine {
     const ctx = this.ctx;
     const width = this.canvas.width;
     const height = this.canvas.height;
+    if (!width || !height || width < 2 || height < 2 || !Number.isFinite(this.snakeX) || !Number.isFinite(this.snakeY)) {
+      return;
+    }
+    if (!Number.isFinite(this.cameraX) || !Number.isFinite(this.cameraY)) {
+      this.cameraX = this.snakeX;
+      this.cameraY = this.snakeY;
+    }
+
+    // Always reset root canvas transform & state so no transient error can ever corrupt the camera!
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    ctx.globalAlpha = 1;
+    ctx.shadowBlur = 0;
+    ctx.setLineDash([]);
+
     const isBossWave = this.wave === 3 || this.wave === 5 || this.enemies.some((e) => e.isBoss);
 
     ctx.save();
+    try {
     // Ethereal deep space gradient backdrop
     const bgGrad = ctx.createRadialGradient(width / 2, height / 2, 40, width / 2, height / 2, Math.max(width, height) * 0.85);
     if (isBossWave) {
@@ -5627,59 +5986,75 @@ export class GameEngine {
 
     // Apply subtle 2.5D depth tilt while preserving rich original artwork
     ctx.save();
-    ctx.translate(width / 2 + shakeX, height / 2 + shakeY);
-    ctx.scale(effectiveZoom, effectiveZoom * this.PERSPECTIVE_Y);
-    ctx.translate(-this.cameraX, -this.cameraY);
+    try {
+      ctx.translate(width / 2 + shakeX, height / 2 + shakeY);
+      ctx.scale(effectiveZoom, effectiveZoom * this.PERSPECTIVE_Y);
+      ctx.translate(-this.cameraX, -this.cameraY);
 
-    const bounds = this.getVisibleBounds();
-    const visW = bounds.maxX - bounds.minX;
-    const visH = bounds.maxY - bounds.minY;
+      const bounds = this.getVisibleBounds();
+      const visW = bounds.maxX - bounds.minX;
+      const visH = bounds.maxY - bounds.minY;
 
-    // 1. Dynamic Subsurface Terrain Sectors & Semi-transparent Glass Plates
-    this.environment.drawTerrainUnderlay(ctx, bounds.minX, bounds.minY, visW, visH, isBossWave);
+      const safeDraw = (fn: () => void) => {
+        ctx.save();
+        try {
+          fn();
+        } catch (err) {
+          console.error('[Astral Serpent] Layer draw recovered:', err);
+        } finally {
+          ctx.restore();
+        }
+      };
 
-    // 2. Circular Cybernetic Perimeter Defense Bounds (邊界為圓形)
-    this.drawArena(ctx, isBossWave);
+      // 1. Dynamic Subsurface Terrain Sectors & Semi-transparent Glass Plates
+      safeDraw(() => this.environment.drawTerrainUnderlay(ctx, bounds.minX, bounds.minY, visW, visH, isBossWave));
 
-    // 4. Radiant Glass Floor Reflection & Under-Glow Beneath Serpent Body
-    const anchor = this.getCoreAnchorPoint();
-    const snakePoints = [
-      { x: this.snakeX, y: this.snakeY },
-      ...this.segments.map((s) => ({ x: s.x, y: s.y })),
-      { x: anchor.x, y: anchor.y },
-    ];
-    this.environment.drawSnakeGroundReflection(ctx, snakePoints, this.snakeAngle);
+      // 2. Circular Cybernetic Perimeter Defense Bounds (邊界為圓形)
+      safeDraw(() => this.drawArena(ctx, isBossWave));
 
-    // 5. Radar Holographic Sweep, Sonar Waves & Laser Scanline
-    this.environment.drawRadarAndScanlines(ctx, this.originX, this.originY, bounds.minX, bounds.minY, visW, visH, isBossWave);
+      // 4. Radiant Glass Floor Reflection & Under-Glow Beneath Serpent Body
+      safeDraw(() => {
+        const anchor = this.getCoreAnchorPoint();
+        const snakePoints = [
+          { x: this.snakeX, y: this.snakeY },
+          ...this.segments.map((s) => ({ x: s.x, y: s.y })),
+          { x: anchor.x, y: anchor.y },
+        ];
+        this.environment.drawSnakeGroundReflection(ctx, snakePoints, this.snakeAngle);
+      });
 
-    // 6. Floating Atmospheric Dust Motes & Cosmic Shimmer
-    this.environment.drawAtmosphericDust(ctx, bounds.minX, bounds.minY, visW, visH);
+      // 5. Radar Holographic Sweep, Sonar Waves & Laser Scanline
+      safeDraw(() => this.environment.drawRadarAndScanlines(ctx, this.originX, this.originY, bounds.minX, bounds.minY, visW, visH, isBossWave));
 
-    // 7. Active High-Contrast Entities (Open-World Abyss Landmarks + Shadows + Tactical FX)
-    this.drawFloorHazards(ctx);
-    this.drawSanctuaryOutpost(ctx);
-    this.drawAbyssLandmarks(ctx);
-    this.drawBattlefieldEvents(ctx);
-    this.draw25DShadows(ctx);
-    this.drawItems(ctx);
-    this.drawSnake(ctx);
-    this.drawTacticalCombatFX(ctx);
-    this.drawDrones(ctx);
-    this.drawGeometricEnemies(ctx);
-    this.drawProjectiles(ctx);
-    this.drawMuzzleFlashes(ctx);
-    this.drawParticles(ctx);
-    this.drawDamageNumbers(ctx);
+      // 6. Floating Atmospheric Dust Motes & Cosmic Shimmer
+      safeDraw(() => this.environment.drawAtmosphericDust(ctx, bounds.minX, bounds.minY, visW, visH));
 
-    ctx.restore(); // Restore camera transform
+      // 7. Active High-Contrast Entities (Each layer isolated so nothing can ever hide the snake or enemies!)
+      safeDraw(() => this.drawFloorHazards(ctx));
+      safeDraw(() => this.drawSanctuaryOutpost(ctx));
+      safeDraw(() => this.drawAbyssLandmarks(ctx));
+      safeDraw(() => this.drawBattlefieldEvents(ctx));
+      safeDraw(() => this.draw25DShadows(ctx));
+      safeDraw(() => this.drawItems(ctx));
+      safeDraw(() => this.drawSnake(ctx));
+      safeDraw(() => this.drawTacticalCombatFX(ctx));
+      safeDraw(() => this.drawDrones(ctx));
+      safeDraw(() => this.drawGeometricEnemies(ctx));
+      safeDraw(() => this.drawProjectiles(ctx));
+      safeDraw(() => this.drawMuzzleFlashes(ctx));
+      safeDraw(() => this.drawParticles(ctx));
+      safeDraw(() => this.drawDamageNumbers(ctx));
+    } finally {
+      ctx.restore(); // Always restore camera transform
+    }
 
     // 8. Screen Space Depth Vignette, Top Boss Health Bar & Tactical Overlay
     this.drawDepthAtmosphere(ctx, width, height, isBossWave);
     this.drawBossScreenHealthBar(ctx, width, height);
     this.drawTacticalOverlay(ctx, width, height);
-
-    ctx.restore(); // Restore root canvas state
+    } finally {
+      ctx.restore(); // Always restore root canvas state
+    }
   }
 
   private drawParallaxDepth(ctx: CanvasRenderingContext2D, width: number, height: number, isBossWave: boolean) {
@@ -5790,6 +6165,100 @@ export class GameEngine {
       ctx.font = 'bold 13px "Microsoft JhengHei", sans-serif';
       ctx.textAlign = 'center';
       ctx.fillText(`⚡ 能源中繼塔 ${Math.round(r.progress * 100)}% (${Math.ceil(r.timeLeft)}s)`, 0, -r.radius - 10);
+      ctx.restore();
+    }
+
+    // 1b. Meteorite Crystal Vein (星隕秘寶礦脈)
+    if (this.activeMeteorVein) {
+      const mv = this.activeMeteorVein;
+      const pct = Math.max(0, mv.hp / mv.maxHp);
+      ctx.save();
+      ctx.translate(mv.x, mv.y);
+      ctx.fillStyle = 'rgba(250, 204, 21, 0.16)';
+      ctx.strokeStyle = '#facc15';
+      ctx.lineWidth = 3;
+      ctx.beginPath();
+      ctx.arc(0, 0, mv.radius + 16, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+
+      // Faceted golden meteorite crystal
+      ctx.fillStyle = '#f59e0b';
+      ctx.strokeStyle = '#fef08a';
+      ctx.lineWidth = 2.5;
+      ctx.beginPath();
+      for (let k = 0; k < 6; k++) {
+        const a = (k / 6) * Math.PI * 2 + performance.now() * 0.001;
+        const rad = k % 2 === 0 ? mv.radius : mv.radius * 0.72;
+        const px = Math.cos(a) * rad;
+        const py = Math.sin(a) * rad;
+        if (k === 0) ctx.moveTo(px, py);
+        else ctx.lineTo(px, py);
+      }
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+
+      ctx.fillStyle = '#fef08a';
+      ctx.font = 'bold 13px "Microsoft JhengHei", sans-serif';
+      ctx.textAlign = 'center';
+      ctx.fillText(`☄️ 星隕礦脈 ${Math.round(pct * 100)}% (${Math.ceil(mv.timeLeft)}s)`, 0, -mv.radius - 22);
+      ctx.restore();
+    }
+
+    // 1c. Void Rift Surge (虛空裂隙)
+    if (this.activeVoidRift) {
+      const vr = this.activeVoidRift;
+      ctx.save();
+      ctx.translate(vr.x, vr.y);
+      ctx.fillStyle = 'rgba(192, 132, 252, 0.16)';
+      ctx.strokeStyle = '#c084fc';
+      ctx.lineWidth = 3;
+      ctx.beginPath();
+      ctx.arc(0, 0, vr.radius, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+
+      if (vr.progress > 0) {
+        ctx.strokeStyle = '#f472b6';
+        ctx.lineWidth = 6;
+        ctx.beginPath();
+        ctx.arc(0, 0, vr.radius - 6, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * vr.progress);
+        ctx.stroke();
+      }
+      ctx.fillStyle = '#f5d0fe';
+      ctx.font = 'bold 13px "Microsoft JhengHei", sans-serif';
+      ctx.textAlign = 'center';
+      ctx.fillText(`🌀 虛空裂隙封印 ${Math.round(vr.progress * 100)}% (${Math.ceil(vr.timeLeft)}s)`, 0, -vr.radius - 10);
+      ctx.restore();
+    }
+
+    // 1d. Astral Overcharge Leyline (星穹超頻地脈)
+    if (this.activeLeyline) {
+      const ly = this.activeLeyline;
+      ctx.save();
+      ctx.translate(ly.x, ly.y);
+      ctx.fillStyle = 'rgba(52, 211, 153, 0.15)';
+      ctx.strokeStyle = '#34d399';
+      ctx.lineWidth = 3;
+      ctx.setLineDash([12, 8]);
+      ctx.beginPath();
+      ctx.arc(0, 0, ly.radius, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+      ctx.setLineDash([]);
+
+      if (ly.progress > 0) {
+        ctx.strokeStyle = '#6ee7b7';
+        ctx.lineWidth = 6;
+        ctx.beginPath();
+        ctx.arc(0, 0, ly.radius - 6, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * ly.progress);
+        ctx.stroke();
+      }
+      ctx.fillStyle = '#a7f3d0';
+      ctx.font = 'bold 13px "Microsoft JhengHei", sans-serif';
+      ctx.textAlign = 'center';
+      ctx.fillText(`⚡ 星穹超頻地脈 ${Math.round(ly.progress * 100)}% (${Math.ceil(ly.timeLeft)}s)`, 0, -ly.radius - 10);
       ctx.restore();
     }
 
@@ -5927,43 +6396,42 @@ export class GameEngine {
         }
         ctx.setLineDash([]);
       } else if (armed.kind === 'PLASMA') {
-        // Exact Main Plasma Nuke flight corridor (589px) + True Blast Circle (165 + tier*55) + Sub-bomb spread (±0.325 rad)
-        const mainRange = 589;
-        const aoe = 165 + armed.tier * 55;
-        const subRange = 460;
-        const subSpread = 0.325;
+        // Lobbed Parabolic Wall-Passing Cluster Nuke Preview (可穿牆投擲核彈!)
+        const aoe = 175 + armed.tier * 55;
+        let throwDist = 420;
+        if (this.mousePos && this.controlMode === 'PC') {
+          throwDist = Math.max(150, Math.min(580, Math.hypot(this.mousePos.x - this.snakeX, this.mousePos.y - this.snakeY)));
+        }
 
         ctx.save();
         ctx.rotate(angle);
-        // Sub-bomb cone
-        ctx.fillStyle = 'rgba(232, 121, 249, 0.14)';
-        ctx.strokeStyle = 'rgba(232, 121, 249, 0.65)';
-        ctx.setLineDash([6, 6]);
-        ctx.lineWidth = 1.5;
+        // Parabolic throw trajectory arc (dashed, shows it arcs OVER walls!)
+        ctx.strokeStyle = '#e879f9';
+        ctx.lineWidth = 2.8;
+        ctx.setLineDash([8, 6]);
         ctx.beginPath();
-        ctx.moveTo(26, 0);
-        ctx.arc(0, 0, subRange, -subSpread, subSpread);
-        ctx.closePath();
-        ctx.fill();
+        ctx.moveTo(20, 0);
+        ctx.quadraticCurveTo(throwDist * 0.5, -Math.min(115, throwDist * 0.25), throwDist, 0);
         ctx.stroke();
         ctx.setLineDash([]);
 
-        // Main nuke path
-        ctx.strokeStyle = col;
-        ctx.lineWidth = 3;
-        ctx.beginPath();
-        ctx.moveTo(32, 0);
-        ctx.lineTo(mainRange, 0);
-        ctx.stroke();
-
-        // Exact blast radius at max impact point
+        // Exact landing blast circle
         ctx.fillStyle = `${col}33`;
         ctx.strokeStyle = col;
-        ctx.lineWidth = 2.5;
+        ctx.lineWidth = 2.8;
         ctx.beginPath();
-        ctx.arc(mainRange, 0, aoe, 0, Math.PI * 2);
+        ctx.arc(throwDist, 0, aoe, 0, Math.PI * 2);
         ctx.fill();
         ctx.stroke();
+
+        // Secondary cluster scatter ring
+        ctx.strokeStyle = 'rgba(232, 121, 249, 0.55)';
+        ctx.setLineDash([6, 6]);
+        ctx.lineWidth = 1.6;
+        ctx.beginPath();
+        ctx.arc(throwDist, 0, aoe + 85, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.setLineDash([]);
         ctx.restore();
       } else if (armed.kind === 'TESLA') {
         // Exact 820px lightning lock-on radius + (280 + tier*55) shockwave ring + live target lock lines!
@@ -6389,17 +6857,18 @@ export class GameEngine {
       ctx.restore();
     }
 
-    // Center-top Action Banner (PARRY / EVADE / OVERDRIVE BURST / STANCE)
+    // Center-top Action Banner (auto-scales font size so it never overflows narrow screens!)
     if (this.actionBanner && this.actionBanner.timer > 0 && !this.isDying) {
       const alpha = Math.min(1, this.actionBanner.timer * 2.5);
+      const bannerFontPx = Math.min(28, Math.max(15, Math.floor(width / 28)));
       ctx.save();
       ctx.globalAlpha = alpha;
       ctx.textAlign = 'center';
-      ctx.font = 'italic 900 32px "Microsoft JhengHei", sans-serif';
+      ctx.font = `italic 900 ${bannerFontPx}px "Microsoft JhengHei", sans-serif`;
       ctx.fillStyle = this.actionBanner.color;
       ctx.shadowColor = this.actionBanner.color;
-      ctx.shadowBlur = 20;
-      ctx.fillText(this.actionBanner.text, width / 2, height * 0.22);
+      ctx.shadowBlur = 12;
+      ctx.fillText(this.actionBanner.text, width / 2, height * 0.22, width - 32);
       ctx.restore();
     }
 
@@ -6491,11 +6960,19 @@ export class GameEngine {
     ctx.textAlign = 'left';
     const bossTitle = boss.isBionicBoss
       ? `🧬 仿生巨獸 BOSS: ${boss.displayName || '原初仿生利維坦'}`
+      : boss.displayName
+      ? `⚠️ 幾何巨神 BOSS: ${boss.displayName}`
       : boss.type === 'boss_tesseract'
       ? '⚠️ BOSS: 超維泰坦·幾何巨擘'
+      : boss.type === 'boss_icosahedron'
+      ? '⚠️ BOSS: 二十面晶體仲裁者'
+      : boss.type === 'boss_hyper_ring'
+      ? '⚠️ BOSS: 星環軌道矩陣·環神'
+      : boss.type === 'boss_prism_monolith'
+      ? '⚠️ BOSS: 多稜鏡光塔·審判方碑'
       : boss.type === 'boss_world_eater'
-        ? '⚠️ BOSS: 終焉星蝕·萬象幾何原初巨神'
-        : '⚠️ BOSS: 虛空湮滅星核·主宰';
+      ? '⚠️ BOSS: 終焉星蝕·萬象幾何原初巨神'
+      : '⚠️ BOSS: 虛空湮滅星核·主宰';
     const bossLocked = this.bossLockedIds.has(boss.id);
     const breakCritLeft = this.bossBreakCritTimer[boss.id] || 0;
     const statusSuffix = bossLocked
@@ -6673,38 +7150,27 @@ export class GameEngine {
   }
 
   private drawArena(ctx: CanvasRenderingContext2D, _isBossWave: boolean = false) {
-    // Organic Curved Biome Patches (NO straight square chunk borders!) + Rich 2.5D Terrain Obstacles!
+    // Clean, GPU-safe Biome Ground Wash + Rich 2.5D Terrain Obstacles (zero 25x giant gradient layer overflow!)
     const pcx = this.currentChunkX;
     const pcy = this.currentChunkY;
     const time = performance.now() / 1000;
     ctx.save();
 
-    // Pass 1: Continuous Organic Domain-Warped Biome Ground Washes (jittered non-matrix layout!)
-    for (let dy = -2; dy <= 2; dy++) {
-      for (let dx = -2; dx <= 2; dx++) {
-        const ch = this.chunks.get(`${pcx + dx},${pcy + dy}`);
-        if (!ch) continue;
-        // Deterministic organic offset per chunk so ground washes flow organically instead of forming a polka-dot matrix
-        const jx = Math.sin(ch.cx * 12.9898 + ch.cy * 78.233 + this.worldSeed) * 260;
-        const jy = Math.cos(ch.cx * 39.346 + ch.cy * 11.135 + this.worldSeed) * 260;
-        const cxMid = ch.cx * CHUNK_SIZE + CHUNK_SIZE / 2 + jx;
-        const cyMid = ch.cy * CHUNK_SIZE + CHUNK_SIZE / 2 + jy;
-        const localBiome = getBiomeAtWorldPos(this.worldSeed, cxMid, cyMid);
-        const blobR = CHUNK_SIZE * 1.05;
-        const grad = ctx.createRadialGradient(cxMid, cyMid, blobR * 0.1, cxMid, cyMid, blobR);
-        grad.addColorStop(0, localBiome.bgTint);
-        grad.addColorStop(0.55, localBiome.bgTint);
-        grad.addColorStop(1, 'rgba(0, 0, 0, 0)');
-        ctx.fillStyle = grad;
-        ctx.beginPath();
-        ctx.arc(cxMid, cyMid, blobR, 0, Math.PI * 2);
-        ctx.fill();
-      }
-    }
+    // Pass 1: Lightweight single-pass local biome ambient wash (prevents mobile GPU 2D layer corruption!)
+    const localBiome = this.currentBiome;
+    const washR = CHUNK_SIZE * 1.15;
+    const washGrad = ctx.createRadialGradient(this.cameraX, this.cameraY, washR * 0.08, this.cameraX, this.cameraY, washR);
+    washGrad.addColorStop(0, localBiome.bgTint);
+    washGrad.addColorStop(0.65, localBiome.bgTint);
+    washGrad.addColorStop(1, 'rgba(0, 0, 0, 0)');
+    ctx.fillStyle = washGrad;
+    ctx.beginPath();
+    ctx.arc(this.cameraX, this.cameraY, washR, 0, Math.PI * 2);
+    ctx.fill();
 
-    // Pass 2: Distinct 2.5D Terrain Landforms & Obstacles per Biome
-    for (let dy = -2; dy <= 2; dy++) {
-      for (let dx = -2; dx <= 2; dx++) {
+    // Pass 2: Distinct 2.5D Terrain Landforms & Obstacles per nearby Chunk (-1..1 = 9 chunks, crisp & fast!)
+    for (let dy = -1; dy <= 1; dy++) {
+      for (let dx = -1; dx <= 1; dx++) {
         const ch = this.chunks.get(`${pcx + dx},${pcy + dy}`);
         if (!ch) continue;
 
@@ -8026,7 +8492,198 @@ export class GameEngine {
     const r = enemy.radius;
     const t = performance.now() * 0.003;
     const pulse = 1 + Math.sin(t * 2.2) * 0.06;
+    const variant = enemy.bionicVariant || 'leviathan';
 
+    // Distinct Multi-Part Bionic Boss Archetypes!
+    if (variant === 'mantis') {
+      // 極寒霜翼巨螳 (Bionic Frost Mantis): Twin Razor Scythes + Translucent Ice Wings!
+      ctx.save();
+      for (const side of [-1, 1]) {
+        // Insectoid Frost Wings
+        ctx.save();
+        ctx.scale(1, side);
+        ctx.rotate(Math.sin(t * 3.5) * 0.14);
+        ctx.fillStyle = 'rgba(56, 189, 248, 0.28)';
+        ctx.strokeStyle = '#7dd3fc';
+        ctx.lineWidth = 2.5;
+        ctx.beginPath();
+        ctx.moveTo(-r * 0.1, r * 0.15);
+        ctx.quadraticCurveTo(-r * 0.9, r * 1.15, -r * 1.25, r * 0.45);
+        ctx.quadraticCurveTo(-r * 0.7, r * 0.2, -r * 0.1, r * 0.15);
+        ctx.fill();
+        ctx.stroke();
+
+        // Twin Razor Scythe Arms
+        ctx.fillStyle = '#0ea5e9';
+        ctx.strokeStyle = '#e0f2fe';
+        ctx.lineWidth = 3;
+        ctx.beginPath();
+        ctx.moveTo(r * 0.25, r * 0.25);
+        ctx.lineTo(r * 1.05, r * 0.75 + Math.sin(t * 4) * 8);
+        ctx.lineTo(r * 1.42, r * 0.12);
+        ctx.lineTo(r * 0.75, r * 0.35);
+        ctx.closePath();
+        ctx.fill();
+        ctx.stroke();
+        ctx.restore();
+      }
+      // Armored Mantis Thorax & Triangular Head
+      ctx.fillStyle = '#0c4a6e';
+      ctx.strokeStyle = '#38bdf8';
+      ctx.lineWidth = 3.5;
+      ctx.beginPath();
+      ctx.ellipse(0, 0, r * 0.85, r * 0.48, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+      ctx.fillStyle = '#34d399';
+      ctx.beginPath();
+      ctx.arc(r * 0.52, -r * 0.2, r * 0.14, 0, Math.PI * 2);
+      ctx.arc(r * 0.52, r * 0.2, r * 0.14, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+      return;
+    }
+
+    if (variant === 'scorpion') {
+      // 終焉猩紅巨蠍 (Bionic Abyssal Scorpion): Twin Pincers + Segmented Overhead Laser Stinger Tail!
+      ctx.save();
+      // Segmented Curving Stinger Tail behind
+      for (let s = 1; s <= 5; s++) {
+        const sx = -r * (0.35 + s * 0.2);
+        const sy = Math.sin(t * 3 + s * 0.7) * (8 + s * 4);
+        ctx.fillStyle = s === 5 ? '#facc15' : '#7f1d1d';
+        ctx.strokeStyle = '#ef4444';
+        ctx.lineWidth = 2.5;
+        ctx.beginPath();
+        ctx.arc(sx, sy, r * (0.32 - s * 0.035), 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+      }
+      // Twin Heavy Armored Pincers
+      for (const side of [-1, 1]) {
+        ctx.save();
+        ctx.scale(1, side);
+        const clamp = Math.sin(t * 4.2) * 0.18;
+        ctx.fillStyle = '#991b1b';
+        ctx.strokeStyle = '#fca5a5';
+        ctx.lineWidth = 3;
+        ctx.beginPath();
+        ctx.arc(r * 0.85, r * 0.55, r * 0.36, 0.3 + clamp, Math.PI * 1.7 - clamp);
+        ctx.lineTo(r * 0.75, r * 0.55);
+        ctx.closePath();
+        ctx.fill();
+        ctx.stroke();
+        ctx.restore();
+      }
+      // Molten Carapace Body
+      ctx.fillStyle = '#450a0a';
+      ctx.strokeStyle = '#ef4444';
+      ctx.lineWidth = 4;
+      ctx.beginPath();
+      ctx.ellipse(0, 0, r * 0.82, r * 0.62, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+      ctx.fillStyle = '#facc15';
+      ctx.beginPath();
+      ctx.arc(r * 0.4, -r * 0.18, r * 0.1, 0, Math.PI * 2);
+      ctx.arc(r * 0.4, r * 0.18, r * 0.1, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+      return;
+    }
+
+    if (variant === 'shark') {
+      // 星穹雷暴巨鯊 (Bionic Cyber-Shark): Hydrodynamic Hull + Storm Fins + Plasma Jaws!
+      ctx.save();
+      const tailWag = Math.sin(t * 5) * r * 0.22;
+      // Swept Pectoral Storm Fins
+      for (const side of [-1, 1]) {
+        ctx.save();
+        ctx.scale(1, side);
+        ctx.fillStyle = '#0e7490';
+        ctx.strokeStyle = '#67e8f9';
+        ctx.lineWidth = 3;
+        ctx.beginPath();
+        ctx.moveTo(r * 0.25, r * 0.32);
+        ctx.lineTo(-r * 0.45, r * 1.25);
+        ctx.lineTo(-r * 0.55, r * 0.42);
+        ctx.closePath();
+        ctx.fill();
+        ctx.stroke();
+        ctx.restore();
+      }
+      // Crescent Tail Fin
+      ctx.fillStyle = '#06b6d4';
+      ctx.beginPath();
+      ctx.moveTo(-r * 0.7, 0);
+      ctx.lineTo(-r * 1.38, -r * 0.55 + tailWag);
+      ctx.lineTo(-r * 1.05, tailWag * 0.5);
+      ctx.lineTo(-r * 1.38, r * 0.55 + tailWag);
+      ctx.closePath();
+      ctx.fill();
+      // Sleek Torpedo Shark Hull
+      ctx.fillStyle = '#083344';
+      ctx.strokeStyle = '#22d3ee';
+      ctx.lineWidth = 3.5;
+      ctx.beginPath();
+      ctx.moveTo(r * 1.18, 0);
+      ctx.quadraticCurveTo(r * 0.45, -r * 0.62, -r * 0.88, -r * 0.22);
+      ctx.lineTo(-r * 0.88, r * 0.22);
+      ctx.quadraticCurveTo(r * 0.45, r * 0.62, r * 1.18, 0);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+      // Glowing Cyan Storm Eyes
+      ctx.fillStyle = '#fde047';
+      ctx.beginPath();
+      ctx.arc(r * 0.62, -r * 0.22, r * 0.11, 0, Math.PI * 2);
+      ctx.arc(r * 0.62, r * 0.22, r * 0.11, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+      return;
+    }
+
+    if (variant === 'kitsune') {
+      // 櫻嵐九尾機狐 (Bionic Mech-Kitsune): 7 Waving Neon Sakura Tails + Cyber Fox Mask!
+      ctx.save();
+      for (let i = 0; i < 7; i++) {
+        const fanA = Math.PI + ((i - 3) / 3) * 0.95 + Math.sin(t * 3.2 + i) * 0.12;
+        ctx.save();
+        ctx.rotate(fanA);
+        ctx.fillStyle = i % 2 === 0 ? 'rgba(244, 114, 182, 0.72)' : 'rgba(250, 204, 21, 0.65)';
+        ctx.strokeStyle = '#fdf2f8';
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.moveTo(0, 0);
+        ctx.quadraticCurveTo(r * 0.7, -r * 0.28, r * 1.48, 0);
+        ctx.quadraticCurveTo(r * 0.7, r * 0.28, 0, 0);
+        ctx.fill();
+        ctx.stroke();
+        ctx.restore();
+      }
+      // Sharp Fox Mask Head & Twin Ears
+      ctx.fillStyle = '#831843';
+      ctx.strokeStyle = '#f472b6';
+      ctx.lineWidth = 3.5;
+      ctx.beginPath();
+      ctx.moveTo(r * 0.95, 0);
+      ctx.lineTo(r * 0.1, -r * 0.68);
+      ctx.lineTo(-r * 0.55, -r * 0.36);
+      ctx.lineTo(-r * 0.55, r * 0.36);
+      ctx.lineTo(r * 0.1, r * 0.68);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+      ctx.fillStyle = '#fde047';
+      ctx.beginPath();
+      ctx.ellipse(r * 0.35, -r * 0.2, r * 0.14, r * 0.07, 0.3, 0, Math.PI * 2);
+      ctx.ellipse(r * 0.35, r * 0.2, r * 0.14, r * 0.07, -0.3, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+      return;
+    }
+
+    // Default: Original 6-Tentacle Void Leviathan
     // 1. Outer Rotating Containment Halo Ring
     ctx.save();
     ctx.rotate(t * 0.4);
@@ -8144,18 +8801,44 @@ export class GameEngine {
 
   private drawGeometricEnemies(ctx: CanvasRenderingContext2D) {
     for (const enemy of this.enemies) {
-      // Synchronized Directional Inward Aiming Guide Line
-      if (enemy.isCharging && !enemy.isBoss) {
+      // Synchronized Harmonic Charging Ring + Directional Aim Guide (all aggroed mobs pulse in unison!)
+      if (enemy.isCharging && !enemy.isBoss && enemy.aggroed) {
+        const cp = enemy.chargeProgress || 0;
+        const chargeCol = enemy.isElite ? '#facc15' : '#fb7185';
         ctx.save();
-        ctx.strokeStyle = enemy.color;
-        ctx.globalAlpha = 0.2 + (enemy.chargeProgress || 0) * 0.45;
-        ctx.lineWidth = 1.5;
-        ctx.setLineDash([5, 5]);
+        // Contracting synchronized harmonic ring
+        ctx.strokeStyle = chargeCol;
+        ctx.globalAlpha = 0.25 + cp * 0.65;
+        ctx.lineWidth = enemy.isElite ? 2.8 : 2.0;
+        ctx.beginPath();
+        ctx.arc(enemy.x, enemy.y, enemy.radius * (2.05 - cp * 0.95), 0, Math.PI * 2);
+        ctx.stroke();
+
+        // Clean directional firing guide line
+        ctx.setLineDash([6, 5]);
+        ctx.lineWidth = 1.6;
         const targetA = enemy.angle ?? Math.atan2(this.snakeY - enemy.y, this.snakeX - enemy.x);
         ctx.beginPath();
         ctx.moveTo(enemy.x, enemy.y);
-        ctx.lineTo(enemy.x + Math.cos(targetA) * 50, enemy.y + Math.sin(targetA) * 50);
+        ctx.lineTo(enemy.x + Math.cos(targetA) * (enemy.isElite ? 95 : 68), enemy.y + Math.sin(targetA) * (enemy.isElite ? 95 : 68));
         ctx.stroke();
+        ctx.setLineDash([]);
+        ctx.restore();
+      }
+
+      // Elite Gleaming Rotating Golden Aura Halo
+      if (enemy.isElite && !enemy.isBoss) {
+        const et = performance.now() * 0.0025;
+        ctx.save();
+        ctx.translate(enemy.x, enemy.y);
+        ctx.rotate(-et);
+        ctx.strokeStyle = 'rgba(250, 204, 21, 0.72)';
+        ctx.lineWidth = 2.4;
+        ctx.setLineDash([10, 6]);
+        ctx.beginPath();
+        ctx.arc(0, 0, enemy.radius * 1.28, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.setLineDash([]);
         ctx.restore();
       }
 
@@ -8185,8 +8868,8 @@ export class GameEngine {
       const yOffset = enemy.isBoss ? enemy.radius + 20 : enemy.radius + 6;
 
       if (enemy.hp < enemy.maxHp || enemy.isBoss || enemy.isElite) {
-        const barW = enemy.isBoss ? Math.max(180, enemy.radius * 1.5) : enemy.isElite ? 28 : 18;
-        const barH = enemy.isBoss ? 8 : 3;
+        const barW = enemy.isBoss ? Math.max(180, enemy.radius * 1.5) : enemy.isElite ? 48 : 26;
+        const barH = enemy.isBoss ? 8 : enemy.isElite ? 4.5 : 3.5;
         const ratio = Math.max(0, enemy.hp / enemy.maxHp);
 
         ctx.fillStyle = '#1e293b';
@@ -8530,6 +9213,100 @@ export class GameEngine {
     ctx.shadowColor = enemy.color;
     ctx.shadowBlur = 28;
 
+    if (enemy.type === 'boss_icosahedron') {
+      // 二十面晶體仲裁者: Rotating multi-layer geodesic crystal wireframe + pulsing core!
+      ctx.fillStyle = enemy.color;
+      ctx.strokeStyle = '#ffffff';
+      ctx.lineWidth = 4;
+      ctx.beginPath();
+      for (let i = 0; i < 10; i++) {
+        const a = (i / 10) * Math.PI * 2 + time * 0.5;
+        const px = Math.cos(a) * r;
+        const py = Math.sin(a) * r;
+        if (i === 0) ctx.moveTo(px, py);
+        else ctx.lineTo(px, py);
+      }
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+
+      // Inner counter-rotating geodesic star facets
+      ctx.strokeStyle = '#e0f2fe';
+      ctx.lineWidth = 2.5;
+      ctx.beginPath();
+      for (let i = 0; i < 5; i++) {
+        const a1 = (i / 5) * Math.PI * 2 - time * 0.9;
+        const a2 = ((i + 2) / 5) * Math.PI * 2 - time * 0.9;
+        ctx.moveTo(Math.cos(a1) * r * 0.72, Math.sin(a1) * r * 0.72);
+        ctx.lineTo(Math.cos(a2) * r * 0.72, Math.sin(a2) * r * 0.72);
+      }
+      ctx.stroke();
+      ctx.fillStyle = '#fef08a';
+      ctx.beginPath();
+      ctx.arc(0, 0, r * 0.25, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.shadowBlur = 0;
+      return;
+    }
+
+    if (enemy.type === 'boss_hyper_ring') {
+      // 星環軌道矩陣・環神: 3 Counter-Rotating Gyroscope Rings + Orbiting Satellite Nodes!
+      for (let ring = 0; ring < 3; ring++) {
+        ctx.save();
+        ctx.rotate(time * (ring % 2 === 0 ? 1.1 : -1.4) + ring);
+        ctx.strokeStyle = ring === 0 ? enemy.color : ring === 1 ? '#facc15' : '#ffffff';
+        ctx.lineWidth = 5 - ring;
+        ctx.beginPath();
+        ctx.ellipse(0, 0, r * (1.05 - ring * 0.16), r * (0.55 + ring * 0.12), 0, 0, Math.PI * 2);
+        ctx.stroke();
+        // Orbiting satellite node
+        ctx.fillStyle = '#ffffff';
+        ctx.beginPath();
+        ctx.arc(r * (1.05 - ring * 0.16), 0, 8, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.restore();
+      }
+      ctx.fillStyle = enemy.color;
+      ctx.beginPath();
+      ctx.arc(0, 0, r * 0.34, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.strokeStyle = '#ffffff';
+      ctx.lineWidth = 3;
+      ctx.stroke();
+      ctx.shadowBlur = 0;
+      return;
+    }
+
+    if (enemy.type === 'boss_prism_monolith') {
+      // 多稜鏡光塔・審判方碑: Diamond-Cut Multi-Prism Obelisk + Golden Laser Spokes!
+      ctx.save();
+      ctx.rotate(time * 0.65);
+      for (let i = 0; i < 4; i++) {
+        ctx.rotate(Math.PI / 2);
+        ctx.fillStyle = i % 2 === 0 ? '#eab308' : '#fef08a';
+        ctx.strokeStyle = '#ffffff';
+        ctx.lineWidth = 3;
+        ctx.beginPath();
+        ctx.moveTo(0, -r * 1.12);
+        ctx.lineTo(r * 0.32, -r * 0.28);
+        ctx.lineTo(0, 0);
+        ctx.lineTo(-r * 0.32, -r * 0.28);
+        ctx.closePath();
+        ctx.fill();
+        ctx.stroke();
+      }
+      ctx.fillStyle = '#0f172a';
+      ctx.strokeStyle = '#38bdf8';
+      ctx.lineWidth = 3.5;
+      ctx.beginPath();
+      ctx.arc(0, 0, r * 0.3, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+      ctx.restore();
+      ctx.shadowBlur = 0;
+      return;
+    }
+
     if (enemy.type === 'boss_tesseract') {
       // 4-Dimensional Hypercube projection (Outer square + Inset rotating hyper-cube)
       ctx.fillStyle = enemy.color;
@@ -8700,6 +9477,51 @@ export class GameEngine {
     ctx.globalAlpha = 0.60; // 子彈半透明，增加視野清晰度
 
     for (const p of this.projectiles) {
+      if (p.lobbed && p.targetX !== undefined && p.targetY !== undefined && p.maxFlightTime) {
+        const frac = Math.min(1, (p.flightTime || 0) / p.maxFlightTime);
+        const liftY = Math.sin(frac * Math.PI) * (p.arcHeight || 150);
+        const scale = 1 + Math.sin(frac * Math.PI) * 0.65;
+
+        // 1. Pulsing ground landing zone reticle & blast radius ring
+        ctx.save();
+        ctx.globalAlpha = 0.78;
+        ctx.strokeStyle = p.color;
+        ctx.lineWidth = 2.2;
+        ctx.setLineDash([8, 5]);
+        ctx.beginPath();
+        ctx.arc(p.targetX, p.targetY, p.aoeRadius || 120, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.setLineDash([]);
+        ctx.fillStyle = `${p.color}22`;
+        ctx.beginPath();
+        ctx.arc(p.targetX, p.targetY, (p.aoeRadius || 120) * frac, 0, Math.PI * 2);
+        ctx.fill();
+
+        // 2. Ground shadow beneath flying warhead
+        ctx.fillStyle = 'rgba(0, 0, 0, 0.45)';
+        ctx.beginPath();
+        ctx.ellipse(p.x, p.y, p.radius * 0.9, p.radius * 0.48, 0, 0, Math.PI * 2);
+        ctx.fill();
+
+        // 3. Airborne parabolic warhead high above walls!
+        ctx.globalAlpha = 0.96;
+        ctx.translate(p.x, p.y - liftY);
+        ctx.scale(scale, scale);
+        ctx.fillStyle = p.color;
+        ctx.beginPath();
+        ctx.arc(0, 0, p.radius, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.strokeStyle = '#ffffff';
+        ctx.lineWidth = 2.4;
+        ctx.stroke();
+        ctx.fillStyle = '#fef08a';
+        ctx.beginPath();
+        ctx.arc(0, 0, p.radius * 0.42, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.restore();
+        continue;
+      }
+
       ctx.save();
       ctx.translate(p.x, p.y);
 

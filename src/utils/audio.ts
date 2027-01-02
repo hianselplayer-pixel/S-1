@@ -13,25 +13,33 @@ class SoundEngine {
   private sfxGain: GainNode | null = null;
   private bgmStep: number = 0;
   private isBgmPlaying: boolean = false;
+  private lastShotSfxMs: number = 0;
+  private lastHitSfxMs: number = 0;
+  private lastPickupSfxMs: number = 0;
 
   constructor() {
     // Lazy initialize upon first user interaction
   }
 
   private init() {
-    if (!this.ctx) {
-      const AudioCtx = window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
-      this.ctx = new AudioCtx();
-      this.sfxGain = this.ctx.createGain();
-      this.sfxGain.gain.value = 0.3;
-      this.sfxGain.connect(this.ctx.destination);
+    try {
+      if (!this.ctx) {
+        const AudioCtx = window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
+        if (!AudioCtx) return;
+        this.ctx = new AudioCtx();
+        this.sfxGain = this.ctx.createGain();
+        this.sfxGain.gain.value = 0.3;
+        this.sfxGain.connect(this.ctx.destination);
 
-      this.bgmGain = this.ctx.createGain();
-      this.bgmGain.gain.value = 0.15;
-      this.bgmGain.connect(this.ctx.destination);
-    }
-    if (this.ctx.state === 'suspended') {
-      this.ctx.resume();
+        this.bgmGain = this.ctx.createGain();
+        this.bgmGain.gain.value = 0.15;
+        this.bgmGain.connect(this.ctx.destination);
+      }
+      if (this.ctx.state === 'suspended') {
+        this.ctx.resume().catch(() => {});
+      }
+    } catch {
+      // Ignore Web Audio initialization failures on restricted mobile contexts
     }
   }
 
@@ -50,6 +58,9 @@ class SoundEngine {
 
   public playTurretShot(type: TurretType) {
     if (this.isMuted) return;
+    const nowMs = performance.now();
+    if (nowMs - this.lastShotSfxMs < 42) return;
+    this.lastShotSfxMs = nowMs;
     this.init();
     if (!this.ctx || !this.sfxGain) return;
 
@@ -158,6 +169,9 @@ class SoundEngine {
 
   public playHitSound() {
     if (this.isMuted) return;
+    const nowMs = performance.now();
+    if (nowMs - this.lastHitSfxMs < 40) return;
+    this.lastHitSfxMs = nowMs;
     this.init();
     if (!this.ctx || !this.sfxGain) return;
 
@@ -186,6 +200,9 @@ class SoundEngine {
 
   public playPickup() {
     if (this.isMuted) return;
+    const nowMs = performance.now();
+    if (nowMs - this.lastPickupSfxMs < 40) return;
+    this.lastPickupSfxMs = nowMs;
     this.init();
     if (!this.ctx || !this.sfxGain) return;
 

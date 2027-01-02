@@ -190,7 +190,10 @@ export type EnemyType =
   | 'geo_cube_sentinel'     // 懸浮聖方·禁衛方碑 (Shielded monolith phalanx)
   | 'boss_tesseract'        // 超維超正方體·泰坦 (Wave 3 Boss)
   | 'boss_void_star'        // 虛空湮滅星核·主宰 (Wave 4 Boss)
-  | 'boss_world_eater';     // 萬象幾何母體·原初 (Wave 5 Final Boss)
+  | 'boss_world_eater'      // 萬象幾何母體·原初 (Wave 5 Final Boss)
+  | 'boss_icosahedron'      // 二十面晶體仲裁者
+  | 'boss_hyper_ring'       // 星環軌道矩陣·環神
+  | 'boss_prism_monolith';  // 多稜鏡光塔·審判方碑
 
 export type MovementPattern =
   | 'direct'
@@ -221,6 +224,7 @@ export interface Enemy {
   expValue: number;
   isBoss: boolean;
   isBionicBoss?: boolean;
+  bionicVariant?: 'leviathan' | 'mantis' | 'scorpion' | 'shark' | 'kitsune';
   isElite?: boolean;
   enemyLevel: number;
   homeX?: number;
@@ -308,6 +312,16 @@ export interface Projectile {
 
   // Ballistics & Trajectory Patterns
   bulletPattern?: BulletPattern;
+  lobbed?: boolean;
+  passThroughWalls?: boolean;
+  startX?: number;
+  startY?: number;
+  targetX?: number;
+  targetY?: number;
+  arcHeight?: number;
+  flightTime?: number;
+  maxFlightTime?: number;
+  clusterCount?: number;
   baseVx?: number;
   baseVy?: number;
   baseSpeed?: number;

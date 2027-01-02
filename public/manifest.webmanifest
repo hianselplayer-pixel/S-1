@@ -1,0 +1,19 @@
+{
+  "name": "星穹機蛇：核心防衛 | Astral Serpent",
+  "short_name": "星穹機蛇",
+  "description": "離線可玩、雲端跨裝置同步的科幻機甲巨蛇開放世界動作遊戲",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "orientation": "landscape",
+  "background_color": "#020617",
+  "theme_color": "#020617",
+  "icons": [
+    {
+      "src": "/icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}

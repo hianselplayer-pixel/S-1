@@ -132,7 +132,9 @@ export const CardDock: React.FC<CardDockProps> = ({ engine, isMobileMode = false
   return (
     <div
       className={`pointer-events-auto flex flex-col items-center select-none touch-none origin-bottom ${
-        isMobileMode ? 'gap-0.5 scale-[0.50] -mb-2' : 'gap-1.5 scale-[0.68] sm:scale-[0.78] lg:scale-100'
+        isMobileMode
+          ? 'gap-0.5 scale-[0.50] -mb-2'
+          : 'gap-1.5 scale-[0.68] sm:scale-[0.78] lg:scale-100 [@media(max-height:640px)]:scale-[0.76] [@media(max-height:520px)]:scale-[0.60]'
       }`}
     >
       {/* 1. Status & Pull-Up Play Zone Indicator */}

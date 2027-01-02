@@ -624,6 +624,7 @@ export class BattlefieldEnvironment {
     // Glass floor neon specular reflection
     for (let i = 0; i < points.length; i += 2) {
       const p = points[i];
+      if (!p || !Number.isFinite(p.x) || !Number.isFinite(p.y)) continue;
       const isHead = i === 0;
       const radius = isHead ? 46 : 28;
       const grad = ctx.createRadialGradient(p.x, p.y + 2, 4, p.x, p.y + 2, radius);

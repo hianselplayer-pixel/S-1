@@ -89,3 +89,12 @@ createRoot(document.getElementById('root')!).render(
     <App />
   </ErrorBoundary>
 );
+
+// Register Offline-First PWA Service Worker in production builds (never interferes with dev HMR)
+if (import.meta.env.PROD && 'serviceWorker' in navigator) {
+  window.addEventListener('load', () => {
+    navigator.serviceWorker.register('/sw.js').catch(() => {
+      // Ignore SW registration failure on unsupported/insecure origins
+    });
+  });
+}

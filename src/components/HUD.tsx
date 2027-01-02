@@ -79,7 +79,13 @@ export const HUD: React.FC<HUDProps> = ({
       {/* Top HUD Row — ultra-compact landscape pills in MOBILE mode, full telemetry on PC */}
       <div className="flex items-start justify-between gap-2 sm:gap-4">
         {/* Left: Health & Status Gauges */}
-        <div className={`flex flex-col gap-1.5 ${isMobileMode ? 'w-36' : 'w-44 sm:w-56 md:w-64'}`}>
+        <div
+          className={`flex flex-col gap-1.5 origin-top-left ${
+            isMobileMode
+              ? 'w-36'
+              : 'w-44 sm:w-56 md:w-64 [@media(max-height:620px)]:scale-[0.82] [@media(max-height:500px)]:scale-[0.68]'
+          }`}
+        >
           {/* Infinite Biome & Difficulty Telemetry (PC only) */}
           {!isMobileMode && (
           <div className="hidden lg:block bg-slate-950/80 backdrop-blur-md p-2.5 rounded-lg border border-slate-800">
@@ -245,7 +251,13 @@ export const HUD: React.FC<HUDProps> = ({
         )}
 
         {/* Right: Level & EXP + Auto-Upgrade */}
-        <div className={`flex flex-col items-end gap-1.5 ${isMobileMode ? 'w-32' : 'w-40 sm:w-48 md:w-56'}`}>
+        <div
+          className={`flex flex-col items-end gap-1.5 origin-top-right ${
+            isMobileMode
+              ? 'w-32'
+              : 'w-40 sm:w-48 md:w-56 [@media(max-height:620px)]:scale-[0.82] [@media(max-height:500px)]:scale-[0.68]'
+          }`}
+        >
           <div className={`bg-slate-950/75 backdrop-blur-sm rounded-lg border border-slate-800/80 w-full ${isMobileMode ? 'px-2 py-1' : 'p-2.5'}`}>
             <div className={`flex justify-between items-center font-medium ${isMobileMode ? 'text-[10px] mb-0.5' : 'text-xs mb-1'}`}>
               <span className="text-cyan-400 font-bold font-mono">LV.{engine.level}</span>
@@ -354,7 +366,7 @@ export const HUD: React.FC<HUDProps> = ({
         <CardDock engine={engine} isMobileMode={isMobileMode} />
 
         {!isMobileMode && (
-        <div className="hidden lg:flex flex-col items-end gap-2 pointer-events-auto">
+        <div className="hidden lg:flex flex-col items-end gap-2 pointer-events-auto origin-bottom-right [@media(max-height:620px)]:scale-[0.82] [@media(max-height:500px)]:scale-[0.68]">
           {/* Resonance Chain Rank Badge */}
           {engine.comboCount >= 3 && (
             <div className="flex items-center gap-2 bg-slate-950/90 backdrop-blur-md px-3.5 py-1.5 rounded-xl border border-cyan-400/50 shadow-lg">

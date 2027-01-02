@@ -4,13 +4,14 @@
  */
 
 import React, { useRef, useState } from 'react';
-import { Save, Download, Upload, Trash2, X, CheckCircle2, RotateCcw, Trophy, HardDrive } from 'lucide-react';
+import { Save, Download, Upload, Trash2, X, CheckCircle2, RotateCcw, Trophy, HardDrive, Cloud, LogOut, RefreshCw, Smartphone } from 'lucide-react';
 import {
   CareerStats,
   SaveDataBundle,
   SaveSlotSummary,
   formatSaveTime,
 } from '../utils/saveSystem';
+import { CloudUser, isCloudConfigured } from '../utils/cloudSync';
 
 interface SaveModalProps {
   lastSavedAt: string;
@@ -18,6 +19,15 @@ interface SaveModalProps {
   slots: SaveSlotSummary[];
   hasActiveRun: boolean;
   isInGame: boolean;
+  cloudUser: CloudUser | null;
+  cloudSyncStatus: string;
+  canInstallPwa: boolean;
+  onInstallPwa: () => void;
+  onGoogleLogin: () => Promise<void>;
+  onEmailLogin: (email: string, password: string) => Promise<void>;
+  onEmailSignUp: (email: string, password: string) => Promise<void>;
+  onLogout: () => Promise<void>;
+  onForceCloudSync: () => Promise<void>;
   onManualSaveNow: () => void;
   onSaveSlot: (slotId: number) => void;
   onLoadSlot: (slotId: number) => void;
@@ -34,6 +44,15 @@ export const SaveModal: React.FC<SaveModalProps> = ({
   slots,
   hasActiveRun,
   isInGame,
+  cloudUser,
+  cloudSyncStatus,
+  canInstallPwa,
+  onInstallPwa,
+  onGoogleLogin,
+  onEmailLogin,
+  onEmailSignUp,
+  onLogout,
+  onForceCloudSync,
   onManualSaveNow,
   onSaveSlot,
   onLoadSlot,
@@ -46,6 +65,10 @@ export const SaveModal: React.FC<SaveModalProps> = ({
   const fileInputRef = useRef<HTMLInputElement>(null);
   const [feedback, setFeedback] = useState<{ text: string; ok: boolean } | null>(null);
   const [confirmReset, setConfirmReset] = useState(false);
+  const [emailInput, setEmailInput] = useState('');
+  const [passwordInput, setPasswordInput] = useState('');
+  const [authBusy, setAuthBusy] = useState(false);
+  const cloudReady = isCloudConfigured();
 
   const flash = (text: string, ok: boolean = true) => {
     setFeedback({ text, ok });
@@ -98,6 +121,158 @@ export const SaveModal: React.FC<SaveModalProps> = ({
             <span>{feedback.text}</span>
           </div>
         )}
+
+        {/* Cloud Account Binding & Cross-Device Sync + Offline PWA Install */}
+        <div className="mb-5 p-4 rounded-xl bg-gradient-to-br from-slate-950 via-slate-900 to-cyan-950/40 border border-cyan-500/40">
+          <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
+            <div className="flex items-center gap-2">
+              <Cloud className={`w-4 h-4 ${cloudUser ? 'text-emerald-400' : 'text-cyan-400'}`} />
+              <span className="text-xs font-black text-slate-100">跨裝置帳號雲端同步（手機 ↔ 電腦進度一致）</span>
+            </div>
+            <span className="text-[10px] font-mono px-2 py-0.5 rounded-full bg-slate-900 border border-slate-700 text-cyan-300">
+              {cloudSyncStatus}
+            </span>
+          </div>
+
+          {cloudUser ? (
+            <div className="flex flex-wrap items-center justify-between gap-2 bg-slate-950/70 p-3 rounded-lg border border-emerald-500/30">
+              <div className="text-xs">
+                <div className="font-bold text-emerald-300">
+                  ✅ 已綁定：{cloudUser.displayName || cloudUser.email || '星穹指揮官'}
+                </div>
+                {cloudUser.email && <div className="text-[11px] font-mono text-slate-400">{cloudUser.email}</div>}
+              </div>
+              <div className="flex items-center gap-2">
+                <button
+                  disabled={authBusy}
+                  onClick={async () => {
+                    setAuthBusy(true);
+                    try {
+                      await onForceCloudSync();
+                      flash('✅ 已完成雲端雙向同步！');
+                    } catch (err: any) {
+                      flash(`❌ 同步失敗：${err?.message || '請確認網路連線'}`, false);
+                    } finally {
+                      setAuthBusy(false);
+                    }
+                  }}
+                  className="px-3 py-1.5 rounded-lg bg-emerald-500/20 hover:bg-emerald-500/30 border border-emerald-400/60 text-emerald-200 text-xs font-bold flex items-center gap-1.5 cursor-pointer"
+                >
+                  <RefreshCw className={`w-3.5 h-3.5 ${authBusy ? 'animate-spin' : ''}`} />
+                  <span>立即同步</span>
+                </button>
+                <button
+                  disabled={authBusy}
+                  onClick={async () => {
+                    await onLogout();
+                    flash('已登出雲端帳號（本機存檔仍保留）');
+                  }}
+                  className="px-2.5 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-300 text-xs font-bold flex items-center gap-1 cursor-pointer"
+                >
+                  <LogOut className="w-3.5 h-3.5" />
+                  <span>登出</span>
+                </button>
+              </div>
+            </div>
+          ) : cloudReady ? (
+            <div className="flex flex-col gap-2.5">
+              <button
+                disabled={authBusy}
+                onClick={async () => {
+                  setAuthBusy(true);
+                  try {
+                    await onGoogleLogin();
+                    flash('✅ Google 帳號綁定成功！進度已自動雲端同步');
+                  } catch (err: any) {
+                    flash(`❌ Google 登入失敗：${err?.message || '請重試'}`, false);
+                  } finally {
+                    setAuthBusy(false);
+                  }
+                }}
+                className="w-full py-2.5 px-4 rounded-lg bg-white hover:bg-slate-100 text-slate-900 font-black text-xs flex items-center justify-center gap-2 cursor-pointer shadow-md"
+              >
+                <span>🔐 使用 Google 帳號一鍵綁定並同步存檔</span>
+              </button>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                <input
+                  type="email"
+                  value={emailInput}
+                  onChange={(e) => setEmailInput(e.target.value)}
+                  placeholder="Email 信箱"
+                  className="px-3 py-1.5 rounded-lg bg-slate-950 border border-slate-700 text-xs text-slate-100 placeholder:text-slate-500 focus:outline-none focus:border-cyan-400 select-text"
+                />
+                <input
+                  type="password"
+                  value={passwordInput}
+                  onChange={(e) => setPasswordInput(e.target.value)}
+                  placeholder="密碼（至少 6 碼）"
+                  className="px-3 py-1.5 rounded-lg bg-slate-950 border border-slate-700 text-xs text-slate-100 placeholder:text-slate-500 focus:outline-none focus:border-cyan-400 select-text"
+                />
+              </div>
+              <div className="flex items-center gap-2">
+                <button
+                  disabled={authBusy || !emailInput || passwordInput.length < 6}
+                  onClick={async () => {
+                    setAuthBusy(true);
+                    try {
+                      await onEmailLogin(emailInput, passwordInput);
+                      flash('✅ Email 登入成功！已同步雲端存檔');
+                    } catch (err: any) {
+                      flash(`❌ 登入失敗：${err?.message || '帳號或密碼錯誤'}`, false);
+                    } finally {
+                      setAuthBusy(false);
+                    }
+                  }}
+                  className="flex-1 py-1.5 rounded-lg bg-cyan-500/20 hover:bg-cyan-500/30 disabled:opacity-40 border border-cyan-400/60 text-cyan-200 text-xs font-bold cursor-pointer"
+                >
+                  Email 登入
+                </button>
+                <button
+                  disabled={authBusy || !emailInput || passwordInput.length < 6}
+                  onClick={async () => {
+                    setAuthBusy(true);
+                    try {
+                      await onEmailSignUp(emailInput, passwordInput);
+                      flash('✅ 註冊並綁定成功！本機進度已備份至雲端');
+                    } catch (err: any) {
+                      flash(`❌ 註冊失敗：${err?.message || '請確認格式'}`, false);
+                    } finally {
+                      setAuthBusy(false);
+                    }
+                  }}
+                  className="flex-1 py-1.5 rounded-lg bg-amber-500/20 hover:bg-amber-500/30 disabled:opacity-40 border border-amber-400/60 text-amber-200 text-xs font-bold cursor-pointer"
+                >
+                  註冊新帳號並綁定
+                </button>
+              </div>
+            </div>
+          ) : (
+            <div className="text-[11px] text-amber-200/90 bg-amber-950/30 border border-amber-500/30 rounded-lg p-2.5">
+              ⏳ 目前為離線本機模式（尚未連結 Firebase 專案金鑰），完成 Firebase 部署後即可在此一鍵綁定 Google／Email 跨裝置同步。
+            </div>
+          )}
+
+          {/* Install as Native-Like Offline App (PWA) */}
+          <div className="mt-3 pt-2.5 border-t border-slate-800/80 flex flex-wrap items-center justify-between gap-2">
+            <div className="flex items-center gap-1.5 text-[11px] text-slate-300">
+              <Smartphone className="w-3.5 h-3.5 text-emerald-400" />
+              <span>支援安裝成手機／電腦獨立軟體，無網路也能離線隨開隨玩！</span>
+            </div>
+            {canInstallPwa ? (
+              <button
+                onClick={onInstallPwa}
+                className="px-3 py-1 rounded-lg bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-black text-xs cursor-pointer shadow"
+              >
+                📲 立即下載安裝成軟體
+              </button>
+            ) : (
+              <span className="text-[10px] text-slate-400 font-mono">
+                iOS：點「分享」➔ 加入主畫面｜Android/電腦：瀏覽器網址列安裝圖示
+              </span>
+            )}
+          </div>
+        </div>
 
         {/* Quick Auto-Save & File Backup Row */}
         <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 mb-5">

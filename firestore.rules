@@ -1,0 +1,98 @@
+rules_version = '2';
+
+// ===============================================================
+// Assumed Data Model
+// ===============================================================
+//
+// Application: Astral Serpent (single-player web game)
+//
+// Collection: /users/{uid}/saves
+// Document ID: 'primary' (single save slot per authenticated user)
+// Fields:
+//   - version: int (required, must equal 2) - save schema version
+//   - savedAt: string (required, ISO-8601 timestamp, 1..64 chars) - client save timestamp
+//   - bundleJson: string (required, 2..200000 chars) - serialized JSON save bundle
+//   - updatedAtMs: int (required, 1..9999999999999) - positive epoch ms from Date.now()
+//
+// Access Pattern:
+//   - Only the authenticated owner (request.auth.uid == uid) may get, create,
+//     update, or delete their own /users/{uid}/saves/primary document.
+//   - Collection listing (list) is disabled.
+//   - All other collections and documents are denied by default.
+//
+// ===============================================================
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // ===============================================================
+    // Helper Functions
+    // ===============================================================
+
+    // Check if the user is authenticated
+    function isAuthenticated() {
+      return request.auth != null;
+    }
+
+    // Check if the authenticated user owns the path-scoped resource
+    function isOwner(userId) {
+      return isAuthenticated() && request.auth.uid == userId;
+    }
+
+    // Validate that the resulting document contains only the allowed fields
+    function hasOnlyAllowedFields(fields) {
+      return request.resource.data.keys().hasOnly(fields);
+    }
+
+    // Validate that the resulting document contains all required fields
+    function hasRequiredFields(fields) {
+      return request.resource.data.keys().hasAll(fields);
+    }
+
+    // Validate ISO-8601 date string format (YYYY-MM-DDTHH:MM:SS...)
+    // Note: Validates format only, not calendar logic.
+    function isValidDateString(dateStr) {
+      return dateStr is string &&
+             dateStr.matches("^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}.*Z?$");
+    }
+
+    // ===============================================================
+    // Domain Validators (MUST be called in both create and update)
+    // ===============================================================
+
+    function isValidSaveDoc(data) {
+      let allowedFields = ['version', 'savedAt', 'bundleJson', 'updatedAtMs'];
+      return hasOnlyAllowedFields(allowedFields) &&
+             hasRequiredFields(allowedFields) &&
+             data.version is int &&
+             data.version == 2 &&
+             data.savedAt is string &&
+             data.savedAt.size() > 0 &&
+             data.savedAt.size() <= 64 &&
+             isValidDateString(data.savedAt) &&
+             data.bundleJson is string &&
+             data.bundleJson.size() >= 2 &&
+             data.bundleJson.size() <= 200000 &&
+             data.updatedAtMs is int &&
+             data.updatedAtMs > 0 &&
+             data.updatedAtMs <= 9999999999999;
+    }
+
+    // ===============================================================
+    // Collection Rules
+    // ===============================================================
+
+    match /users/{uid}/saves/{saveId} {
+      allow get: if isOwner(uid) && saveId == 'primary';
+      allow list: if false;
+      allow create: if isOwner(uid) && saveId == 'primary' && isValidSaveDoc(request.resource.data);
+      allow update: if isOwner(uid) && saveId == 'primary' && isValidSaveDoc(request.resource.data);
+      allow delete: if isOwner(uid) && saveId == 'primary';
+    }
+
+    // Default deny all other paths
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}

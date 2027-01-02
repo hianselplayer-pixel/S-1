@@ -42,6 +42,18 @@ import {
   saveAutoSave,
   saveToSlot,
 } from './utils/saveSystem';
+import {
+  CloudUser,
+  downloadCloudSave,
+  isCloudConfigured,
+  pickBetterSave,
+  signInEmail,
+  signInWithGoogle,
+  signOutCloud,
+  signUpEmail,
+  subscribeAuth,
+  uploadCloudSave,
+} from './utils/cloudSync';
 
 function detectDefaultControlMode(): 'PC' | 'MOBILE' {
   if (typeof window === 'undefined') return 'PC';
@@ -49,7 +61,9 @@ function detectDefaultControlMode(): 'PC' | 'MOBILE' {
   const coarseOnly =
     Boolean(window.matchMedia?.('(pointer: coarse)').matches) &&
     !Boolean(window.matchMedia?.('(pointer: fine)').matches);
-  return uaMobile || coarseOnly ? 'MOBILE' : 'PC';
+  const hasTouch = 'ontouchstart' in window || navigator.maxTouchPoints > 0;
+  const shortTouchLandscape = hasTouch && window.innerHeight <= 540;
+  return uaMobile || coarseOnly || shortTouchLandscape ? 'MOBILE' : 'PC';
 }
 
 export default function App() {
@@ -64,6 +78,12 @@ export default function App() {
   const [showSaveModal, setShowSaveModal] = useState<boolean>(false);
   const [showWorldMap, setShowWorldMap] = useState<boolean>(false);
   const [controlMode, setControlMode] = useState<'PC' | 'MOBILE'>(() => detectDefaultControlMode());
+  const [cloudUser, setCloudUser] = useState<CloudUser | null>(null);
+  const [cloudSyncStatus, setCloudSyncStatus] = useState<string>(
+    isCloudConfigured() ? '未綁定帳號（僅本機存檔）' : '離線本機存檔模式'
+  );
+  const [deferredInstallPrompt, setDeferredInstallPrompt] = useState<any>(null);
+  const cloudUploadTimerRef = useRef<number | null>(null);
   const [autoOptimalUpgrade, setAutoOptimalUpgrade] = useState<boolean>(false);
   const autoUpgradeRef = useRef<boolean>(false);
   useEffect(() => {
@@ -135,9 +155,106 @@ export default function App() {
           setActiveRun(bundle.activeRun);
         }
       }
+      if (cloudUser) {
+        if (cloudUploadTimerRef.current) window.clearTimeout(cloudUploadTimerRef.current);
+        cloudUploadTimerRef.current = window.setTimeout(() => {
+          setCloudSyncStatus('⏳ 雲端同步中...');
+          uploadCloudSave(cloudUser.uid, bundle)
+            .then(() => setCloudSyncStatus('🟢 雲端已同步'))
+            .catch(() => setCloudSyncStatus('🟡 離線排隊中（連網自動同步）'));
+        }, 700);
+      }
     },
-    [buildCurrentBundle]
+    [buildCurrentBundle, cloudUser]
   );
+
+  // Listen for native PWA install prompt (Chrome / Edge / Android)
+  useEffect(() => {
+    const onBeforeInstall = (e: Event) => {
+      e.preventDefault();
+      setDeferredInstallPrompt(e);
+    };
+    const onAppInstalled = () => {
+      setDeferredInstallPrompt(null);
+    };
+    window.addEventListener('beforeinstallprompt', onBeforeInstall);
+    window.addEventListener('appinstalled', onAppInstalled);
+    return () => {
+      window.removeEventListener('beforeinstallprompt', onBeforeInstall);
+      window.removeEventListener('appinstalled', onAppInstalled);
+    };
+  }, []);
+
+  const handleInstallPwa = useCallback(async () => {
+    if (!deferredInstallPrompt) return;
+    try {
+      await deferredInstallPrompt.prompt();
+      await deferredInstallPrompt.userChoice;
+    } catch {
+      // ignore dismissed prompt
+    } finally {
+      setDeferredInstallPrompt(null);
+    }
+  }, [deferredInstallPrompt]);
+
+  // Subscribe to Firebase Auth & automatically reconcile cloud save across devices
+  useEffect(() => {
+    const unsub = subscribeAuth((user) => {
+      setCloudUser(user);
+      if (!user) {
+        setCloudSyncStatus(isCloudConfigured() ? '未綁定帳號（僅本機存檔）' : '離線本機存檔模式');
+        return;
+      }
+      setCloudSyncStatus('⏳ 正在檢查雲端存檔...');
+      downloadCloudSave(user.uid)
+        .then((cloudBundle) => {
+          const localBundle = loadAutoSave();
+          const { chosen, source } = pickBetterSave(localBundle, cloudBundle);
+          if (source === 'cloud') {
+            setScrapCount(chosen.scrapCount);
+            setUnlockedStage(chosen.unlockedStage);
+            setSelectedStage(chosen.selectedStage);
+            setMetaUpgrades(chosen.metaUpgrades);
+            setGachaInventory(chosen.gachaInventory);
+            setCareerStats(chosen.careerStats);
+            setActiveRun(chosen.activeRun);
+            saveAutoSave(chosen);
+            setLastSavedAt(chosen.savedAt);
+            setCloudSyncStatus('🟢 已從雲端同步最新進度');
+          } else {
+            uploadCloudSave(user.uid, localBundle)
+              .then(() => setCloudSyncStatus('🟢 雲端已同步'))
+              .catch(() => setCloudSyncStatus('🟡 離線排隊中（連網自動同步）'));
+          }
+        })
+        .catch(() => {
+          setCloudSyncStatus('🟡 離線模式（連網自動同步）');
+        });
+    });
+    return unsub;
+  }, []);
+
+  const handleForceCloudSync = useCallback(async () => {
+    if (!cloudUser) return;
+    setCloudSyncStatus('⏳ 雲端雙向同步中...');
+    const localBundle = buildCurrentBundle();
+    const cloudBundle = await downloadCloudSave(cloudUser.uid);
+    const { chosen, source } = pickBetterSave(localBundle, cloudBundle);
+    if (source === 'cloud') {
+      setScrapCount(chosen.scrapCount);
+      setUnlockedStage(chosen.unlockedStage);
+      setSelectedStage(chosen.selectedStage);
+      setMetaUpgrades(chosen.metaUpgrades);
+      setGachaInventory(chosen.gachaInventory);
+      setCareerStats(chosen.careerStats);
+      setActiveRun(chosen.activeRun);
+      saveAutoSave(chosen);
+      setLastSavedAt(chosen.savedAt);
+    } else {
+      await uploadCloudSave(cloudUser.uid, localBundle);
+    }
+    setCloudSyncStatus('🟢 雲端已同步');
+  }, [cloudUser, buildCurrentBundle]);
 
   // Sync control mode into active engine cleanly
   useEffect(() => {
@@ -188,9 +305,16 @@ export default function App() {
 
   useEffect(() => {
     window.addEventListener('resize', updateCanvasSize);
+    const parent = canvasRef.current?.parentElement;
+    let ro: ResizeObserver | null = null;
+    if (parent && typeof ResizeObserver !== 'undefined') {
+      ro = new ResizeObserver(() => updateCanvasSize());
+      ro.observe(parent);
+    }
     const raf = requestAnimationFrame(() => updateCanvasSize());
     return () => {
       window.removeEventListener('resize', updateCanvasSize);
+      ro?.disconnect();
       cancelAnimationFrame(raf);
     };
   }, [updateCanvasSize, controlMode]);
@@ -344,7 +468,7 @@ export default function App() {
     const fresh: SaveDataBundle = {
       version: 2,
       savedAt: new Date().toISOString(),
-      scrapCount: 0,
+      scrapCount: 5000,
       unlockedStage: 1,
       selectedStage: 1,
       metaUpgrades: DEFAULT_META,
@@ -435,6 +559,9 @@ export default function App() {
         onOpenSaveModal={handleOpenSaveModal}
         controlMode={controlMode}
         onToggleControlMode={() => setControlMode((m) => (m === 'PC' ? 'MOBILE' : 'PC'))}
+        cloudUserEmail={cloudUser?.email || cloudUser?.displayName || null}
+        canInstallPwa={Boolean(deferredInstallPrompt)}
+        onInstallPwa={handleInstallPwa}
       />
 
       {/* Main View Area */}
@@ -581,6 +708,23 @@ export default function App() {
             slots={saveSlots}
             hasActiveRun={!!activeRun || (gameState === 'PLAYING' && !!engineRef.current)}
             isInGame={gameState === 'PLAYING' || gameState === 'UPGRADING'}
+            cloudUser={cloudUser}
+            cloudSyncStatus={cloudSyncStatus}
+            canInstallPwa={Boolean(deferredInstallPrompt)}
+            onInstallPwa={handleInstallPwa}
+            onGoogleLogin={async () => {
+              await signInWithGoogle();
+            }}
+            onEmailLogin={async (email, password) => {
+              await signInEmail(email, password);
+            }}
+            onEmailSignUp={async (email, password) => {
+              await signUpEmail(email, password);
+            }}
+            onLogout={async () => {
+              await signOutCloud();
+            }}
+            onForceCloudSync={handleForceCloudSync}
             onManualSaveNow={() => persistNow()}
             onSaveSlot={(slotId) => {
               const bundle = buildCurrentBundle();

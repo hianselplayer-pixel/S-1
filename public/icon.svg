@@ -1,0 +1,33 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
+  <defs>
+    <radialGradient id="bg" cx="50%" cy="45%" r="60%">
+      <stop offset="0%" stop-color="#0f2544"/>
+      <stop offset="65%" stop-color="#050b1c"/>
+      <stop offset="100%" stop-color="#020617"/>
+    </radialGradient>
+    <linearGradient id="serpent" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#38bdf8"/>
+      <stop offset="50%" stop-color="#22d3ee"/>
+      <stop offset="100%" stop-color="#a855f7"/>
+    </linearGradient>
+    <linearGradient id="gold" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#fde047"/>
+      <stop offset="100%" stop-color="#f59e0b"/>
+    </linearGradient>
+  </defs>
+  <rect width="512" height="512" rx="112" fill="url(#bg)"/>
+  <circle cx="256" cy="256" r="196" fill="none" stroke="#38bdf8" stroke-opacity="0.28" stroke-width="6" stroke-dasharray="18 14"/>
+  <circle cx="256" cy="256" r="158" fill="none" stroke="#a855f7" stroke-opacity="0.32" stroke-width="3"/>
+  <!-- Glowing serpent body coil -->
+  <path d="M 140 355 C 95 270, 145 145, 255 135 C 365 125, 405 225, 355 305 C 315 368, 225 385, 190 325 C 165 282, 200 225, 260 222"
+        fill="none" stroke="url(#serpent)" stroke-width="36" stroke-linecap="round"/>
+  <!-- Armored segments highlight -->
+  <path d="M 140 355 C 95 270, 145 145, 255 135 C 365 125, 405 225, 355 305 C 315 368, 225 385, 190 325"
+        fill="none" stroke="#e0f2fe" stroke-opacity="0.55" stroke-width="8" stroke-linecap="round" stroke-dasharray="10 26"/>
+  <!-- Serpent mechanical head -->
+  <polygon points="340,218 265,182 246,222 265,262" fill="url(#serpent)" stroke="#e0f2fe" stroke-width="5" stroke-linejoin="round"/>
+  <polygon points="292,208 312,216 292,222" fill="url(#gold)"/>
+  <polygon points="292,236 312,228 292,222" fill="url(#gold)"/>
+  <!-- Star core spark -->
+  <path d="M 385 118 L 393 138 L 413 146 L 393 154 L 385 174 L 377 154 L 357 146 L 377 138 Z" fill="url(#gold)"/>
+</svg>
