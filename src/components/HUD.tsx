@@ -69,13 +69,13 @@ export const HUD: React.FC<HUDProps> = ({
   const dashReady = engine.dashCooldown <= 0;
 
   return (
-    <div className="absolute inset-0 pointer-events-none flex flex-col justify-between p-3 sm:p-5 select-none font-sans">
-      {/* Top HUD Row — proportional uniform scaling on mobile so layout matches desktop with ZERO distortion */}
+    <div className="absolute inset-0 pointer-events-none flex flex-col justify-between p-2 sm:p-4 select-none font-sans">
+      {/* Top HUD Row — ultra-clean compact pills on landscape phones, full telemetry on desktop */}
       <div className="flex items-start justify-between gap-2 sm:gap-4">
         {/* Left: Health & Status Gauges */}
-        <div className="flex flex-col gap-2 w-52 sm:w-64 origin-top-left scale-[0.72] sm:scale-[0.88] md:scale-100">
-          {/* Infinite Biome & Difficulty Telemetry */}
-          <div className="bg-slate-950/80 backdrop-blur-md p-2.5 rounded-lg border border-slate-800">
+        <div className="flex flex-col gap-1.5 w-44 sm:w-56 md:w-64 origin-top-left max-[520px]:scale-[0.78] max-[900px]:max-h-[480px]:scale-[0.75]">
+          {/* Infinite Biome & Difficulty Telemetry (hidden on short landscape phones to keep battlefield clean!) */}
+          <div className="hidden lg:block bg-slate-950/80 backdrop-blur-md p-2.5 rounded-lg border border-slate-800">
             <div className="flex justify-between items-center text-xs font-medium mb-1">
               <span className="font-bold flex items-center gap-1.5" style={{ color: engine.currentBiome.color }}>
                 <span className="w-2 h-2 rounded-full animate-pulse" style={{ backgroundColor: engine.currentBiome.color }} />
@@ -125,8 +125,8 @@ export const HUD: React.FC<HUDProps> = ({
             </div>
           </div>
 
-          {/* Infinite World Exploration Log & World Map Button */}
-          <div className="bg-slate-950/80 backdrop-blur-md p-2 rounded-lg border border-cyan-500/30 text-[10px] font-mono flex flex-col gap-1.5">
+          {/* Infinite World Exploration Log & World Map Button (desktop only; mobile uses dedicated thumb Map button) */}
+          <div className="hidden lg:flex bg-slate-950/80 backdrop-blur-md p-2 rounded-lg border border-cyan-500/30 text-[10px] font-mono flex-col gap-1.5">
             <div className="flex items-center justify-between text-cyan-300 font-bold">
               <span>🗺️ {engine.exploredChunkCount} 區塊</span>
               <span>📦 {engine.chestsOpenedCount}</span>
@@ -145,8 +145,8 @@ export const HUD: React.FC<HUDProps> = ({
           </div>
         </div>
 
-        {/* Center: Infinite World Biome Header, Distance & Coordinates */}
-        <div className="hidden sm:flex flex-col items-center gap-1.5 origin-top sm:scale-[0.86] md:scale-100">
+        {/* Center: Infinite World Biome Header (desktop only; keeps mobile landscape view crystal clear!) */}
+        <div className="hidden lg:flex flex-col items-center gap-1.5">
           <div className="bg-slate-950/85 backdrop-blur-md px-5 py-2.5 rounded-xl border border-slate-800 flex flex-col items-center shadow-lg">
             <div className="text-[11px] font-medium tracking-wider uppercase flex items-center gap-2">
               <span className="font-mono font-bold" style={{ color: engine.currentBiome.color }}>{engine.currentBiome.name}</span>
@@ -214,8 +214,8 @@ export const HUD: React.FC<HUDProps> = ({
           )}
         </div>
 
-        {/* Right: Level & EXP + Dash */}
-        <div className="flex flex-col items-end gap-2 w-48 sm:w-56 origin-top-right scale-[0.72] sm:scale-[0.88] md:scale-100">
+        {/* Right: Level & EXP + Auto-Upgrade (Dash button hidden on touch devices since thumb stick has Dash) */}
+        <div className="flex flex-col items-end gap-1.5 w-40 sm:w-48 md:w-56 origin-top-right">
           <div className="bg-slate-950/80 backdrop-blur-md p-2.5 rounded-lg border border-slate-800 w-full">
             <div className="flex justify-between items-center text-xs font-medium mb-1">
               <span className="text-cyan-400 font-bold font-mono">LV. {engine.level}</span>

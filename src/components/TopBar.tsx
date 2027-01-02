@@ -3,8 +3,8 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import React from 'react';
-import { Volume2, VolumeX, Pause, Play, Sparkles, Save } from 'lucide-react';
+import React, { useState, useEffect } from 'react';
+import { Volume2, VolumeX, Pause, Play, Sparkles, Save, Maximize2, Minimize2 } from 'lucide-react';
 import { GameState } from '../types/game';
 
 interface TopBarProps {
@@ -28,8 +28,33 @@ export const TopBar: React.FC<TopBarProps> = ({
   scrapCount,
   onOpenSaveModal,
 }) => {
+  const [isFullscreen, setIsFullscreen] = useState<boolean>(false);
+
+  useEffect(() => {
+    const onFsChange = () => setIsFullscreen(Boolean(document.fullscreenElement));
+    document.addEventListener('fullscreenchange', onFsChange);
+    return () => document.removeEventListener('fullscreenchange', onFsChange);
+  }, []);
+
+  const toggleFullscreen = async () => {
+    try {
+      if (!document.fullscreenElement) {
+        await document.documentElement.requestFullscreen();
+        try {
+          await (screen.orientation as any)?.lock?.('landscape');
+        } catch {
+          // ignore if orientation lock unsupported
+        }
+      } else {
+        await document.exitFullscreen();
+      }
+    } catch {
+      // ignore if fullscreen blocked
+    }
+  };
+
   return (
-    <header className="w-full h-[53px] shrink-0 flex items-center justify-between gap-2 px-3 sm:px-8 py-2.5 bg-slate-950/80 backdrop-blur-md border-b border-slate-800/80 select-none z-30 overflow-hidden whitespace-nowrap">
+    <header className="w-full h-10 sm:h-[53px] shrink-0 flex items-center justify-between gap-2 px-3 sm:px-8 py-1.5 sm:py-2.5 bg-slate-950/85 backdrop-blur-md border-b border-slate-800/80 select-none z-30 overflow-hidden whitespace-nowrap">
       {/* Zone 1: Single text element wordmark */}
       <button
         onClick={() => onNavigate('TITLE_MENU')}
@@ -83,6 +108,15 @@ export const TopBar: React.FC<TopBarProps> = ({
           <span className="tabular-nums font-semibold">{scrapCount}</span>
           <span className="text-slate-500 text-[10px]">零件</span>
         </div>
+
+        <button
+          onClick={toggleFullscreen}
+          className="flex items-center gap-1 px-2 py-1.5 bg-slate-900 hover:bg-slate-800 border border-slate-700 hover:border-cyan-400 rounded-md text-xs font-bold text-slate-200 transition-colors cursor-pointer"
+          title="切換全螢幕模式"
+        >
+          {isFullscreen ? <Minimize2 className="w-3.5 h-3.5 text-cyan-300" /> : <Maximize2 className="w-3.5 h-3.5 text-cyan-300" />}
+          <span className="hidden sm:inline">{isFullscreen ? '退出全螢幕' : '全螢幕'}</span>
+        </button>
 
         <button
           onClick={onOpenSaveModal}

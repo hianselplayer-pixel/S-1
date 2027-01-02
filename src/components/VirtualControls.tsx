@@ -96,8 +96,8 @@ export const VirtualControls: React.FC<VirtualControlsProps> = ({
   };
 
   return (
-    <div className="fixed inset-x-0 bottom-32 pointer-events-none flex items-end justify-between px-4 sm:px-7 z-30 select-none touch-none">
-      {/* Left: Move Joystick */}
+    <div className="fixed inset-x-0 bottom-2 sm:bottom-4 pointer-events-none flex items-end justify-between px-3 sm:px-6 z-30 select-none touch-none">
+      {/* Left: Move Joystick tucked cleanly in bottom-left corner */}
       <div
         ref={moveStickRef}
         onPointerDown={(e) => {
@@ -127,29 +127,28 @@ export const VirtualControls: React.FC<VirtualControlsProps> = ({
           setMoveKnob({ x: 0, y: 0 });
           onSteer(0, 0);
         }}
-        className="pointer-events-auto relative w-28 h-28 rounded-full bg-slate-950/65 backdrop-blur-sm border-2 border-cyan-400/50 flex items-center justify-center touch-none shadow-2xl"
+        className="pointer-events-auto relative w-24 h-24 rounded-full bg-slate-950/60 backdrop-blur-sm border-2 border-cyan-400/50 flex items-center justify-center touch-none shadow-2xl"
       >
-        <span className="absolute -top-5 text-[10px] font-bold text-cyan-300/80">移動</span>
         <div
-          className={`w-12 h-12 rounded-full border-2 transition-transform duration-75 ${
+          className={`w-10 h-10 rounded-full border-2 transition-transform duration-75 ${
             isMovingStick ? 'bg-cyan-400/85 border-white scale-105' : 'bg-cyan-950/80 border-cyan-400/70'
           }`}
           style={{ transform: `translate(${moveKnob.x}px, ${moveKnob.y}px)` }}
         />
       </div>
 
-      {/* Right: Brawl-Stars Aim & Fire Stick + Dash / Overdrive / Map Buttons */}
-      <div className="flex items-end gap-3 pointer-events-none">
-        <div className="flex flex-col gap-2.5 items-center pointer-events-auto">
+      {/* Right: Compact Bottom-Right Brawl-Stars Cluster (ZERO overlap with HUD or CardDock!) */}
+      <div className="flex items-end gap-2 pointer-events-none">
+        <div className="flex flex-col gap-1.5 items-center pointer-events-auto">
           <button
             onPointerDown={(e) => {
               e.preventDefault();
               onToggleMap();
             }}
-            className="w-12 h-12 rounded-full bg-slate-950/80 border border-cyan-400/60 text-cyan-200 flex flex-col items-center justify-center active:scale-95 shadow-lg"
+            className="w-10 h-10 rounded-full bg-slate-950/80 border border-cyan-400/60 text-cyan-200 flex items-center justify-center active:scale-95 shadow-lg"
+            title="地圖"
           >
             <Map className="w-4 h-4" />
-            <span className="text-[9px] font-bold">地圖</span>
           </button>
 
           <button
@@ -158,14 +157,14 @@ export const VirtualControls: React.FC<VirtualControlsProps> = ({
               if (overdriveReady) onOverdrive();
             }}
             disabled={!overdriveReady}
-            className={`w-14 h-14 rounded-full border-2 flex flex-col items-center justify-center active:scale-95 shadow-lg ${
+            className={`w-11 h-11 rounded-full border-2 flex items-center justify-center active:scale-95 shadow-lg ${
               overdriveReady
-                ? 'bg-amber-400/90 border-yellow-200 text-slate-950 font-black animate-pulse shadow-amber-400/50'
+                ? 'bg-amber-400/90 border-yellow-200 text-slate-950 font-black animate-pulse'
                 : 'bg-slate-950/65 border-slate-700 text-slate-500'
             }`}
+            title="過載"
           >
             <Flame className="w-4 h-4" />
-            <span className="text-[9px] font-bold">過載</span>
           </button>
 
           <button
@@ -174,16 +173,15 @@ export const VirtualControls: React.FC<VirtualControlsProps> = ({
               if (dashReady) onDash();
             }}
             disabled={!dashReady}
-            className={`w-14 h-14 rounded-full border-2 flex flex-col items-center justify-center active:scale-95 shadow-lg ${
+            className={`w-11 h-11 rounded-full border-2 flex flex-col items-center justify-center active:scale-95 shadow-lg ${
               dashReady
-                ? 'bg-cyan-400/90 border-white text-slate-950 font-black shadow-cyan-400/40'
+                ? 'bg-cyan-400/90 border-white text-slate-950 font-black'
                 : 'bg-slate-950/65 border-slate-800 text-slate-500'
             }`}
+            title="衝刺"
           >
-            <Zap className="w-4 h-4" />
-            <span className="text-[9px] font-mono font-bold">
-              {dashReady ? '衝刺' : `${dashCooldown.toFixed(1)}s`}
-            </span>
+            <Zap className="w-3.5 h-3.5" />
+            {!dashReady && <span className="text-[8px] font-mono">{dashCooldown.toFixed(0)}s</span>}
           </button>
         </div>
 
@@ -218,17 +216,14 @@ export const VirtualControls: React.FC<VirtualControlsProps> = ({
             setAimKnob({ x: 0, y: 0 });
             onReleaseAim();
           }}
-          className={`pointer-events-auto relative w-28 h-28 rounded-full backdrop-blur-sm border-2 flex items-center justify-center touch-none shadow-2xl ${
+          className={`pointer-events-auto relative w-24 h-24 rounded-full backdrop-blur-sm border-2 flex items-center justify-center touch-none shadow-2xl ${
             hasArmedCard
               ? 'bg-amber-950/75 border-amber-400 shadow-amber-400/35'
               : 'bg-rose-950/65 border-rose-400/70 shadow-rose-500/25'
           }`}
         >
-          <span className="absolute -top-5 text-[10px] font-bold text-amber-200 whitespace-nowrap">
-            {hasArmedCard ? '拖曳發射卡牌' : '長按瞄準／射擊'}
-          </span>
           <div
-            className={`w-13 h-13 rounded-full border-2 flex items-center justify-center transition-transform duration-75 ${
+            className={`w-11 h-11 rounded-full border-2 flex items-center justify-center transition-transform duration-75 ${
               isAimingStick
                 ? hasArmedCard
                   ? 'bg-amber-400 border-white text-slate-950 scale-110'
@@ -239,7 +234,7 @@ export const VirtualControls: React.FC<VirtualControlsProps> = ({
             }`}
             style={{ transform: `translate(${aimKnob.x}px, ${aimKnob.y}px)` }}
           >
-            <Crosshair className="w-6 h-6" />
+            <Crosshair className="w-5 h-5" />
           </div>
         </div>
       </div>
