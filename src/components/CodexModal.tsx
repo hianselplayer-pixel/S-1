@@ -6,6 +6,7 @@
 import React, { useState } from 'react';
 import { ArrowLeft, Crosshair, Bug, Lightbulb, Zap, Swords } from 'lucide-react';
 import { TURRET_CATALOG } from '../game/constants';
+import { BIOMES } from '../game/InfiniteWorld';
 import { TurretType } from '../types/game';
 
 interface CodexModalProps {
@@ -32,7 +33,7 @@ export const CodexModal: React.FC<CodexModalProps> = ({ onClose }) => {
       hp: '極高 (130+ HP)',
       speed: '緩慢 (75 px/s)',
       color: '#f59e0b',
-      desc: '厚重晶體方塊，內嵌旋轉防護菱形，無視一般撞擊硬直，直線碾壓中央普羅米修斯反應爐。',
+      desc: '厚重晶體方塊，內嵌旋轉防護菱形，無視一般撞擊硬直，是前線高壓推進的裝甲單位。',
     },
     {
       name: '五角散彈晶體 (Pentagon Sharder)',
@@ -285,50 +286,69 @@ export const CodexModal: React.FC<CodexModalProps> = ({ onClose }) => {
           </div>
         )}
 
-        {/* Tab 3: Tactics */}
+        {/* Tab 3: Tactics & World Mechanics */}
         {activeTab === 'tactics' && (
           <div className="space-y-4 pb-8">
             <div className="bg-slate-900/70 border border-cyan-500/40 rounded-xl p-5">
               <div className="flex items-center gap-2.5 mb-2 text-cyan-400">
                 <Crosshair className="w-5 h-5" />
-                <h3 className="text-base font-bold">核心錨定守衛 · 蛇身格擋彈幕 (Core Sentinel & Bullet Deflector)</h3>
+                <h3 className="text-base font-bold">長按瞄準子彈時間 · 單一彈道連射與戰術卡牌</h3>
               </div>
-              <p className="text-xs sm:text-sm text-slate-300 leading-relaxed mb-3">
-                蛇尾牢固錨定於普羅米修斯反應爐外環，蛇頭以反向動力自由巡航！
-                蛇身各節均包覆高壓霓虹偏折力場，敵方子彈擊中蛇身任何部位時將觸發 <span className="text-cyan-400 font-bold">🛡️ 彈幕格擋 (DEFLECT)</span>，將子彈偏折蒸發並大幅減免傷害，完美替中央反應爐擋下致命射擊！
+              <p className="text-xs sm:text-sm text-slate-300 leading-relaxed mb-2">
+                按住滑鼠左鍵（或手機右側射擊搖桿）超過 0.18 秒即可進入 <span className="text-cyan-300 font-bold">⏱️ 0.22× 子彈時間</span>，並於地面顯示 1:1 真正實際傷害範圍，放開即發射、右鍵可取消。
               </p>
-              <div className="text-xs text-slate-400 font-mono bg-slate-950/60 p-2.5 rounded-lg border border-slate-800">
-                💡 戰術提示：每吞噬能量核心升級或加裝一節蛇身，巨蛇的最大守衛半徑將向外擴展 +34m，讓您能在大半個戰場範圍內自由巡邏阻擊！
+              <ul className="text-xs text-slate-400 space-y-1 list-disc pl-4">
+                <li>普攻為高速 5 連發單一彈道重光彈＋前方近戰月牙揮砍；蛇身衝撞與弧光三連斬亦附帶吸血與清彈。</li>
+                <li>下方扇形手牌可往上拉打出至出牌區（不限時、不自動扣次數），同款牌拖曳重疊可合成升星（最高 ★3），並有機率抽中永久強化金卡與 8 秒無敵秒殺彩虹神卡！</li>
+              </ul>
+            </div>
+
+            <div className="bg-slate-900/70 border border-amber-500/40 rounded-xl p-5">
+              <div className="flex items-center gap-2.5 mb-2 text-amber-400">
+                <Zap className="w-5 h-5" />
+                <h3 className="text-base font-bold">蛇環包圍絞殺 · 星石喚醒 · 鎖血紅柱破防必爆</h3>
               </div>
+              <ul className="text-xs sm:text-sm text-slate-300 space-y-1.5 list-disc pl-4">
+                <li><span className="text-amber-300 font-bold">包圍敵人</span>：用蛇身繞成封閉多邊形包圍敵人，可對圈內目標造成毀滅性絞殺傷害並獲得 +50% 臨時增傷。</li>
+                <li><span className="text-emerald-300 font-bold">包圍星石</span>：繞圈包圍場上的發光星石可獲得 12 秒強力 Buff 並啟動 24 秒自動援護開火。</li>
+                <li><span className="text-rose-300 font-bold">鎖血 Boss 破柱</span>：高階 Boss 與仿生巨獸在 65%／30% 血量會啟動鎖血護盾並召喚紅柱；用蛇身包圍粉碎全部紅柱後，Boss 將暈眩並進入 9 秒 <span className="text-amber-300 font-bold">💥 全攻擊必爆 ×2.5</span> 虛弱期！</li>
+              </ul>
             </div>
 
             <div className="bg-slate-900/70 border border-purple-500/40 rounded-xl p-5">
               <div className="flex items-center gap-2.5 mb-2 text-purple-400">
-                <Zap className="w-5 h-5" />
-                <h3 className="text-base font-bold">多軌幾何霓虹線條外骨骼 (Multi-Rail Neon Exoskeleton)</h3>
+                <Swords className="w-5 h-5" />
+                <h3 className="text-base font-bold">無限屬性疊層詞條 · 開放世界等級壓制</h3>
               </div>
-              <p className="text-xs sm:text-sm text-slate-300 leading-relaxed">
-                巨蛇外殼由雙軌高壓雷射主樑、橫向肋骨、對角交叉桁架以及動態電漿脊髓構成，砲塔節點以線框旋轉六角形與雙聯裝發射軌道呈現，在黑暗戰場上綻放純粹向量霓虹美學！
+              <p className="text-xs sm:text-sm text-slate-300 leading-relaxed mb-2">
+                裝備帶有屬性詞條的護符（🔥熾焰／❄️極寒／⚡雷鳴／☣️蝕甲／🌌虛空）可在敵人身上<span className="text-amber-300 font-bold">無限連續疊層</span>（每層 +4% 持續增傷），且每跨 5 層（5、10、15…）引爆一次遞增範圍屬性大爆破！
+              </p>
+              <p className="text-xs text-slate-400 leading-relaxed">
+                出生點周圍 3000px 為 0～10 等新手遺跡圈；若挑戰高於自身 15 級以上的深淵強敵將觸發「等級壓制」打不動，建議循序漸進農等並善用按 <kbd className="px-1 bg-slate-800 rounded font-mono text-cyan-300">M</kbd> 邊移動邊看即時世界地圖！
               </p>
             </div>
 
-            <div className="bg-slate-900/60 border border-slate-800 rounded-xl p-5">
-              <h3 className="text-sm font-bold text-slate-100 mb-2">蛇頭超長程重砲狙殺</h3>
-              <p className="text-xs text-slate-300 leading-relaxed">
-                蛇頭主戰武裝射程達到 520~720px，您只需將蛇頭對準敵潮最密集的方位，雙聯機砲與貫穿雷射將直接在遠處把大群幾何三角形與自爆星核蒸發。
-              </p>
-            </div>
-
-            <div className="bg-slate-900/60 border border-slate-800 rounded-xl p-5">
-              <h3 className="text-sm font-bold text-slate-100 mb-2">戰場地貌與全息雷達導引</h3>
-              <p className="text-xs text-slate-300 leading-relaxed mb-2">
-                戰場劃分為四大戰術地貌區塊（西北極凍冷脊、東北高熱電漿工廠、西南強酸深塹、東南泰坦廢墟殘骸），中央反應爐延伸出 4 條高壓電纜能量通道，並持續進行 360 度全息雷達掃描與聲納脈衝擴散。
-              </p>
-              <ul className="text-xs text-slate-400 space-y-1 list-disc pl-4">
-                <li>觀察旋轉雷達波與聲納光環，可快速定位自身相對於中央核心的方向與距離。</li>
-                <li>漂浮的奈米微塵會因蛇頭高速衝刺或重型爆破產生擴散氣流漣漪。</li>
-                <li>首領波次降臨時，全場雷達將轉入緊急紅光警戒，提示泰坦巨獸進逼！</li>
-              </ul>
+            <div className="bg-slate-900/70 border border-slate-700 rounded-xl p-5">
+              <h3 className="text-sm font-bold text-slate-100 mb-3">🌍 10 大有機生態域與仿生巨獸分布</h3>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                {Object.values(BIOMES).map((b) => (
+                  <div key={b.id} className="p-2.5 rounded-lg bg-slate-950/70 border border-slate-800 flex items-start gap-2.5">
+                    <span className="w-3 h-3 rounded-full mt-1 shrink-0" style={{ backgroundColor: b.color }} />
+                    <div className="text-xs">
+                      <div className="font-bold text-slate-100 flex items-center gap-1.5">
+                        <span>{b.name}</span>
+                        <span className="text-[10px] font-mono text-slate-400">×{b.difficultyMult}</span>
+                        {b.bionicBoss && (
+                          <span className="text-[9px] px-1.5 py-0.5 rounded bg-fuchsia-500/20 border border-fuchsia-400/50 text-fuchsia-300 font-bold">
+                            🧬 仿生巨獸
+                          </span>
+                        )}
+                      </div>
+                      <div className="text-[11px] text-slate-400 mt-0.5">{b.subtitle}</div>
+                    </div>
+                  </div>
+                ))}
+              </div>
             </div>
           </div>
         )}
