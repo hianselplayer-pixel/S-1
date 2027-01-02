@@ -4,10 +4,11 @@
  */
 
 import React, { useEffect } from 'react';
-import { Play, Wrench, Sparkles, RefreshCw, Zap, Shield, ChevronRight, ChevronLeft, Swords, Flame, Lock, Crown, RotateCcw } from 'lucide-react';
+import { Play, Wrench, Sparkles, RefreshCw, Zap, Shield, ChevronRight, ChevronLeft, Swords, Flame, Lock, Crown, RotateCcw, Brain, Bot } from 'lucide-react';
 import { MetaUpgrades } from '../types/game';
 import { getStageConfig } from '../game/stages';
 import { RunSnapshot } from '../utils/saveSystem';
+import { NeuralConfig, TrainingIntensity, sharedSerpentBrain } from '../game/neuralNet';
 
 interface TitleMenuProps {
   onStartGame: () => void;
@@ -16,6 +17,9 @@ interface TitleMenuProps {
   onOpenGacha: () => void;
   onOpenHangar: () => void;
   onOpenCodex: () => void;
+  onOpenNeuralNet: () => void;
+  neuralConfig: NeuralConfig;
+  onChangeNeuralConfig: (next: NeuralConfig) => void;
   scrapCount: number;
   combatPower: number;
   equippedAvatarName: string;
@@ -34,6 +38,9 @@ export const TitleMenu: React.FC<TitleMenuProps> = ({
   onOpenGacha,
   onOpenHangar,
   onOpenCodex,
+  onOpenNeuralNet,
+  neuralConfig,
+  onChangeNeuralConfig,
   scrapCount,
   combatPower,
   equippedAvatarName,
@@ -204,6 +211,56 @@ export const TitleMenu: React.FC<TitleMenuProps> = ({
                 <span>繼續潛航（F{activeRun.abyssFloor || activeRun.stageNumber} · Lv.{activeRun.level}）</span>
               </button>
             )}
+          </div>
+
+          {/* Global Shared Neural Network Pre-Launch Bar */}
+          <div className="w-full mb-5 p-3 rounded-2xl bg-slate-900/80 backdrop-blur-md border border-cyan-500/35 flex flex-wrap items-center justify-between gap-2.5">
+            <div className="flex flex-wrap items-center gap-3">
+              <label className="flex items-center gap-1.5 text-xs font-bold text-cyan-200 cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={neuralConfig.autoPilotOnStart}
+                  onChange={(e) => onChangeNeuralConfig({ ...neuralConfig, autoPilotOnStart: e.target.checked })}
+                  className="w-3.5 h-3.5 accent-cyan-400 cursor-pointer"
+                />
+                <Bot className="w-3.5 h-3.5 text-cyan-400" />
+                <span>開局 AI 代打</span>
+              </label>
+
+              <label className="flex items-center gap-1.5 text-xs font-bold text-emerald-200 cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={neuralConfig.trainingEnabled}
+                  onChange={(e) => onChangeNeuralConfig({ ...neuralConfig, trainingEnabled: e.target.checked })}
+                  className="w-3.5 h-3.5 accent-emerald-400 cursor-pointer"
+                />
+                <span>全球共享訓練</span>
+              </label>
+
+              <div className="flex items-center gap-1 bg-slate-950/80 p-0.5 rounded-lg border border-slate-800">
+                {(['low', 'medium', 'high'] as TrainingIntensity[]).map((lv) => (
+                  <button
+                    key={lv}
+                    onClick={() => onChangeNeuralConfig({ ...neuralConfig, intensity: lv })}
+                    className={`px-2 py-0.5 rounded text-[10px] font-black cursor-pointer transition-all ${
+                      neuralConfig.intensity === lv
+                        ? 'bg-cyan-400 text-slate-950'
+                        : 'text-slate-400 hover:text-white'
+                    }`}
+                  >
+                    {lv === 'low' ? '輕' : lv === 'medium' ? '標' : '狂'}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            <button
+              onClick={onOpenNeuralNet}
+              className="px-3 py-1.5 rounded-xl bg-cyan-500/15 hover:bg-cyan-500/25 border border-cyan-400/50 text-cyan-200 text-xs font-black flex items-center gap-1.5 cursor-pointer transition-all"
+            >
+              <Brain className="w-3.5 h-3.5 text-cyan-300" />
+              <span>神經網路編輯 (Gen #{sharedSerpentBrain.generation})</span>
+            </button>
           </div>
 
           {/* Compact Tactical Keybind Strip below Start Button */}

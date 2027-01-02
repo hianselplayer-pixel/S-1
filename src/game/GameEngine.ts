@@ -70,6 +70,7 @@ import {
   getBiomeAtWorldPos,
   getLevelAtWorldPos,
 } from './InfiniteWorld';
+import { NeuralConfig, loadNeuralConfig, sharedSerpentBrain } from './neuralNet';
 
 export interface MuzzleFlash {
   x: number;
@@ -130,8 +131,19 @@ export class GameEngine {
       pathHistory: { x: number; y: number }[];
     };
     arenaRadius: number;
+    initialArenaRadius: number;
     duelTimer: number;
+    savedTerrain: { chunkKey: string; terrain: any[] }[];
   } | null = null;
+  public onStageAdvance?: (newStage: number) => void;
+  public neuralConfig: NeuralConfig = loadNeuralConfig();
+  public aiAutoPilot: boolean = false;
+  public onNeuralBrainImproved?: () => void;
+  private nnEpisodeTimer: number = 0;
+  private nnLastKills: number = 0;
+  private nnLastScore: number = 0;
+  private nnLastHp: number = 0;
+  private nnFireTick: number = 0;
   public currentBiome: BiomeDef = BIOMES.astral_plains;
   private smoothBiomeRgba = { r: 16, g: 185, b: 129, a: 0.16 };
   public currentChunkX: number = 0;
@@ -573,9 +585,10 @@ export class GameEngine {
       if (e.button === 2) {
         this.stopBlock();
       } else if (e.button === 0 && this.isAimingAttack) {
+        const wasQuickTap = this.aimHoldTime < 0.24;
         this.isAimingAttack = false;
         this.aimHoldTime = 0;
-        this.triggerPrimaryAttack();
+        this.triggerPrimaryAttack(wasQuickTap);
       }
     }, { signal });
   }
@@ -755,8 +768,33 @@ export class GameEngine {
     return false;
   }
 
-  public triggerPrimaryAttack() {
+  public triggerPrimaryAttack(isQuickTap: boolean = false) {
     if (!this.isRunning || this.isPaused) return;
+
+    // Blind/Quick-Tap Auto-Aim: automatically lock onto the nearest enemy (or Void Decoy/Pillar) when tapping without long-press aiming!
+    if (isQuickTap || !this.isBulletTimeAiming) {
+      let bestDist = 880;
+      let bestTarget: { x: number; y: number } | null = null;
+      for (const e of this.enemies) {
+        if (e.hp <= 0) continue;
+        const d = Math.hypot(e.x - this.snakeX, e.y - this.snakeY);
+        if (d < bestDist) {
+          bestDist = d;
+          bestTarget = e;
+        }
+      }
+      if (!bestTarget && this.voidMirrorEncounter && this.voidMirrorEncounter.phase !== 'DUEL') {
+        const enc = this.voidMirrorEncounter;
+        if (!enc.decoy.broken && Math.hypot(enc.decoy.x - this.snakeX, enc.decoy.y - this.snakeY) < 880) {
+          bestTarget = enc.decoy;
+        } else if (!enc.pillar.broken && !enc.pillar.shielded && Math.hypot(enc.pillar.x - this.snakeX, enc.pillar.y - this.snakeY) < 880) {
+          bestTarget = enc.pillar;
+        }
+      }
+      if (bestTarget) {
+        this.aimAngle = Math.atan2(bestTarget.y - this.snakeY, bestTarget.x - this.snakeX);
+      }
+    }
 
     // If a Tactical Card is ARMED in the Play Zone, Left-Click / F fires 1 charge! (多段次數使用!)
     if (this.armedCard) {
@@ -2436,7 +2474,8 @@ export class GameEngine {
         ch.wildSpawned = true;
         const pool = ch.biome.enemyPool;
         const names = ch.biome.mobNames;
-        const count = 4 + Math.min(3, Math.floor(ch.biome.difficultyMult * 2));
+        const ngPlusExtra = Math.min(5, Math.max(0, this.abyssFloor - 1) * 2);
+        const count = 4 + Math.min(3, Math.floor(ch.biome.difficultyMult * 2)) + ngPlusExtra;
         const elitePrefixes = ['⚡ 狂雷菁英', '🔥 炎核菁英', '❄️ 霜甲菁英', '🌌 虛空菁英'];
         for (let i = 0; i < count; i++) {
           const a = (i / count) * Math.PI * 2;
@@ -2553,6 +2592,20 @@ export class GameEngine {
         g.displayName = ch.biome.mobNames[i % ch.biome.mobNames.length];
       }
       this.actionBanner = { text: `🏰 踏入 ${st.name} (Lv.${st.level})！清光守軍奪取秘寶`, color: st.color, timer: 2.0, maxTimer: 2.0 };
+    } else if (st.type === 'VOID_GATE' && st.cleared && dist <= st.radius + 35) {
+      // Cleared Void Gate acts as Stage 2+ (NG+ / 二周目) Entrance!
+      this.abyssFloor += 1;
+      this.onStageAdvance?.(this.abyssFloor);
+      this.initAbyssFloor(this.abyssFloor);
+      this.snakeHp = this.snakeMaxHp;
+      this.snakeShield = this.snakeMaxShield;
+      sound.playLevelUp();
+      this.actionBanner = {
+        text: `🌌 穿越虛無域門！進入第 ${this.abyssFloor} 大關（${this.abyssFloor}周目：怪物數量與血量全面增幅）！`,
+        color: '#c084fc',
+        timer: 4.5,
+        maxTimer: 4.5,
+      };
     } else if (st.type === 'VOID_GATE' && !st.cleared && !this.voidMirrorEncounter && dist <= 950) {
       st.spawned = true;
       this.spawnVoidMirrorEncounter(st);
@@ -2569,8 +2622,9 @@ export class GameEngine {
 
   private spawnCitadelBoss(st: ChunkStructure, biome: BiomeDef) {
     const bossLevel = st.level;
-    // Substantially tougher Bosses so same-level & lower-level Bosses still feel like epic, dramatic fights!
-    const bossHp = Math.round(240000 * Math.pow(1.11, Math.max(0, bossLevel - 8)) * biome.difficultyMult);
+    // Substantially tougher Bosses + NG+ (Stage 2+) HP multiplier!
+    const ngPlusBossHp = 1 + Math.max(0, this.abyssFloor - 1) * 0.95;
+    const bossHp = Math.round(240000 * Math.pow(1.11, Math.max(0, bossLevel - 8)) * biome.difficultyMult * ngPlusBossHp);
     // Respect biome's true Boss identity so ALL 6 Geometric Bosses are restored alongside Bionic Bosses!
     const isBionic = Boolean(biome.bionicBoss);
     const bossRadius = isBionic ? 148 : 136;
@@ -2817,7 +2871,8 @@ export class GameEngine {
     const enemyLevel = forcedLevel ?? this.getLevelAtPosition(x, y);
     const lvlDiff = Math.max(0, enemyLevel - this.level);
     const highLvlMult = lvlDiff > 0 ? Math.pow(1.22, lvlDiff) : 1.0;
-    const lvlHpScale = 2.4 * Math.pow(1.16, Math.max(0, enemyLevel - 1)) * highLvlMult;
+    const ngPlusMobHp = 1 + Math.max(0, this.abyssFloor - 1) * 0.85;
+    const lvlHpScale = 2.4 * Math.pow(1.16, Math.max(0, enemyLevel - 1)) * highLvlMult * ngPlusMobHp;
     const lvlDmgScale = 1 + Math.max(0, enemyLevel - 1) * 0.1;
 
     let baseHp = 45;
@@ -3158,17 +3213,41 @@ export class GameEngine {
     } else if (this.isDashing) {
       this.targetAngle = this.aimAngle;
       isMoving = true;
+    } else if (this.aiAutoPilot) {
+      // Neural Network Auto-Pilot: 12 live sensors -> 16 -> 8 -> 4 outputs!
+      const nnDecision = this.runNeuralAutoPilot(dt);
+      this.targetAngle = nnDecision.targetAngle;
+      isMoving = true;
     } else {
       // Standing still: smoothly face aim direction!
       this.targetAngle = this.aimAngle;
     }
 
-    // Turning-Circle Physics: cap angular turn rate (rad/s) so player cannot instantaneously 180° flip in place!
+    // Online Global Neural Network Training (runs even during manual play or AI auto-pilot!)
+    if (this.neuralConfig.trainingEnabled) {
+      this.nnEpisodeTimer += dt;
+      if (this.nnEpisodeTimer >= 8.0) {
+        const killDelta = Math.max(0, this.stats.kills - this.nnLastKills);
+        const scoreDelta = Math.max(0, this.score - this.nnLastScore);
+        const hpLoss = Math.max(0, this.nnLastHp - this.snakeHp);
+        const fitness = killDelta * 40 + scoreDelta * 0.06 + 25 - hpLoss * 0.15;
+        this.nnEpisodeTimer = 0;
+        this.nnLastKills = this.stats.kills;
+        this.nnLastScore = this.score;
+        this.nnLastHp = this.snakeHp;
+        const improved = sharedSerpentBrain.completeEpisode(Math.max(0, fitness), this.neuralConfig.intensity);
+        if (improved) {
+          this.onNeuralBrainImproved?.();
+        }
+      }
+    }
+
+    // Tighter Turning-Circle Physics: agile small turning radius (cannot instantaneously 180° flip)
     if (isMoving) {
       let diff = this.targetAngle - this.snakeAngle;
       while (diff > Math.PI) diff -= Math.PI * 2;
       while (diff < -Math.PI) diff += Math.PI * 2;
-      const maxTurnRate = this.isDashing ? 4.4 : 3.85; // rad/s -> carves a tactile tight turning circle
+      const maxTurnRate = this.isDashing ? 6.5 : 5.6; // rad/s -> tight, snappy small turning circle!
       const maxStep = maxTurnRate * dt;
       if (Math.abs(diff) <= maxStep) {
         this.snakeAngle = this.targetAngle;
@@ -3206,9 +3285,36 @@ export class GameEngine {
       this.snakeY += Math.sin(this.snakeAngle) * currentSpeed * dt;
     }
 
-    // Resolve HARD solid collision AFTER movement so snake head NEVER clips into rocks, Resonant Stones, or Boss Pillars!
+    // Resolve solid collision with smooth tangential glide (NEVER bounces/reverses snake direction!)
     const pcx = Math.floor(this.snakeX / CHUNK_SIZE);
     const pcy = Math.floor(this.snakeY / CHUNK_SIZE);
+    const glideObstacle = (ox: number, oy: number, minDist: number) => {
+      const dist = Math.hypot(this.snakeX - ox, this.snakeY - oy);
+      if (dist < minDist && dist > 0.01) {
+        const nx = (this.snakeX - ox) / dist;
+        const ny = (this.snakeY - oy) / dist;
+        const push = minDist - dist;
+        this.snakeX += nx * push;
+        this.snakeY += ny * push;
+        // Gently slide forward along the obstacle tangent (never reverse!)
+        const hx = Math.cos(this.snakeAngle);
+        const hy = Math.sin(this.snakeAngle);
+        const dot = hx * nx + hy * ny;
+        if (dot < 0) {
+          // Two tangents: (-ny, nx) and (ny, -nx); pick whichever aligns with current heading
+          const t1x = -ny;
+          const t1y = nx;
+          const sign = hx * t1x + hy * t1y >= 0 ? 1 : -1;
+          const tx = t1x * sign;
+          const ty = t1y * sign;
+          const tangAngle = Math.atan2(ty, tx);
+          let td = tangAngle - this.snakeAngle;
+          while (td > Math.PI) td -= Math.PI * 2;
+          while (td < -Math.PI) td += Math.PI * 2;
+          this.snakeAngle += td * 0.28;
+        }
+      }
+    };
     for (let pass = 0; pass < 2; pass++) {
       for (let dy = -1; dy <= 1; dy++) {
         for (let dx = -1; dx <= 1; dx++) {
@@ -3216,40 +3322,115 @@ export class GameEngine {
           if (!ch) continue;
           for (const tf of ch.terrain) {
             if (!tf.solid) continue;
-            const dist = Math.hypot(this.snakeX - tf.x, this.snakeY - tf.y);
-            const minDist = tf.radius + SNAKE_HEAD_RADIUS;
-            if (dist < minDist && dist > 0.01) {
-              const push = minDist - dist;
-              this.snakeX += ((this.snakeX - tf.x) / dist) * push;
-              this.snakeY += ((this.snakeY - tf.y) / dist) * push;
-            }
+            glideObstacle(tf.x, tf.y, tf.radius + SNAKE_HEAD_RADIUS);
           }
           if (ch.resonantStones) {
             for (const stone of ch.resonantStones) {
-              const dist = Math.hypot(this.snakeX - stone.x, this.snakeY - stone.y);
-              const minDist = stone.radius + SNAKE_HEAD_RADIUS + 4;
-              if (dist < minDist && dist > 0.01) {
-                const push = minDist - dist;
-                this.snakeX += ((this.snakeX - stone.x) / dist) * push;
-                this.snakeY += ((this.snakeY - stone.y) / dist) * push;
-              }
+              glideObstacle(stone.x, stone.y, stone.radius + SNAKE_HEAD_RADIUS + 4);
             }
           }
         }
       }
       for (const pillar of this.bossPillars) {
         if (pillar.broken) continue;
-        const dist = Math.hypot(this.snakeX - pillar.x, this.snakeY - pillar.y);
-        const minDist = pillar.radius + SNAKE_HEAD_RADIUS + 4;
-        if (dist < minDist && dist > 0.01) {
-          const push = minDist - dist;
-          this.snakeX += ((this.snakeX - pillar.x) / dist) * push;
-          this.snakeY += ((this.snakeY - pillar.y) / dist) * push;
-        }
+        glideObstacle(pillar.x, pillar.y, pillar.radius + SNAKE_HEAD_RADIUS + 4);
       }
     }
 
     // Truly Infinite Open World — NO World Border Clamp! (Minecraft-style infinite exploration)
+  }
+
+  private runNeuralAutoPilot(dt: number): { targetAngle: number } {
+    // 1. Gather 12 live tactical sensor inputs
+    let nearestEnemy: Enemy | null = null;
+    let nearestEnemyD = 900;
+    for (const e of this.enemies) {
+      if (e.hp <= 0) continue;
+      const d = Math.hypot(e.x - this.snakeX, e.y - this.snakeY);
+      if (d < nearestEnemyD) {
+        nearestEnemyD = d;
+        nearestEnemy = e;
+      }
+    }
+
+    let nearestBullet: Projectile | null = null;
+    let nearestBulletD = 420;
+    for (const p of this.projectiles) {
+      if (p.source !== 'enemy') continue;
+      const d = Math.hypot(p.x - this.snakeX, p.y - this.snakeY);
+      if (d < nearestBulletD) {
+        nearestBulletD = d;
+        nearestBullet = p;
+      }
+    }
+
+    let nearestItem: EnergyCoreItem | null = null;
+    let nearestItemD = 620;
+    for (const it of this.items) {
+      const d = Math.hypot(it.x - this.snakeX, it.y - this.snakeY);
+      if (d < nearestItemD) {
+        nearestItemD = d;
+        nearestItem = it;
+      }
+    }
+
+    const inputs = [
+      nearestEnemy ? (nearestEnemy.x - this.snakeX) / 900 : 0,
+      nearestEnemy ? (nearestEnemy.y - this.snakeY) / 900 : 0,
+      nearestEnemy ? 1 - nearestEnemyD / 900 : 0,
+      nearestBullet ? (nearestBullet.x - this.snakeX) / 420 : 0,
+      nearestBullet ? (nearestBullet.y - this.snakeY) / 420 : 0,
+      nearestBullet ? 1 - nearestBulletD / 420 : 0,
+      nearestItem ? (nearestItem.x - this.snakeX) / 620 : 0,
+      nearestItem ? (nearestItem.y - this.snakeY) / 620 : 0,
+      this.snakeHp / Math.max(1, this.snakeMaxHp),
+      this.snakeShield / Math.max(1, this.snakeMaxShield),
+      Math.cos(this.snakeAngle),
+      Math.sin(this.snakeAngle),
+    ];
+
+    const out = sharedSerpentBrain.forward(inputs);
+
+    // Combine Neural Network output with tactical dodge/orbit heuristics weighted by user config
+    let desiredAngle = this.snakeAngle + out.turnDelta * 0.95;
+
+    if (nearestBullet && nearestBulletD < 210 * this.neuralConfig.dodgeBias) {
+      // Dodge perpendicular to incoming crimson bullet!
+      const bAng = Math.atan2(nearestBullet.y - this.snakeY, nearestBullet.x - this.snakeX);
+      desiredAngle = bAng + (out.turnDelta >= 0 ? Math.PI * 0.58 : -Math.PI * 0.58);
+      if (out.dashProb > 0.55 && this.dashCooldown <= 0 && nearestBulletD < 130) {
+        this.triggerDash();
+      }
+    } else if (nearestEnemy) {
+      const eAng = Math.atan2(nearestEnemy.y - this.snakeY, nearestEnemy.x - this.snakeX);
+      this.aimAngle = eAng;
+      // Strafe/encircle smoothly at optimal combat radius
+      const idealDist = 250 / Math.max(0.5, this.neuralConfig.aggression);
+      if (nearestEnemyD > idealDist + 60) {
+        desiredAngle = eAng + out.turnDelta * 0.35;
+      } else if (nearestEnemyD < idealDist - 40) {
+        desiredAngle = eAng + Math.PI * 0.65;
+      } else {
+        desiredAngle = eAng + Math.PI * 0.48;
+      }
+    } else if (nearestItem) {
+      desiredAngle = Math.atan2(nearestItem.y - this.snakeY, nearestItem.x - this.snakeX);
+    }
+
+    // Fire & Tactical Cards driven by Neural Network outputs
+    this.nnFireTick += dt;
+    if (nearestEnemy && this.nnFireTick >= 0.32) {
+      this.nnFireTick = 0;
+      if (out.fireProb * this.neuralConfig.aggression > 0.38 && this.ammo >= 1) {
+        this.triggerPrimaryAttack(true);
+      }
+      if (out.cardProb * this.neuralConfig.aggression > 0.62 && this.hand.length > 0 && !this.armedCard) {
+        this.armedCard = this.hand.shift() || null;
+        this.triggerPrimaryAttack(true);
+      }
+    }
+
+    return { targetAngle: desiredAngle };
   }
 
   private resetPathHistory() {
@@ -6318,8 +6499,10 @@ export class GameEngine {
         segments: segs,
         pathHistory: hist,
       },
-      arenaRadius: 940,
+      arenaRadius: 1280,
+      initialArenaRadius: 1280,
       duelTimer: 0,
+      savedTerrain: [],
     };
 
     sound.playBossAlarm();
@@ -6413,13 +6596,29 @@ export class GameEngine {
         enc.pillar.broken = true;
         enc.phase = 'DUEL';
         enc.duelTimer = 0;
-        // Clear non-duel mobs & projectiles for a pure 1v1 True Snake Duel!
+        enc.arenaRadius = enc.initialArenaRadius;
+
+        // Clear all surrounding terrain obstacles for a pure open Duel Arena & save them to restore after Duel!
+        enc.savedTerrain = [];
+        const gcx = Math.floor(enc.gateX / CHUNK_SIZE);
+        const gcy = Math.floor(enc.gateY / CHUNK_SIZE);
+        for (let dy = -2; dy <= 2; dy++) {
+          for (let dx = -2; dx <= 2; dx++) {
+            const ch = this.chunks.get(`${gcx + dx},${gcy + dy}`);
+            if (ch && ch.terrain.length > 0) {
+              enc.savedTerrain.push({ chunkKey: ch.key, terrain: [...ch.terrain] });
+              ch.terrain = [];
+            }
+          }
+        }
+
+        // Clear non-duel mobs & projectiles for a pure 1v1 True Snake Duel! (Dead mobs NEVER respawn!)
         this.enemies = [];
         this.projectiles = [];
         // Position Void Mirror Boss across the Duel Arena from player
         const oppA = Math.atan2(this.snakeY - enc.gateY, this.snakeX - enc.gateX) + Math.PI;
-        b.x = enc.gateX + Math.cos(oppA) * 460;
-        b.y = enc.gateY + Math.sin(oppA) * 460;
+        b.x = enc.gateX + Math.cos(oppA) * 520;
+        b.y = enc.gateY + Math.sin(oppA) * 520;
         b.angle = oppA + Math.PI;
         b.pathHistory = [];
         for (let i = 0; i < b.segments.length; i++) {
@@ -6433,7 +6632,7 @@ export class GameEngine {
         this.screenShake = 18;
         this.slashArcs.push({ x: enc.pillar.x, y: enc.pillar.y, angle: 0, radius: 260, life: 0.5, maxLife: 0.5, color: '#ef4444', fullCircle: true });
         this.actionBanner = {
-          text: '⚔️ 包圍柱已破！真實貪吃蛇決戰開始！停火——以蛇身截斷對手蛇頭獲勝，切勿撞上對手或被包圍！',
+          text: '⚔️ 包圍柱已破！真實貪吃蛇毒圈決戰！場景已清空，毒圈持續縮小（碰邊即死），以蛇身截斷對手獲勝！',
           color: '#ef4444',
           timer: 5.5,
           maxTimer: 5.5,
@@ -6478,11 +6677,20 @@ export class GameEngine {
       // Suppress regular weapons during pure True Snake Duel!
       this.projectiles = [];
 
-      // Softly constrain player inside Duel Arena ring
-      if (distPlayerToGate > enc.arenaRadius - 24) {
-        const pullA = Math.atan2(this.snakeY - enc.gateY, this.snakeX - enc.gateX);
-        this.snakeX = enc.gateX + Math.cos(pullA) * (enc.arenaRadius - 24);
-        this.snakeY = enc.gateY + Math.sin(pullA) * (enc.arenaRadius - 24);
+      // Battle-Royale Poison Ring shrinks steadily! Touching the ring = INSTANT DEATH!
+      enc.arenaRadius = Math.max(240, enc.arenaRadius - 26 * dt);
+      if (enc.duelTimer > 1.2 && distPlayerToGate >= enc.arenaRadius - SNAKE_HEAD_RADIUS * 0.45) {
+        this.restoreVoidDuelTerrain(enc);
+        this.actionBanner = {
+          text: '☠️ 觸碰虛無毒圈邊界！即時陣亡！',
+          color: '#ef4444',
+          timer: 4.0,
+          maxTimer: 4.0,
+        };
+        this.snakeShield = 0;
+        this.snakeHp = 0;
+        this.voidMirrorEncounter = null;
+        return;
       }
 
       // ELITE SLITHER AI: 9-ray multi-step lookahead + predictive head-cutoff + aggressive coiling!
@@ -6557,13 +6765,32 @@ export class GameEngine {
     b.x += Math.cos(b.angle) * moveSpd * dt;
     b.y += Math.sin(b.angle) * moveSpd * dt;
 
-    // Keep boss inside duel ring during DUEL
+    // Check if Boss touches the shrinking Poison Ring -> Boss dies, Player wins!
     if (enc.phase === 'DUEL') {
       const bGateD = Math.hypot(b.x - enc.gateX, b.y - enc.gateY);
-      if (bGateD > enc.arenaRadius - 28) {
-        const pullA = Math.atan2(b.y - enc.gateY, b.x - enc.gateX);
-        b.x = enc.gateX + Math.cos(pullA) * (enc.arenaRadius - 28);
-        b.y = enc.gateY + Math.sin(pullA) * (enc.arenaRadius - 28);
+      if (enc.duelTimer > 1.2 && bGateD >= enc.arenaRadius - 12) {
+        this.restoreVoidDuelTerrain(enc);
+        for (const ch of this.chunks.values()) {
+          if (ch.structure?.id === enc.gateId) {
+            ch.structure.cleared = true;
+            ch.structure.name = `🌀 虛無域門（通往第 ${this.abyssFloor + 1} 大關・二周目入口）`;
+          }
+        }
+        this.bossesDefeatedCount += 1;
+        this.scrap += 1500;
+        this.stats.scrapsGained += 1500;
+        this.addExp(5000);
+        sound.playBossDeath();
+        this.screenShake = 24;
+        this.slashArcs.push({ x: b.x, y: b.y, angle: 0, radius: 320, life: 0.65, maxLife: 0.65, color: '#facc15', fullCircle: true });
+        this.actionBanner = {
+          text: `👑 虛無鏡像撞入毒圈殲滅！域門已開啟：進入即可前往第 ${this.abyssFloor + 1} 大關（二周目）！`,
+          color: '#facc15',
+          timer: 6.0,
+          maxTimer: 6.0,
+        };
+        this.voidMirrorEncounter = null;
+        return;
       }
     }
 
@@ -6608,9 +6835,11 @@ export class GameEngine {
       }
 
       if (playerWon) {
+        this.restoreVoidDuelTerrain(enc);
         for (const ch of this.chunks.values()) {
           if (ch.structure?.id === enc.gateId) {
             ch.structure.cleared = true;
+            ch.structure.name = `🌀 虛無域門（通往第 ${this.abyssFloor + 1} 大關・二周目入口）`;
           }
         }
         this.bossesDefeatedCount += 1;
@@ -6621,7 +6850,7 @@ export class GameEngine {
         this.screenShake = 24;
         this.slashArcs.push({ x: b.x, y: b.y, angle: 0, radius: 320, life: 0.65, maxLife: 0.65, color: '#facc15', fullCircle: true });
         this.actionBanner = {
-          text: '👑 虛無鏡像擊破！真實貪吃蛇對決完勝！獲得 +1,500 零件與 +5,000 EXP！',
+          text: `👑 虛無鏡像擊破！域門已開啟：進入域門可前往第 ${this.abyssFloor + 1} 大關（二周目增怪增血）！`,
           color: '#facc15',
           timer: 6.0,
           maxTimer: 6.0,
@@ -6646,6 +6875,7 @@ export class GameEngine {
       }
 
       if (playerLost) {
+        this.restoreVoidDuelTerrain(enc);
         this.actionBanner = {
           text: '💀 遭虛無鏡像截斷／包圍！貪吃蛇決戰敗北！',
           color: '#ef4444',
@@ -6659,6 +6889,16 @@ export class GameEngine {
     }
   }
 
+  private restoreVoidDuelTerrain(enc: NonNullable<GameEngine['voidMirrorEncounter']>) {
+    for (const saved of enc.savedTerrain) {
+      const ch = this.chunks.get(saved.chunkKey);
+      if (ch) {
+        ch.terrain = saved.terrain;
+      }
+    }
+    enc.savedTerrain = [];
+  }
+
   private drawVoidMirrorEncounter(ctx: CanvasRenderingContext2D) {
     const enc = this.voidMirrorEncounter;
     if (!enc) return;
@@ -6666,19 +6906,41 @@ export class GameEngine {
     const time = performance.now() / 1000;
     ctx.save();
 
-    // 1. Duel Arena Ring during DUEL
+    // 1. Shrinking Lethal Poison Ring during DUEL (Battle-Royale style!)
     if (enc.phase === 'DUEL') {
-      ctx.strokeStyle = '#c084fc';
-      ctx.lineWidth = 6;
-      ctx.setLineDash([18, 12]);
+      // Toxic lethal haze outside arenaRadius
+      ctx.save();
+      ctx.beginPath();
+      ctx.arc(enc.gateX, enc.gateY, enc.initialArenaRadius + 1400, 0, Math.PI * 2);
+      ctx.arc(enc.gateX, enc.gateY, enc.arenaRadius, 0, Math.PI * 2, true);
+      ctx.fillStyle = 'rgba(127, 29, 29, 0.34)';
+      ctx.fill('evenodd');
+      ctx.restore();
+
+      // Pulsing lethal crimson-violet poison border
+      ctx.strokeStyle = '#ef4444';
+      ctx.lineWidth = 8;
       ctx.beginPath();
       ctx.arc(enc.gateX, enc.gateY, enc.arenaRadius, 0, Math.PI * 2);
       ctx.stroke();
-      ctx.setLineDash([]);
-      ctx.fillStyle = 'rgba(88, 28, 135, 0.12)';
+
+      ctx.strokeStyle = '#c084fc';
+      ctx.lineWidth = 3;
+      ctx.setLineDash([20, 14]);
       ctx.beginPath();
-      ctx.arc(enc.gateX, enc.gateY, enc.arenaRadius, 0, Math.PI * 2);
-      ctx.fill();
+      ctx.arc(enc.gateX, enc.gateY, enc.arenaRadius - 6, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.setLineDash([]);
+
+      // Poison ring warning label above player
+      ctx.fillStyle = '#fca5a5';
+      ctx.font = 'bold 13px "Microsoft JhengHei", sans-serif';
+      ctx.textAlign = 'center';
+      ctx.fillText(
+        `☠️ 虛無毒圈縮小中：半徑 ${Math.round(enc.arenaRadius)}m（觸碰邊界即死）`,
+        this.snakeX,
+        this.snakeY - 56
+      );
     }
 
     // 2. Void Encirclement Pillar (at gate center)

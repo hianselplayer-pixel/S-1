@@ -19,6 +19,8 @@ import { VirtualControls } from './components/VirtualControls';
 import { GachaModal } from './components/GachaModal';
 import { SaveModal } from './components/SaveModal';
 import { WorldMapModal } from './components/WorldMapModal';
+import { NeuralNetModal } from './components/NeuralNetModal';
+import { NeuralConfig, loadNeuralConfig, saveNeuralConfig, sharedSerpentBrain } from './game/neuralNet';
 import { GachaInventory } from './types/gacha';
 import {
   DEFAULT_INVENTORY,
@@ -53,6 +55,8 @@ import {
   signUpEmail,
   subscribeAuth,
   uploadCloudSave,
+  downloadGlobalNeuralNet,
+  uploadGlobalNeuralNet,
 } from './utils/cloudSync';
 
 function detectDefaultControlMode(): 'PC' | 'MOBILE' {
@@ -77,6 +81,9 @@ export default function App() {
   const [isPaused, setIsPaused] = useState<boolean>(false);
   const [showSaveModal, setShowSaveModal] = useState<boolean>(false);
   const [showWorldMap, setShowWorldMap] = useState<boolean>(false);
+  const [showNeuralModal, setShowNeuralModal] = useState<boolean>(false);
+  const [neuralConfig, setNeuralConfig] = useState<NeuralConfig>(() => loadNeuralConfig());
+  const [aiAutoPilotLive, setAiAutoPilotLive] = useState<boolean>(false);
   const [controlMode, setControlMode] = useState<'PC' | 'MOBILE'>(() => detectDefaultControlMode());
   const [cloudUser, setCloudUser] = useState<CloudUser | null>(null);
   const [cloudSyncStatus, setCloudSyncStatus] = useState<string>(
@@ -263,6 +270,36 @@ export default function App() {
     }
   }, [controlMode]);
 
+  // Sync Neural Network config & pull global shared brain on mount
+  const handleUpdateNeuralConfig = useCallback((next: NeuralConfig) => {
+    setNeuralConfig(next);
+    saveNeuralConfig(next);
+    if (engineRef.current) {
+      engineRef.current.neuralConfig = next;
+    }
+  }, []);
+
+  const handleSyncGlobalNeuralNet = useCallback(async (): Promise<string> => {
+    try {
+      const remote = await downloadGlobalNeuralNet();
+      const merged = sharedSerpentBrain.mergeGlobal(remote);
+      const snap = sharedSerpentBrain.exportSnapshot();
+      if (!remote || snap.generation > remote.generation || snap.bestFitness > remote.bestFitness) {
+        await uploadGlobalNeuralNet({ ...snap, contributors: Math.max(snap.contributors, (remote?.contributors || 0) + 1) });
+        return `🌐 已上傳最新進化權重至世界神經網路（Gen #${snap.generation}）`;
+      }
+      return merged
+        ? `🌐 已吸收全球最強神經網路（Gen #${snap.generation} · 適應度 ${snap.bestFitness.toFixed(1)}）`
+        : `🌐 已與世界神經網路同步完成（Gen #${snap.generation}）`;
+    } catch {
+      return '🟡 本機神經網路模式（連網後自動與世界同步）';
+    }
+  }, []);
+
+  useEffect(() => {
+    handleSyncGlobalNeuralNet();
+  }, [handleSyncGlobalNeuralNet]);
+
   // Auto-persist account & career changes
   useEffect(() => {
     const bundle = buildCurrentBundle();
@@ -406,6 +443,16 @@ export default function App() {
 
       const engine = new GameEngine(canvasRef.current, metaUpgrades, combinedGachaStats, gachaInventory.equippedAvatar);
       engine.setControlMode(controlMode);
+      engine.neuralConfig = neuralConfig;
+      engine.aiAutoPilot = neuralConfig.autoPilotOnStart;
+      setAiAutoPilotLive(neuralConfig.autoPilotOnStart);
+      engine.onNeuralBrainImproved = () => {
+        uploadGlobalNeuralNet(sharedSerpentBrain.exportSnapshot()).catch(() => {});
+      };
+      engine.onStageAdvance = (newStage: number) => {
+        setUnlockedStage((prev) => Math.max(prev, newStage));
+        setSelectedStage(newStage);
+      };
       if (resumeSnapshot) {
         engine.restoreRunSnapshot(resumeSnapshot);
       } else {
@@ -606,6 +653,34 @@ export default function App() {
           />
         )}
 
+        {/* Live In-Game AI Neural Auto-Pilot Toggle Pill */}
+        {gameState === 'PLAYING' && engineRef.current && (
+          <div className="absolute top-2 left-1/2 -translate-x-1/2 z-30 flex items-center gap-1.5 pointer-events-auto">
+            <button
+              onClick={() => {
+                if (!engineRef.current) return;
+                const next = !aiAutoPilotLive;
+                engineRef.current.aiAutoPilot = next;
+                setAiAutoPilotLive(next);
+              }}
+              className={`px-2.5 py-1 rounded-full text-[11px] font-black border backdrop-blur-md transition-all cursor-pointer ${
+                aiAutoPilotLive
+                  ? 'bg-cyan-400/90 text-slate-950 border-cyan-200 shadow-[0_0_14px_rgba(34,211,238,0.6)]'
+                  : 'bg-slate-950/75 text-slate-300 border-slate-700 hover:border-cyan-400'
+              }`}
+            >
+              {aiAutoPilotLive ? `🤖 AI代打中 (Gen #${sharedSerpentBrain.generation})` : '🤖 AI代打: OFF'}
+            </button>
+            <button
+              onClick={() => setShowNeuralModal(true)}
+              className="px-2 py-1 rounded-full text-[11px] font-bold bg-slate-950/75 hover:bg-slate-800 text-cyan-300 border border-cyan-500/40 backdrop-blur-md cursor-pointer"
+              title="即時檢視與編輯神經網路"
+            >
+              🧠 網路
+            </button>
+          </div>
+        )}
+
         {/* Title Menu */}
         {gameState === 'TITLE_MENU' && (
           <TitleMenu
@@ -615,6 +690,9 @@ export default function App() {
             onOpenGacha={() => setGameState('GACHA')}
             onOpenHangar={() => setGameState('HANGAR')}
             onOpenCodex={() => setGameState('CODEX')}
+            onOpenNeuralNet={() => setShowNeuralModal(true)}
+            neuralConfig={neuralConfig}
+            onChangeNeuralConfig={handleUpdateNeuralConfig}
             scrapCount={scrapCount}
             combatPower={combatPower}
             equippedAvatarName={currentAvatar.name}
@@ -701,6 +779,16 @@ export default function App() {
             onClose={() => {
               setShowWorldMap(false);
             }}
+          />
+        )}
+
+        {/* Global Shared Neural Network Visualizer & Editor Modal */}
+        {showNeuralModal && (
+          <NeuralNetModal
+            config={neuralConfig}
+            onChangeConfig={handleUpdateNeuralConfig}
+            onSyncGlobal={handleSyncGlobalNeuralNet}
+            onClose={() => setShowNeuralModal(false)}
           />
         )}
 

@@ -26,6 +26,7 @@ import {
   persistentMultipleTabManager,
 } from 'firebase/firestore';
 import { SaveDataBundle, normalizeBundle } from './saveSystem';
+import { GlobalNeuralSnapshot } from '../game/neuralNet';
 
 const firebaseConfig = {
   apiKey: import.meta.env.VITE_FIREBASE_API_KEY as string | undefined,
@@ -178,4 +179,36 @@ export function pickBetterSave(local: SaveDataBundle, cloud: SaveDataBundle | nu
     return { chosen: cloud, source: 'cloud' };
   }
   return { chosen: local, source: 'local' };
+}
+
+export async function downloadGlobalNeuralNet(): Promise<GlobalNeuralSnapshot | null> {
+  const fb = ensureFirebase();
+  if (!fb) return null;
+  const ref = doc(fb.db, 'global_neural_net', 'serpent_v1');
+  const snap = await getDoc(ref);
+  if (!snap.exists()) return null;
+  const d = snap.data();
+  if (!Array.isArray(d?.weights)) return null;
+  return {
+    generation: Number(d.generation) || 1,
+    bestFitness: Number(d.bestFitness) || 0,
+    totalEpisodes: Number(d.totalEpisodes) || 0,
+    contributors: Number(d.contributors) || 1,
+    weights: d.weights.map((n: unknown) => Number(n) || 0),
+    updatedAt: typeof d.updatedAt === 'string' ? d.updatedAt : new Date().toISOString(),
+  };
+}
+
+export async function uploadGlobalNeuralNet(snapshot: GlobalNeuralSnapshot): Promise<void> {
+  const fb = ensureFirebase();
+  if (!fb) return;
+  const ref = doc(fb.db, 'global_neural_net', 'serpent_v1');
+  await setDoc(ref, {
+    generation: Math.max(0, Math.round(snapshot.generation)),
+    bestFitness: Math.max(0, Number(snapshot.bestFitness) || 0),
+    totalEpisodes: Math.max(0, Math.round(snapshot.totalEpisodes)),
+    contributors: Math.max(1, Math.round(snapshot.contributors)),
+    weights: snapshot.weights.slice(0, 600),
+    updatedAt: (snapshot.updatedAt || new Date().toISOString()).slice(0, 40),
+  });
 }

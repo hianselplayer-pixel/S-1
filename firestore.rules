@@ -14,10 +14,22 @@ rules_version = '2';
 //   - bundleJson: string (required, 2..200000 chars) - serialized JSON save bundle
 //   - updatedAtMs: int (required, 1..9999999999999) - positive epoch ms from Date.now()
 //
+// Collection: /global_neural_net
+// Document ID: {netId} (shared community-trained Serpent Neural Network state)
+// Fields:
+//   - generation: int (required, >= 0, non-decreasing on update) - training generation counter
+//   - bestFitness: number (required, >= 0) - best observed fitness score
+//   - totalEpisodes: int (required, >= 0) - cumulative training episodes
+//   - weights: list (required, size <= 600) - compact neural network weights (~380 floats)
+//   - updatedAt: string (required, 1..40 chars) - last update timestamp string
+//   - contributors: int (required, >= 0) - contributor count
+//
 // Access Pattern:
-//   - Only the authenticated owner (request.auth.uid == uid) may get, create,
-//     update, or delete their own /users/{uid}/saves/primary document.
-//   - Collection listing (list) is disabled.
+//   - /users/{uid}/saves/primary: Only the authenticated owner (request.auth.uid == uid)
+//     may get, create, update, or delete their own save document. Collection listing is disabled.
+//   - /global_neural_net/{netId}: Publicly readable so players can load the community-trained
+//     network before signing in. Create and update are allowed with strict schema, type, size,
+//     and non-decreasing generation validation. Delete is disabled.
 //   - All other collections and documents are denied by default.
 //
 // ===============================================================
@@ -56,6 +68,11 @@ service cloud.firestore {
              dateStr.matches("^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}.*Z?$");
     }
 
+    // Validate that a list is a list and enforces size limits
+    function isValidList(list, maxSize) {
+      return list is list && list.size() <= maxSize;
+    }
+
     // ===============================================================
     // Domain Validators (MUST be called in both create and update)
     // ===============================================================
@@ -78,6 +95,31 @@ service cloud.firestore {
              data.updatedAtMs <= 9999999999999;
     }
 
+    function isValidGlobalNeuralNet(data) {
+      let allowedFields = [
+        'generation',
+        'bestFitness',
+        'totalEpisodes',
+        'weights',
+        'updatedAt',
+        'contributors'
+      ];
+      return hasOnlyAllowedFields(allowedFields) &&
+             hasRequiredFields(allowedFields) &&
+             data.generation is int &&
+             data.generation >= 0 &&
+             data.bestFitness is number &&
+             data.bestFitness >= 0 &&
+             data.totalEpisodes is int &&
+             data.totalEpisodes >= 0 &&
+             data.contributors is int &&
+             data.contributors >= 0 &&
+             isValidList(data.weights, 600) &&
+             data.updatedAt is string &&
+             data.updatedAt.size() > 0 &&
+             data.updatedAt.size() <= 40;
+    }
+
     // ===============================================================
     // Collection Rules
     // ===============================================================
@@ -88,6 +130,14 @@ service cloud.firestore {
       allow create: if isOwner(uid) && saveId == 'primary' && isValidSaveDoc(request.resource.data);
       allow update: if isOwner(uid) && saveId == 'primary' && isValidSaveDoc(request.resource.data);
       allow delete: if isOwner(uid) && saveId == 'primary';
+    }
+
+    match /global_neural_net/{netId} {
+      allow read: if true;
+      allow create: if isValidGlobalNeuralNet(request.resource.data);
+      allow update: if isValidGlobalNeuralNet(request.resource.data) &&
+                       request.resource.data.generation >= resource.data.generation;
+      allow delete: if false;
     }
 
     // Default deny all other paths
