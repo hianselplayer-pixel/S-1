@@ -144,6 +144,8 @@ export class GameEngine {
   private nnLastScore: number = 0;
   private nnLastHp: number = 0;
   private nnFireTick: number = 0;
+  private nnExploreAngle: number = -Math.PI / 4;
+  private nnExploreTimer: number = 0;
   public currentBiome: BiomeDef = BIOMES.astral_plains;
   private smoothBiomeRgba = { r: 16, g: 185, b: 129, a: 0.16 };
   public currentChunkX: number = 0;
@@ -3391,8 +3393,67 @@ export class GameEngine {
 
     const out = sharedSerpentBrain.forward(inputs);
 
-    // Combine Neural Network output with tactical dodge/orbit heuristics weighted by user config
+    // 2. Auto-merge cards whenever a merge or combo is available!
+    if (this.hand.length >= 2) {
+      this.autoMergeAvailable();
+    }
+
+    // 3. Strategic Priorities: Void Gate Duel -> Boss Lock Pillars -> Resonant Stones -> Dodge Bullets -> Combat -> Chests -> Outward World Exploration!
     let desiredAngle = this.snakeAngle + out.turnDelta * 0.95;
+
+    // 3A. Void Mirror Encounter Strategy (X-Decoy -> Pillar -> Shrinking Poison Ring Snake Duel)
+    if (this.voidMirrorEncounter) {
+      const enc = this.voidMirrorEncounter;
+      if (enc.phase === 'GUARDING' && !enc.decoy.broken) {
+        const dAng = Math.atan2(enc.decoy.y - this.snakeY, enc.decoy.x - this.snakeX);
+        this.aimAngle = dAng;
+        desiredAngle = dAng;
+      } else if (enc.phase === 'REPAIRING_DECOY' && !enc.pillar.broken) {
+        const pAng = Math.atan2(enc.pillar.y - this.snakeY, enc.pillar.x - this.snakeX);
+        this.aimAngle = pAng;
+        const pDist = Math.hypot(enc.pillar.x - this.snakeX, enc.pillar.y - this.snakeY);
+        desiredAngle = pDist < enc.pillar.radius + 95 ? pAng + Math.PI * 0.45 : pAng;
+      } else if (enc.phase === 'DUEL') {
+        const dGate = Math.hypot(this.snakeX - enc.gateX, this.snakeY - enc.gateY);
+        if (dGate > enc.arenaRadius - 170) {
+          desiredAngle = Math.atan2(enc.gateY - this.snakeY, enc.gateX - this.snakeX);
+        } else {
+          // Cut in front of Void Mirror Boss head while avoiding its body segments
+          const leadX = enc.boss.x + Math.cos(enc.boss.angle) * 200;
+          const leadY = enc.boss.y + Math.sin(enc.boss.angle) * 200;
+          desiredAngle = Math.atan2(leadY - this.snakeY, leadX - this.snakeX) + out.turnDelta * 0.35;
+        }
+      }
+      return { targetAngle: desiredAngle };
+    }
+
+    // 3B. Active Boss HP-Lock Pillar Encirclement Strategy (自動緊貼繞圈包圍 Boss 鎖血紅柱!)
+    const activeBossPillar = this.bossPillars.find(
+      (p) => !p.broken && Math.hypot(p.x - this.snakeX, p.y - this.snakeY) < 1200
+    );
+
+    // 3C. Nearby Unawakened Resonant Stone / Unopened Chest
+    let targetStone: { x: number; y: number; radius: number } | null = null;
+    let targetChest: { x: number; y: number } | null = null;
+    const pcx = Math.floor(this.snakeX / CHUNK_SIZE);
+    const pcy = Math.floor(this.snakeY / CHUNK_SIZE);
+    for (let dy = -1; dy <= 1; dy++) {
+      for (let dx = -1; dx <= 1; dx++) {
+        const ch = this.chunks.get(`${pcx + dx},${pcy + dy}`);
+        if (!ch) continue;
+        if (!targetStone && ch.resonantStones) {
+          for (const st of ch.resonantStones) {
+            if (st.activeTimer <= 0 && Math.hypot(st.x - this.snakeX, st.y - this.snakeY) < 520) {
+              targetStone = st;
+              break;
+            }
+          }
+        }
+        if (!targetChest && ch.chest && !ch.chest.opened && Math.hypot(ch.chest.x - this.snakeX, ch.chest.y - this.snakeY) < 620) {
+          targetChest = ch.chest;
+        }
+      }
+    }
 
     if (nearestBullet && nearestBulletD < 210 * this.neuralConfig.dodgeBias) {
       // Dodge perpendicular to incoming crimson bullet!
@@ -3401,30 +3462,75 @@ export class GameEngine {
       if (out.dashProb > 0.55 && this.dashCooldown <= 0 && nearestBulletD < 130) {
         this.triggerDash();
       }
+    } else if (activeBossPillar) {
+      // Encircle Boss Lock Pillar tightly until it shatters!
+      const pDist = Math.hypot(activeBossPillar.x - this.snakeX, activeBossPillar.y - this.snakeY);
+      const pAng = Math.atan2(activeBossPillar.y - this.snakeY, activeBossPillar.x - this.snakeX);
+      const orbitR = activeBossPillar.radius + 64;
+      if (pDist > orbitR + 55) {
+        desiredAngle = pAng;
+      } else {
+        // Tangent circle around pillar!
+        const radialOut = Math.atan2(this.snakeY - activeBossPillar.y, this.snakeX - activeBossPillar.x);
+        const radiusError = (orbitR - pDist) / orbitR;
+        desiredAngle = radialOut + Math.PI * 0.5 - Math.max(-0.55, Math.min(0.55, radiusError * 1.1));
+      }
+      if (nearestEnemy) {
+        this.aimAngle = Math.atan2(nearestEnemy.y - this.snakeY, nearestEnemy.x - this.snakeX);
+      }
+    } else if (targetStone) {
+      // Encircle unawakened Resonant Stone to awaken turret & buff!
+      const sDist = Math.hypot(targetStone.x - this.snakeX, targetStone.y - this.snakeY);
+      const sAng = Math.atan2(targetStone.y - this.snakeY, targetStone.x - this.snakeX);
+      const orbitR = targetStone.radius + 58;
+      if (sDist > orbitR + 50) {
+        desiredAngle = sAng;
+      } else {
+        const radialOut = Math.atan2(this.snakeY - targetStone.y, this.snakeX - targetStone.x);
+        const radiusError = (orbitR - sDist) / orbitR;
+        desiredAngle = radialOut + Math.PI * 0.5 - Math.max(-0.55, Math.min(0.55, radiusError * 1.1));
+      }
     } else if (nearestEnemy) {
       const eAng = Math.atan2(nearestEnemy.y - this.snakeY, nearestEnemy.x - this.snakeX);
       this.aimAngle = eAng;
       // Strafe/encircle smoothly at optimal combat radius
-      const idealDist = 250 / Math.max(0.5, this.neuralConfig.aggression);
-      if (nearestEnemyD > idealDist + 60) {
-        desiredAngle = eAng + out.turnDelta * 0.35;
+      const idealDist = 240 / Math.max(0.5, this.neuralConfig.aggression);
+      if (nearestEnemyD > idealDist + 65) {
+        desiredAngle = eAng + out.turnDelta * 0.3;
       } else if (nearestEnemyD < idealDist - 40) {
         desiredAngle = eAng + Math.PI * 0.65;
       } else {
         desiredAngle = eAng + Math.PI * 0.48;
       }
+    } else if (targetChest) {
+      desiredAngle = Math.atan2(targetChest.y - this.snakeY, targetChest.x - this.snakeX);
     } else if (nearestItem) {
       desiredAngle = Math.atan2(nearestItem.y - this.snakeY, nearestItem.x - this.snakeX);
+    } else {
+      // Outward Open-World Exploration! Continuously venture outward into new biomes & landmarks
+      this.nnExploreTimer -= dt;
+      if (this.nnExploreTimer <= 0) {
+        this.nnExploreTimer = 4.5 + Math.random() * 4.0;
+        const outwardBase = Math.hypot(this.snakeX, this.snakeY) > 120
+          ? Math.atan2(this.snakeY, this.snakeX)
+          : Math.random() * Math.PI * 2;
+        this.nnExploreAngle = outwardBase + (Math.random() - 0.5) * 0.85;
+      }
+      desiredAngle = this.nnExploreAngle + out.turnDelta * 0.22;
+      this.aimAngle = desiredAngle;
+      if (this.dashCooldown <= 0 && out.dashProb > 0.42) {
+        this.triggerDash();
+      }
     }
 
     // Fire & Tactical Cards driven by Neural Network outputs
     this.nnFireTick += dt;
-    if (nearestEnemy && this.nnFireTick >= 0.32) {
+    if (nearestEnemy && this.nnFireTick >= 0.30) {
       this.nnFireTick = 0;
-      if (out.fireProb * this.neuralConfig.aggression > 0.38 && this.ammo >= 1) {
+      if (out.fireProb * this.neuralConfig.aggression > 0.36 && this.ammo >= 1) {
         this.triggerPrimaryAttack(true);
       }
-      if (out.cardProb * this.neuralConfig.aggression > 0.62 && this.hand.length > 0 && !this.armedCard) {
+      if (out.cardProb * this.neuralConfig.aggression > 0.58 && this.hand.length > 0 && !this.armedCard) {
         this.armedCard = this.hand.shift() || null;
         this.triggerPrimaryAttack(true);
       }
