@@ -3486,13 +3486,33 @@ export class GameEngine {
       return tangAngle + radialCorrection;
     };
 
+    // Compute committed outward speedrun bearing (continuously pushes deeper away from origin!)
+    this.nnExploreTimer -= dt;
+    if (this.nnExploreTimer <= 0) {
+      this.nnExploreTimer = 10.0 + Math.random() * 6.0;
+      const distOrigin = Math.hypot(this.snakeX, this.snakeY);
+      const outwardBase = distOrigin > 140 ? Math.atan2(this.snakeY, this.snakeX) : this.nnExploreAngle;
+      // Keep tight outward heading (±18° gentle sweep, NEVER turns backward toward origin!)
+      this.nnExploreAngle = outwardBase + (Math.random() - 0.5) * 0.62;
+    }
+    const isForwardOfOutward = (tx: number, ty: number) => {
+      const a = Math.atan2(ty - this.snakeY, tx - this.snakeX);
+      let d = Math.abs(a - this.nnExploreAngle);
+      if (d > Math.PI) d = Math.PI * 2 - d;
+      return d < Math.PI * 0.42;
+    };
+
     // Only interrupt Pillar-Clearing for point-blank lethal bullets (< 85px); otherwise clear ALL Boss Pillars FIRST!
-    const dodgeThresh = activeBossPillar ? 85 : 210 * this.neuralConfig.dodgeBias;
+    const dodgeThresh = activeBossPillar ? 85 : 175 * this.neuralConfig.dodgeBias;
     if (nearestBullet && nearestBulletD < dodgeThresh) {
-      // Dodge perpendicular to incoming crimson bullet!
+      // Dodge perpendicular to incoming crimson bullet while biasing outward!
       const bAng = Math.atan2(nearestBullet.y - this.snakeY, nearestBullet.x - this.snakeX);
-      desiredAngle = bAng + (out.turnDelta >= 0 ? Math.PI * 0.58 : -Math.PI * 0.58);
-      if (out.dashProb > 0.55 && this.dashCooldown <= 0 && nearestBulletD < 130) {
+      const opt1 = bAng + Math.PI * 0.55;
+      const opt2 = bAng - Math.PI * 0.55;
+      let d1 = Math.abs(opt1 - this.nnExploreAngle); if (d1 > Math.PI) d1 = Math.PI * 2 - d1;
+      let d2 = Math.abs(opt2 - this.nnExploreAngle); if (d2 > Math.PI) d2 = Math.PI * 2 - d2;
+      desiredAngle = d1 <= d2 ? opt1 : opt2;
+      if (this.dashCooldown <= 0 && nearestBulletD < 120) {
         this.triggerDash();
       }
     } else if (activeBossPillar) {
@@ -3505,39 +3525,38 @@ export class GameEngine {
       if (nearestEnemy) {
         this.aimAngle = Math.atan2(nearestEnemy.y - this.snakeY, nearestEnemy.x - this.snakeX);
       }
-    } else if (targetStone) {
-      // Encircle unawakened Resonant Stone smoothly with the same exact tangent-entry controller!
-      const sDist = Math.hypot(targetStone.x - this.snakeX, targetStone.y - this.snakeY);
-      desiredAngle = computeEncircleAngle(targetStone.x, targetStone.y, targetStone.radius, sDist);
-    } else if (nearestEnemy) {
+    } else if (nearestEnemy && nearestEnemy.isBoss) {
+      // High-value Boss fight: strafe/orbit Boss while pouring full firepower!
       const eAng = Math.atan2(nearestEnemy.y - this.snakeY, nearestEnemy.x - this.snakeX);
       this.aimAngle = eAng;
-      // Strafe/encircle smoothly at optimal combat radius
-      const idealDist = 240 / Math.max(0.5, this.neuralConfig.aggression);
-      if (nearestEnemyD > idealDist + 65) {
-        desiredAngle = eAng + out.turnDelta * 0.3;
-      } else if (nearestEnemyD < idealDist - 40) {
-        desiredAngle = eAng + Math.PI * 0.65;
-      } else {
-        desiredAngle = eAng + Math.PI * 0.48;
-      }
-    } else if (targetChest) {
+      const idealDist = 310;
+      desiredAngle = nearestEnemyD > idealDist + 80 ? eAng : eAng + Math.PI * 0.46;
+    } else if (targetStone && isForwardOfOutward(targetStone.x, targetStone.y)) {
+      // Only encircle Resonant Stones ahead of our outward path (no backtracking!)
+      const sDist = Math.hypot(targetStone.x - this.snakeX, targetStone.y - this.snakeY);
+      desiredAngle = computeEncircleAngle(targetStone.x, targetStone.y, targetStone.radius, sDist);
+    } else if (targetChest && isForwardOfOutward(targetChest.x, targetChest.y)) {
+      // Grab forward chests on the fly without slowing down
       desiredAngle = Math.atan2(targetChest.y - this.snakeY, targetChest.x - this.snakeX);
-    } else if (nearestItem) {
-      desiredAngle = Math.atan2(nearestItem.y - this.snakeY, nearestItem.x - this.snakeX);
+      if (this.dashCooldown <= 0) this.triggerDash();
     } else {
-      // Outward Open-World Exploration! Continuously venture outward into new biomes & landmarks
-      this.nnExploreTimer -= dt;
-      if (this.nnExploreTimer <= 0) {
-        this.nnExploreTimer = 4.5 + Math.random() * 4.0;
-        const outwardBase = Math.hypot(this.snakeX, this.snakeY) > 120
-          ? Math.atan2(this.snakeY, this.snakeX)
-          : Math.random() * Math.PI * 2;
-        this.nnExploreAngle = outwardBase + (Math.random() - 0.5) * 0.85;
+      // OUTWARD SPEEDRUN MODE (高速向外推進 + 邊衝邊打不戀戰!)
+      desiredAngle = this.nnExploreAngle + out.turnDelta * 0.18;
+      if (nearestEnemy) {
+        const eAng = Math.atan2(nearestEnemy.y - this.snakeY, nearestEnemy.x - this.snakeX);
+        this.aimAngle = eAng;
+        // If a mob is directly blocking our nose (< 195px), weave slightly around it while keeping outward momentum!
+        if (nearestEnemyD < 195) {
+          desiredAngle = eAng + (out.turnDelta >= 0 ? 0.85 : -0.85);
+        }
+      } else if (nearestItem && nearestItemD < 260 && isForwardOfOutward(nearestItem.x, nearestItem.y)) {
+        desiredAngle = Math.atan2(nearestItem.y - this.snakeY, nearestItem.x - this.snakeX);
+        this.aimAngle = desiredAngle;
+      } else {
+        this.aimAngle = desiredAngle;
       }
-      desiredAngle = this.nnExploreAngle + out.turnDelta * 0.22;
-      this.aimAngle = desiredAngle;
-      if (this.dashCooldown <= 0 && out.dashProb > 0.42) {
+      // Chain Turbo Dash aggressively whenever off cooldown for true outward speedrun velocity!
+      if (this.dashCooldown <= 0) {
         this.triggerDash();
       }
     }
