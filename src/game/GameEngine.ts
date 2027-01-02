@@ -112,6 +112,7 @@ export class GameEngine {
   public activeVoidRift: { id: string; x: number; y: number; radius: number; progress: number; timeLeft: number; maxTime: number } | null = null;
   public activeLeyline: { id: string; x: number; y: number; radius: number; progress: number; timeLeft: number; maxTime: number } | null = null;
   public currentBiome: BiomeDef = BIOMES.astral_plains;
+  private smoothBiomeRgba = { r: 16, g: 185, b: 129, a: 0.16 };
   public currentChunkX: number = 0;
   public currentChunkY: number = 0;
   public exploredChunkCount: number = 1;
@@ -2921,6 +2922,56 @@ export class GameEngine {
         rotSpeed = 0.025;
         movePattern = 'phalanx';
         break;
+
+      case 'geo_sawblade':
+        baseHp = 90 * hpScale;
+        speed = 148;
+        radius = 19;
+        color = '#fb923c'; // Blazing Orange Saw
+        damage = 24 * dmgScale;
+        rotSpeed = 0.22;
+        movePattern = 'sine';
+        break;
+
+      case 'geo_obelisk_turret':
+        baseHp = 145 * hpScale;
+        speed = 58;
+        radius = 21;
+        color = '#c084fc'; // Amethyst Obelisk
+        damage = 26 * dmgScale;
+        rotSpeed = 0.03;
+        movePattern = 'phalanx';
+        break;
+
+      case 'geo_crescent_wraith':
+        baseHp = 75 * hpScale;
+        speed = 165;
+        radius = 18;
+        color = '#f472b6'; // Lunar Rose Crescent
+        damage = 22 * dmgScale;
+        rotSpeed = 0.10;
+        movePattern = 'dive_dash';
+        break;
+
+      case 'geo_crystal_beetle':
+        baseHp = 165 * hpScale;
+        speed = 92;
+        radius = 22;
+        color = '#f59e0b'; // Armored Amber Beetle
+        damage = 28 * dmgScale;
+        rotSpeed = 0.04;
+        movePattern = 'direct';
+        break;
+
+      case 'geo_nova_orb':
+        baseHp = 110 * hpScale;
+        speed = 105;
+        radius = 19;
+        color = '#38bdf8'; // Astral Nova Core
+        damage = 25 * dmgScale;
+        rotSpeed = 0.09;
+        movePattern = 'orbit';
+        break;
     }
 
     // Bigger, bolder, more imposing & readable enemy silhouettes across all biomes!
@@ -4275,6 +4326,47 @@ export class GameEngine {
               source: 'enemy',
               duration: 2.6,
               shape: 'cross',
+              bulletPattern: 'linear',
+            });
+          }
+        }
+        // 7b. New Mob Synchronized Patterns (Sawblade, Obelisk, Crescent Wraith, Nova Orb)
+        else if (enemy.type === 'geo_sawblade' || enemy.type === 'geo_crescent_wraith') {
+          for (const dir of [-1, 1]) {
+            const shotA = inwardAngle + dir * 0.24;
+            this.projectiles.push({
+              id: Math.random().toString(),
+              x: enemy.x,
+              y: enemy.y,
+              vx: Math.cos(shotA) * 225,
+              vy: Math.sin(shotA) * 225,
+              radius: 7,
+              damage: enemy.damage * 0.9,
+              color: enemy.color,
+              source: 'enemy',
+              duration: 2.7,
+              shape: 'crescent',
+              bulletPattern: 'linear',
+            });
+          }
+        } else if (enemy.type === 'geo_obelisk_turret' || enemy.type === 'geo_nova_orb') {
+          const spokes = enemy.type === 'geo_nova_orb' ? 4 : 3;
+          for (let s = 0; s < spokes; s++) {
+            const sa = enemy.type === 'geo_nova_orb'
+              ? inwardAngle + (s / 4) * Math.PI * 2
+              : inwardAngle + (s - 1) * 0.28;
+            this.projectiles.push({
+              id: Math.random().toString(),
+              x: enemy.x,
+              y: enemy.y,
+              vx: Math.cos(sa) * 200,
+              vy: Math.sin(sa) * 200,
+              radius: 6.5,
+              damage: enemy.damage * 0.85,
+              color: enemy.color,
+              source: 'enemy',
+              duration: 2.8,
+              shape: 'diamond',
               bulletPattern: 'linear',
             });
           }
@@ -7156,12 +7248,24 @@ export class GameEngine {
     const time = performance.now() / 1000;
     ctx.save();
 
-    // Pass 1: Lightweight single-pass local biome ambient wash (prevents mobile GPU 2D layer corruption!)
-    const localBiome = this.currentBiome;
+    // Pass 1: Silky-smooth RGB cross-fading local biome ambient wash (zero snap, zero 25x GPU lag!)
+    const m = this.currentBiome.bgTint.match(/rgba?\(\s*([\d.]+)\s*,\s*([\d.]+)\s*,\s*([\d.]+)(?:\s*,\s*([\d.]+))?\s*\)/);
+    if (m) {
+      const tr = parseFloat(m[1]);
+      const tg = parseFloat(m[2]);
+      const tb = parseFloat(m[3]);
+      const ta = m[4] !== undefined ? parseFloat(m[4]) : 0.18;
+      const blend = 0.035;
+      this.smoothBiomeRgba.r += (tr - this.smoothBiomeRgba.r) * blend;
+      this.smoothBiomeRgba.g += (tg - this.smoothBiomeRgba.g) * blend;
+      this.smoothBiomeRgba.b += (tb - this.smoothBiomeRgba.b) * blend;
+      this.smoothBiomeRgba.a += (ta - this.smoothBiomeRgba.a) * blend;
+    }
+    const smoothTint = `rgba(${Math.round(this.smoothBiomeRgba.r)}, ${Math.round(this.smoothBiomeRgba.g)}, ${Math.round(this.smoothBiomeRgba.b)}, ${this.smoothBiomeRgba.a.toFixed(3)})`;
     const washR = CHUNK_SIZE * 1.15;
     const washGrad = ctx.createRadialGradient(this.cameraX, this.cameraY, washR * 0.08, this.cameraX, this.cameraY, washR);
-    washGrad.addColorStop(0, localBiome.bgTint);
-    washGrad.addColorStop(0.65, localBiome.bgTint);
+    washGrad.addColorStop(0, smoothTint);
+    washGrad.addColorStop(0.65, smoothTint);
     washGrad.addColorStop(1, 'rgba(0, 0, 0, 0)');
     ctx.fillStyle = washGrad;
     ctx.beginPath();
@@ -8946,6 +9050,105 @@ export class GameEngine {
     ctx.lineWidth = enemy.isElite ? 3 : 2;
 
     switch (enemy.type) {
+      case 'geo_sawblade': {
+        // 8-Toothed Spinning Buzzsaw Wheel + Glowing Hub
+        ctx.beginPath();
+        const teeth = 8;
+        for (let i = 0; i < teeth * 2; i++) {
+          const a = (i / (teeth * 2)) * Math.PI * 2;
+          const rad = i % 2 === 0 ? r * 1.08 : r * 0.62;
+          const px = Math.cos(a) * rad;
+          const py = Math.sin(a) * rad;
+          if (i === 0) ctx.moveTo(px, py);
+          else ctx.lineTo(px, py);
+        }
+        ctx.closePath();
+        ctx.fill();
+        ctx.stroke();
+        ctx.fillStyle = '#fef08a';
+        ctx.beginPath();
+        ctx.arc(0, 0, r * 0.28, 0, Math.PI * 2);
+        ctx.fill();
+        break;
+      }
+
+      case 'geo_obelisk_turret': {
+        // Tall Diamond Prism Obelisk with Glowing Rune Core
+        ctx.beginPath();
+        ctx.moveTo(0, -r * 1.18);
+        ctx.lineTo(r * 0.68, 0);
+        ctx.lineTo(0, r * 1.18);
+        ctx.lineTo(-r * 0.68, 0);
+        ctx.closePath();
+        ctx.fill();
+        ctx.stroke();
+        ctx.strokeStyle = '#ffffff';
+        ctx.lineWidth = 1.8;
+        ctx.strokeRect(-r * 0.26, -r * 0.26, r * 0.52, r * 0.52);
+        break;
+      }
+
+      case 'geo_crescent_wraith': {
+        // Sleek Swept Lunar Crescent Blade
+        ctx.beginPath();
+        ctx.arc(0, 0, r, -Math.PI * 0.72, Math.PI * 0.72, false);
+        ctx.quadraticCurveTo(r * 0.15, 0, Math.cos(-Math.PI * 0.72) * r, Math.sin(-Math.PI * 0.72) * r);
+        ctx.closePath();
+        ctx.fill();
+        ctx.stroke();
+        ctx.fillStyle = '#ffffff';
+        ctx.beginPath();
+        ctx.arc(r * 0.36, 0, r * 0.16, 0, Math.PI * 2);
+        ctx.fill();
+        break;
+      }
+
+      case 'geo_crystal_beetle': {
+        // Armored Crystal Beetle Shell + Twin Glowing Mandibles
+        ctx.beginPath();
+        ctx.ellipse(0, 0, r * 0.86, r * 0.68, 0, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+        // Twin front mandibles
+        ctx.strokeStyle = '#fef08a';
+        ctx.lineWidth = 3;
+        ctx.beginPath();
+        ctx.moveTo(r * 0.65, -r * 0.28);
+        ctx.lineTo(r * 1.15, -r * 0.12);
+        ctx.moveTo(r * 0.65, r * 0.28);
+        ctx.lineTo(r * 1.15, r * 0.12);
+        ctx.stroke();
+        // Dorsal ridge line
+        ctx.strokeStyle = '#ffffffaa';
+        ctx.lineWidth = 1.5;
+        ctx.beginPath();
+        ctx.moveTo(-r * 0.7, 0);
+        ctx.lineTo(r * 0.65, 0);
+        ctx.stroke();
+        break;
+      }
+
+      case 'geo_nova_orb': {
+        // Ringed Star-Nova Core + 4 Orbiting Mini-Satellites
+        ctx.beginPath();
+        ctx.arc(0, 0, r * 0.62, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+        ctx.strokeStyle = '#ffffffaa';
+        ctx.lineWidth = 1.8;
+        ctx.beginPath();
+        ctx.arc(0, 0, r * 1.02, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.fillStyle = '#fef08a';
+        for (let k = 0; k < 4; k++) {
+          const ka = (k / 4) * Math.PI * 2 + time * 2.4;
+          ctx.beginPath();
+          ctx.arc(Math.cos(ka) * r * 1.02, Math.sin(ka) * r * 1.02, r * 0.17, 0, Math.PI * 2);
+          ctx.fill();
+        }
+        break;
+      }
+
       case 'geo_triangle': {
         // Equilateral triangle
         ctx.beginPath();
