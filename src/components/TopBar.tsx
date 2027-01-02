@@ -94,20 +94,20 @@ export const TopBar: React.FC<TopBarProps> = ({
           戰場防衛
         </button>
         <button
-          onClick={() => onNavigate('GACHA')}
-          className={`hover:text-slate-100 transition-colors cursor-pointer ${
-            gameState === 'GACHA' ? 'text-cyan-400' : ''
-          }`}
-        >
-          輪盤軍備
-        </button>
-        <button
           onClick={() => onNavigate('HANGAR')}
           className={`hover:text-slate-100 transition-colors cursor-pointer ${
             gameState === 'HANGAR' ? 'text-cyan-400' : ''
           }`}
         >
-          機庫整備
+          六邊形機庫整備
+        </button>
+        <button
+          onClick={() => onNavigate('GACHA')}
+          className={`hover:text-slate-100 transition-colors cursor-pointer ${
+            gameState === 'GACHA' ? 'text-cyan-400' : ''
+          }`}
+        >
+          星穹輪盤召喚
         </button>
         <button
           onClick={() => onNavigate('CODEX')}

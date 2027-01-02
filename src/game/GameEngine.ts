@@ -4207,47 +4207,49 @@ export class GameEngine {
       }
 
       // Only fire salvo if aggroed and within combat range!
+      // Unified Attack Target: ALL aggroed mobs aim cleanly at the Snake Head so trajectories are crisp & readable
       if (shouldFireSalvo && !isStunned && enemy.aggroed && distToSnake <= 920) {
+        const aimToHead = Math.atan2(this.snakeY - enemy.y, this.snakeX - enemy.x);
         if (!playedSalvoSound && this.enemies.length > 0) {
           sound.playSynchronizedSalvo();
           playedSalvoSound = true;
         }
 
-        // Elite Synchronized Focused 3-Shot Spear Burst (directional, NOT 360 radial spam!)
+        // Elite Synchronized Focused 3-Shot Spear Burst (tight, unified toward snake head)
         if (enemy.isElite && !enemy.isBoss && !enemy.spikyBody && !enemy.isBomber) {
           for (let s = -1; s <= 1; s++) {
-            const pa = inwardAngle + s * 0.18;
+            const pa = aimToHead + s * 0.11;
             this.projectiles.push({
               id: Math.random().toString(),
               x: enemy.x,
               y: enemy.y,
-              vx: Math.cos(pa) * 255,
-              vy: Math.sin(pa) * 255,
-              radius: 7.5,
+              vx: Math.cos(pa) * 245,
+              vy: Math.sin(pa) * 245,
+              radius: 11,
               damage: enemy.damage * 0.95,
               color: s === 0 ? '#ef4444' : '#dc2626',
               source: 'enemy',
-              duration: 2.6,
+              duration: 2.7,
               shape: 'shard',
               bulletPattern: 'linear',
             });
           }
           if (this.slashArcs.length < 18) {
-            this.slashArcs.push({ x: enemy.x, y: enemy.y, angle: inwardAngle, radius: enemy.radius * 1.9, life: 0.22, maxLife: 0.22, color: '#ef4444' });
+            this.slashArcs.push({ x: enemy.x, y: enemy.y, angle: aimToHead, radius: enemy.radius * 1.9, life: 0.22, maxLife: 0.22, color: '#ef4444' });
           }
         }
 
-        // 1. Pentagon: 3-way geometric dart shotgun spread
+        // 1. Pentagon: Tight focused twin-or-triple spear volley aimed at snake head
         if (enemy.type === 'geo_pentagon') {
           for (let s = -1; s <= 1; s++) {
-            const shotA = inwardAngle + s * 0.22;
+            const shotA = aimToHead + s * 0.13;
             this.projectiles.push({
               id: Math.random().toString(),
               x: enemy.x,
               y: enemy.y,
-              vx: Math.cos(shotA) * 230,
-              vy: Math.sin(shotA) * 230,
-              radius: 6,
+              vx: Math.cos(shotA) * 225,
+              vy: Math.sin(shotA) * 225,
+              radius: 10,
               damage: enemy.damage,
               color: '#f43f5e',
               source: 'enemy',
@@ -4257,36 +4259,32 @@ export class GameEngine {
             });
           }
         }
-        // 2. Vortex Triangle: Shoots twin crescent shuriken darts
+        // 2. Vortex Triangle: Single large crisp crescent blade aimed straight at snake head (no chaotic spiral spam)
         else if (enemy.type === 'geo_vortex_triangle') {
-          for (const dir of [-1, 1]) {
-            const shotA = inwardAngle + dir * 0.28;
-            this.projectiles.push({
-              id: Math.random().toString(),
-              x: enemy.x,
-              y: enemy.y,
-              vx: Math.cos(shotA) * 210,
-              vy: Math.sin(shotA) * 210,
-              radius: 8,
-              damage: enemy.damage * 0.9,
-              color: '#ef4444',
-              source: 'enemy',
-              duration: 3.0,
-              shape: 'crescent',
-              bulletPattern: 'spiral',
-              curveSpeed: dir * 2.0,
-            });
-          }
+          this.projectiles.push({
+            id: Math.random().toString(),
+            x: enemy.x,
+            y: enemy.y,
+            vx: Math.cos(aimToHead) * 235,
+            vy: Math.sin(aimToHead) * 235,
+            radius: 12.5,
+            damage: enemy.damage * 1.0,
+            color: '#ef4444',
+            source: 'enemy',
+            duration: 3.0,
+            shape: 'crescent',
+            bulletPattern: 'linear',
+          });
         }
-        // 3. Pulsar Ring: Emits expanding ring shockwave wave inward
+        // 3. Pulsar Ring: Large high-visibility crimson shockwave ring aimed at snake head
         else if (enemy.type === 'geo_pulsar_ring') {
           this.projectiles.push({
             id: Math.random().toString(),
             x: enemy.x,
             y: enemy.y,
-            vx: Math.cos(inwardAngle) * 95,
-            vy: Math.sin(inwardAngle) * 95,
-            radius: 14,
+            vx: Math.cos(aimToHead) * 140,
+            vy: Math.sin(aimToHead) * 140,
+            radius: 18,
             damage: enemy.damage * 1.3,
             color: '#e11d48',
             source: 'enemy',
@@ -4295,150 +4293,143 @@ export class GameEngine {
             bulletPattern: 'ring',
           });
         }
-        // 4. Prism Dart: Fires supersonic twin accelerating rail-shards inward
+        // 4. Prism Dart: Parallel twin crimson lances aimed straight at snake head
         else if (enemy.type === 'geo_prism_dart') {
-          for (const off of [-7, 7]) {
-            const perpA = inwardAngle + Math.PI / 2;
+          for (const off of [-10, 10]) {
+            const perpA = aimToHead + Math.PI / 2;
             const sx = enemy.x + Math.cos(perpA) * off;
             const sy = enemy.y + Math.sin(perpA) * off;
             this.projectiles.push({
               id: Math.random().toString(),
               x: sx,
               y: sy,
-              vx: Math.cos(inwardAngle) * 210,
-              vy: Math.sin(inwardAngle) * 210,
-              radius: 6,
+              vx: Math.cos(aimToHead) * 230,
+              vy: Math.sin(aimToHead) * 230,
+              radius: 10,
               damage: enemy.damage * 1.1,
               color: '#dc2626',
               source: 'enemy',
-              duration: 2.4,
+              duration: 2.5,
               shape: 'shard',
               bulletPattern: 'linear',
             });
           }
         }
-        // 5. Helix Spiral: Fires dual sine-wave undulating plasma orbs inward
+        // 5. Helix Spiral: Single large bright twin-core orb aimed cleanly at snake head (no zigzag clutter)
         else if (enemy.type === 'geo_helix_spiral') {
-          for (const freqMult of [-1, 1]) {
-            this.projectiles.push({
-              id: Math.random().toString(),
-              x: enemy.x,
-              y: enemy.y,
-              vx: Math.cos(inwardAngle) * 190,
-              vy: Math.sin(inwardAngle) * 190,
-              baseVx: Math.cos(inwardAngle) * 190,
-              baseVy: Math.sin(inwardAngle) * 190,
-              radius: 7,
-              damage: enemy.damage,
-              color: '#fb7185',
-              source: 'enemy',
-              duration: 3.0,
-              shape: 'helix_orb',
-              bulletPattern: 'sine',
-              amplitude: 100 * freqMult,
-              frequency: 6.0,
-            });
-          }
+          this.projectiles.push({
+            id: Math.random().toString(),
+            x: enemy.x,
+            y: enemy.y,
+            vx: Math.cos(aimToHead) * 215,
+            vy: Math.sin(aimToHead) * 215,
+            radius: 12,
+            damage: enemy.damage * 1.1,
+            color: '#f43f5e',
+            source: 'enemy',
+            duration: 3.0,
+            shape: 'helix_orb',
+            bulletPattern: 'linear',
+          });
         }
-        // 6. Monolith Sentinel Cube: Spiky melee guard — focused forward shock-lunge (no 4-way radial!)
+        // 6. Monolith Sentinel Cube: Spiky melee guard — focused forward shock-lunge toward snake head
         else if (enemy.type === 'geo_cube_sentinel') {
-          enemy.kbVx = Math.cos(inwardAngle) * 340;
-          enemy.kbVy = Math.sin(inwardAngle) * 340;
-          this.slashArcs.push({ x: enemy.x, y: enemy.y, angle: inwardAngle, radius: enemy.radius * 1.8, life: 0.22, maxLife: 0.22, color: '#ef4444' });
+          enemy.kbVx = Math.cos(aimToHead) * 340;
+          enemy.kbVy = Math.sin(aimToHead) * 340;
+          this.slashArcs.push({ x: enemy.x, y: enemy.y, angle: aimToHead, radius: enemy.radius * 1.8, life: 0.22, maxLife: 0.22, color: '#ef4444' });
         }
         // 7b. Distinct Mob Attack Styles (NO radial all-around bullet spam!)
         else if (enemy.type === 'geo_sawblade' || enemy.type === 'geo_crystal_beetle') {
-          // Spiky Melee Rush: lunges aggressively toward the snake with spinning spikes!
+          // Spiky Melee Rush: lunges aggressively toward the snake head with spinning spikes!
           const rushSpd = enemy.type === 'geo_sawblade' ? 460 : 380;
-          enemy.kbVx = Math.cos(inwardAngle) * rushSpd;
-          enemy.kbVy = Math.sin(inwardAngle) * rushSpd;
-          this.slashArcs.push({ x: enemy.x, y: enemy.y, angle: inwardAngle, radius: enemy.radius * 1.7, life: 0.24, maxLife: 0.24, color: enemy.color });
+          enemy.kbVx = Math.cos(aimToHead) * rushSpd;
+          enemy.kbVy = Math.sin(aimToHead) * rushSpd;
+          this.slashArcs.push({ x: enemy.x, y: enemy.y, angle: aimToHead, radius: enemy.radius * 1.7, life: 0.24, maxLife: 0.24, color: enemy.color });
         } else if (enemy.type === 'geo_crescent_wraith') {
-          // Swooping curving boomerang crescent blade aimed at the snake!
+          // Large focused crimson crescent blade aimed straight at snake head!
           this.projectiles.push({
             id: Math.random().toString(),
             x: enemy.x,
             y: enemy.y,
-            vx: Math.cos(inwardAngle) * 265,
-            vy: Math.sin(inwardAngle) * 265,
-            radius: 10,
+            vx: Math.cos(aimToHead) * 265,
+            vy: Math.sin(aimToHead) * 265,
+            radius: 13.5,
             damage: enemy.damage * 1.1,
             color: '#e11d48',
             source: 'enemy',
-            duration: 2.5,
+            duration: 2.6,
             shape: 'crescent',
-            bulletPattern: 'spiral',
-            curveSpeed: 1.4 * (enemy.orbitDirection || 1),
+            bulletPattern: 'linear',
           });
         } else if (enemy.type === 'geo_obelisk_turret') {
-          // Focused high-speed sniper rail-lance (single straight piercing beam toward snake!)
+          // Focused high-speed sniper rail-lance (single large piercing crimson spear toward snake head!)
           this.projectiles.push({
             id: Math.random().toString(),
             x: enemy.x,
             y: enemy.y,
-            vx: Math.cos(inwardAngle) * 410,
-            vy: Math.sin(inwardAngle) * 410,
-            radius: 7,
+            vx: Math.cos(aimToHead) * 390,
+            vy: Math.sin(aimToHead) * 390,
+            radius: 11.5,
             damage: enemy.damage * 1.25,
             color: '#dc2626',
             source: 'enemy',
-            duration: 2.2,
+            duration: 2.3,
             shape: 'shard',
             bulletPattern: 'linear',
           });
         } else if (enemy.isBomber) {
-          // Suicide bombers sprint forward faster on the beat instead of shooting!
-          enemy.kbVx = Math.cos(inwardAngle) * 260;
-          enemy.kbVy = Math.sin(inwardAngle) * 260;
+          // Suicide bombers sprint forward faster toward snake head on the beat!
+          enemy.kbVx = Math.cos(aimToHead) * 260;
+          enemy.kbVy = Math.sin(aimToHead) * 260;
         }
-        // 7. Octagon Juggernaut: Fires cluster split mortar shell inward
+        // 7. Octagon Juggernaut: Fires large heavy mortar shell directly at snake head
         else if (enemy.type === 'geo_octagon') {
           this.projectiles.push({
             id: Math.random().toString(),
             x: enemy.x,
             y: enemy.y,
-            vx: Math.cos(inwardAngle) * 170,
-            vy: Math.sin(inwardAngle) * 170,
-            radius: 11,
+            vx: Math.cos(aimToHead) * 185,
+            vy: Math.sin(aimToHead) * 185,
+            radius: 14.5,
             damage: enemy.damage * 1.5,
             color: '#b91c1c',
             source: 'enemy',
-            duration: 2.8,
+            duration: 2.9,
             shape: 'diamond',
             bulletPattern: 'cluster_split',
-            splitTimer: 0.85,
+            splitTimer: 0.9,
           });
         }
-        // 8. Triangle: Fast razor needle inward
+        // 8. Triangle: Large clear crimson razor needle aimed at snake head
         else if (enemy.type === 'geo_triangle') {
           this.projectiles.push({
             id: Math.random().toString(),
             x: enemy.x,
             y: enemy.y,
-            vx: Math.cos(inwardAngle) * 230,
-            vy: Math.sin(inwardAngle) * 230,
-            radius: 5,
-            damage: enemy.damage * 0.8,
+            vx: Math.cos(aimToHead) * 235,
+            vy: Math.sin(aimToHead) * 235,
+            radius: 10,
+            damage: enemy.damage * 0.85,
             color: '#ef4444',
             source: 'enemy',
-            duration: 2.2,
+            duration: 2.4,
             shape: 'shard',
             bulletPattern: 'linear',
           });
         }
-        // 9. Boss Synchronized Super-Attacks
+        // 9. Boss Synchronized Super-Attacks (Large, high-visibility readable crimson formations)
         else if (enemy.isBoss) {
           if (enemy.type === 'boss_tesseract' || enemy.type === 'boss_icosahedron' || enemy.type === 'boss_hyper_ring' || enemy.type === 'boss_prism_monolith') {
             for (let b = 0; b < 12; b++) {
-              const bAngle = inwardAngle + (b / 12) * Math.PI * 2;
+              const bAngle = aimToHead + (b / 12) * Math.PI * 2;
               this.projectiles.push({
                 id: Math.random().toString(),
                 x: enemy.x,
                 y: enemy.y,
-                vx: Math.cos(bAngle) * 210,
-                vy: Math.sin(bAngle) * 210,
-                radius: 8,
-                damage: enemy.damage * 0.8,
+                vx: Math.cos(bAngle) * 215,
+                vy: Math.sin(bAngle) * 215,
+                radius: 11.5,
+                damage: enemy.damage * 0.85,
                 color: '#f43f5e',
                 source: 'enemy',
                 duration: 3.5,
@@ -4447,34 +4438,33 @@ export class GameEngine {
               });
             }
           } else if (enemy.type === 'boss_void_star') {
-            for (let s = 0; s < 16; s++) {
-              const bAngle = inwardAngle + (s / 16) * Math.PI * 2;
+            for (let s = 0; s < 14; s++) {
+              const bAngle = aimToHead + (s / 14) * Math.PI * 2;
               this.projectiles.push({
                 id: Math.random().toString(),
                 x: enemy.x,
                 y: enemy.y,
-                vx: Math.cos(bAngle) * 230,
-                vy: Math.sin(bAngle) * 230,
-                radius: 9,
+                vx: Math.cos(bAngle) * 225,
+                vy: Math.sin(bAngle) * 225,
+                radius: 12,
                 damage: enemy.damage,
                 color: '#e11d48',
                 source: 'enemy',
                 duration: 3.6,
                 shape: 'helix_orb',
-                bulletPattern: 'spiral',
-                curveSpeed: 0.8,
+                bulletPattern: 'linear',
               });
             }
           } else if (enemy.type === 'boss_world_eater') {
-            for (let s = 0; s < 20; s++) {
-              const bAngle = inwardAngle + (s / 20) * Math.PI * 2;
+            for (let s = 0; s < 16; s++) {
+              const bAngle = aimToHead + (s / 16) * Math.PI * 2;
               this.projectiles.push({
                 id: Math.random().toString(),
                 x: enemy.x,
                 y: enemy.y,
-                vx: Math.cos(bAngle) * 220,
-                vy: Math.sin(bAngle) * 220,
-                radius: 10,
+                vx: Math.cos(bAngle) * 225,
+                vy: Math.sin(bAngle) * 225,
+                radius: 13,
                 damage: enemy.damage,
                 color: '#dc2626',
                 source: 'enemy',
@@ -7267,13 +7257,18 @@ export class GameEngine {
   }
 
   private drawArena(ctx: CanvasRenderingContext2D, _isBossWave: boolean = false) {
-    // Clean, GPU-safe Biome Ground Wash + Rich 2.5D Terrain Obstacles (zero 25x giant gradient layer overflow!)
-    const pcx = this.currentChunkX;
-    const pcy = this.currentChunkY;
+    // Seamless, GPU-safe Full-Viewport Biome Ground Wash + Camera-Centered 5x5 Chunk Terrain Coverage
+    const bounds = this.getVisibleBounds();
+    const visW = bounds.maxX - bounds.minX;
+    const visH = bounds.maxY - bounds.minY;
+    const camCx = Math.floor(this.cameraX / CHUNK_SIZE);
+    const camCy = Math.floor(this.cameraY / CHUNK_SIZE);
+    this.currentChunkX = Math.floor(this.snakeX / CHUNK_SIZE);
+    this.currentChunkY = Math.floor(this.snakeY / CHUNK_SIZE);
     const time = performance.now() / 1000;
     ctx.save();
 
-    // Pass 1: Silky-smooth RGB cross-fading local biome ambient wash (zero snap, zero 25x GPU lag!)
+    // Pass 1: Silky-smooth RGB cross-fading full-viewport biome ambient wash (zero cutoff edge at any zoom!)
     const m = this.currentBiome.bgTint.match(/rgba?\(\s*([\d.]+)\s*,\s*([\d.]+)\s*,\s*([\d.]+)(?:\s*,\s*([\d.]+))?\s*\)/);
     if (m) {
       const tr = parseFloat(m[1]);
@@ -7287,23 +7282,31 @@ export class GameEngine {
       this.smoothBiomeRgba.a += (ta - this.smoothBiomeRgba.a) * blend;
     }
     const smoothTint = `rgba(${Math.round(this.smoothBiomeRgba.r)}, ${Math.round(this.smoothBiomeRgba.g)}, ${Math.round(this.smoothBiomeRgba.b)}, ${this.smoothBiomeRgba.a.toFixed(3)})`;
-    const washR = CHUNK_SIZE * 1.15;
+    const smoothEdge = `rgba(${Math.round(this.smoothBiomeRgba.r)}, ${Math.round(this.smoothBiomeRgba.g)}, ${Math.round(this.smoothBiomeRgba.b)}, ${(this.smoothBiomeRgba.a * 0.45).toFixed(3)})`;
+    const washR = Math.max(CHUNK_SIZE * 1.35, Math.hypot(visW, visH) * 0.72);
     const washGrad = ctx.createRadialGradient(this.cameraX, this.cameraY, washR * 0.08, this.cameraX, this.cameraY, washR);
     washGrad.addColorStop(0, smoothTint);
-    washGrad.addColorStop(0.65, smoothTint);
-    washGrad.addColorStop(1, 'rgba(0, 0, 0, 0)');
+    washGrad.addColorStop(0.7, smoothTint);
+    washGrad.addColorStop(1, smoothEdge);
     ctx.fillStyle = washGrad;
-    ctx.beginPath();
-    ctx.arc(this.cameraX, this.cameraY, washR, 0, Math.PI * 2);
-    ctx.fill();
+    ctx.fillRect(bounds.minX - 240, bounds.minY - 240, visW + 480, visH + 480);
 
-    // Pass 2: Distinct 2.5D Terrain Landforms & Obstacles per nearby Chunk (-1..1 = 9 chunks, crisp & fast!)
-    for (let dy = -1; dy <= 1; dy++) {
-      for (let dx = -1; dx <= 1; dx++) {
-        const ch = this.chunks.get(`${pcx + dx},${pcy + dy}`);
+    // Pass 2: Distinct 2.5D Terrain Landforms & Obstacles across camera-centered 5x5 chunks with strict viewport culling
+    for (let dy = -2; dy <= 2; dy++) {
+      for (let dx = -2; dx <= 2; dx++) {
+        const ch = this.getOrCreateChunk(camCx + dx, camCy + dy);
         if (!ch) continue;
 
         for (const tf of ch.terrain) {
+          const pad = tf.radius + 90;
+          if (
+            tf.x + pad < bounds.minX ||
+            tf.x - pad > bounds.maxX ||
+            tf.y + pad < bounds.minY ||
+            tf.y - pad > bounds.maxY
+          ) {
+            continue;
+          }
           ctx.save();
           ctx.translate(tf.x, tf.y);
           ctx.rotate(tf.rotation);
@@ -7493,11 +7496,11 @@ export class GameEngine {
 
   private drawAbyssLandmarks(ctx: CanvasRenderingContext2D) {
     const time = performance.now() / 1000;
-    const pcx = this.currentChunkX;
-    const pcy = this.currentChunkY;
+    const pcx = Math.floor(this.cameraX / CHUNK_SIZE);
+    const pcy = Math.floor(this.cameraY / CHUNK_SIZE);
     ctx.save();
 
-    // Render all Procedural Structures & Chests in nearby chunks
+    // Render all Procedural Structures & Chests in camera-centered 5x5 chunks
     for (let dy = -2; dy <= 2; dy++) {
       for (let dx = -2; dx <= 2; dx++) {
         const ch = this.chunks.get(`${pcx + dx},${pcy + dy}`);
@@ -9773,7 +9776,21 @@ export class GameEngine {
       }
 
       ctx.save();
+      ctx.globalAlpha = p.source === 'enemy' ? 0.96 : 0.65;
       ctx.translate(p.x, p.y);
+
+      if (p.source === 'enemy') {
+        // High-contrast enemy threat halo so enemy bullets are unmistakably clear from player shots
+        ctx.fillStyle = 'rgba(220, 38, 38, 0.34)';
+        ctx.beginPath();
+        ctx.arc(0, 0, p.radius * 1.48, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.strokeStyle = '#fef2f2';
+        ctx.lineWidth = 1.6;
+        ctx.beginPath();
+        ctx.arc(0, 0, p.radius * 1.15, 0, Math.PI * 2);
+        ctx.stroke();
+      }
 
       if (p.isLaser && p.laserEndX !== undefined && p.laserEndY !== undefined) {
         ctx.restore();

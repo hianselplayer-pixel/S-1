@@ -1,4 +1,4 @@
-/**
+﻿/**
  * @license
  * SPDX-License-Identifier: Apache-2.0
  */
@@ -7,20 +7,7 @@ import React, { useState, useEffect, useRef } from 'react';
 import {
   X,
   Sparkles,
-  Zap,
-  Shield,
-  Crosshair,
-  Flame,
-  Award,
-  ChevronRight,
-  RefreshCw,
-  Box,
-  Disc,
-  Snowflake,
   Hexagon,
-  CheckCircle,
-  Plus,
-  Radio,
   Star,
 } from 'lucide-react';
 import { GachaInventory, Rarity, RARITY_CONFIG, SerpentAvatar, Talisman } from '../types/gacha';
@@ -28,10 +15,6 @@ import {
   SERPENT_AVATARS,
   TALISMANS,
   calculateCombatPower,
-  computeOptimalTalismanLoadout,
-  getCombinedGachaStats,
-  getCombinedHexStats,
-  getTalismanProfile,
 } from '../game/gachaCatalog';
 import { sound } from '../utils/audio';
 
@@ -41,6 +24,7 @@ interface GachaModalProps {
   onUpdateInventory: (updater: (prev: GachaInventory) => GachaInventory) => void;
   onDeductScrap: (amount: number) => boolean;
   onAddScrap: (amount: number) => void;
+  onOpenHangar: () => void;
   onClose: () => void;
 }
 
@@ -50,9 +34,9 @@ export const GachaModal: React.FC<GachaModalProps> = ({
   onUpdateInventory,
   onDeductScrap,
   onAddScrap,
+  onOpenHangar,
   onClose,
 }) => {
-  const [activeTab, setActiveTab] = useState<'ROLL' | 'ARMORY'>('ROLL');
   const [isRolling, setIsRolling] = useState<boolean>(false);
   const [showCinema, setShowCinema] = useState<boolean>(false);
   const [cinemaDone, setCinemaDone] = useState<boolean>(false);
@@ -60,7 +44,6 @@ export const GachaModal: React.FC<GachaModalProps> = ({
   const [wheelColor, setWheelColor] = useState<string>('#38bdf8');
   const [wheelBurst, setWheelBurst] = useState<boolean>(false);
   const [wheelHighlightItem, setWheelHighlightItem] = useState<{ name: string; rarity: Rarity; isAvatar: boolean } | null>(null);
-  const [autoEquipMsg, setAutoEquipMsg] = useState<string | null>(null);
   const [pullResults, setPullResults] = useState<Array<{ item: SerpentAvatar | Talisman; isNew: boolean; level: number }>>([]);
 
   const rollTimerRef = useRef<number | null>(null);
@@ -99,26 +82,10 @@ export const GachaModal: React.FC<GachaModalProps> = ({
     );
   };
 
-  const handleAutoEquipBest = () => {
-    const best = computeOptimalTalismanLoadout(inventory, MAX_TALISMAN_SLOTS);
-    if (best.equippedTalismans.length === 0) return;
-    onUpdateInventory((prev) => ({
-      ...prev,
-      equippedTalismans: best.equippedTalismans,
-    }));
-    sound.playLevelUp();
-    const comboNames = best.activeCombos.map((c) => c.name.replace(/^.*?：/, '')).slice(0, 3).join('、');
-    setAutoEquipMsg(
-      `🤖 已自動配裝最強組合！有效火力 ×${best.effectiveDpsMult.toFixed(2)} · 啟動 ${best.activeCombos.length} 條連鎖符文${comboNames ? `（${comboNames}）` : ''}`
-    );
-  };
-
   const totalCP = calculateCombatPower(inventory);
-  const combinedStats = getCombinedGachaStats(inventory);
 
   const PULL_COST_1X = 50;
   const PULL_COST_10X = 450;
-  const MAX_TALISMAN_SLOTS = 6;
 
   // Cleanup on unmount
   useEffect(() => {
@@ -129,7 +96,7 @@ export const GachaModal: React.FC<GachaModalProps> = ({
 
   // Idle twinkling nebula canvas when not actively rolling
   useEffect(() => {
-    if (isRolling || activeTab !== 'ROLL') return;
+    if (isRolling) return;
     const canvas = starCanvasRef.current;
     if (!canvas) return;
     const ctx = canvas.getContext('2d');
@@ -177,7 +144,7 @@ export const GachaModal: React.FC<GachaModalProps> = ({
     };
     rafId = requestAnimationFrame(drawIdle);
     return () => cancelAnimationFrame(rafId);
-  }, [isRolling, activeTab, wheelColor]);
+  }, [isRolling, wheelColor]);
 
   const handleRoll = (count: 1 | 10) => {
     const cost = count === 1 ? PULL_COST_1X : PULL_COST_10X;
@@ -917,47 +884,6 @@ export const GachaModal: React.FC<GachaModalProps> = ({
     rollTimerRef.current = requestAnimationFrame(animateStarPluck);
   };
 
-  const handleEquipAvatar = (avatarId: string) => {
-    onUpdateInventory((prev) => ({
-      ...prev,
-      equippedAvatar: avatarId,
-    }));
-    sound.playPickup();
-  };
-
-  const handleToggleTalisman = (talismanId: string) => {
-    onUpdateInventory((prev) => {
-      const idx = prev.equippedTalismans.indexOf(talismanId);
-      if (idx !== -1) {
-        // Unequip one instance
-        const next = [...prev.equippedTalismans];
-        next.splice(idx, 1);
-        return { ...prev, equippedTalismans: next };
-      }
-      if (prev.equippedTalismans.length >= MAX_TALISMAN_SLOTS) {
-        // Replace first
-        return {
-          ...prev,
-          equippedTalismans: [...prev.equippedTalismans.slice(1), talismanId],
-        };
-      }
-      return {
-        ...prev,
-        equippedTalismans: [...prev.equippedTalismans, talismanId],
-      };
-    });
-    sound.playPickup();
-  };
-
-  const handleRemoveTalismanAt = (slotIdx: number) => {
-    onUpdateInventory((prev) => {
-      const next = [...prev.equippedTalismans];
-      next.splice(slotIdx, 1);
-      return { ...prev, equippedTalismans: next };
-    });
-    sound.playPickup();
-  };
-
   const currentAvatar = SERPENT_AVATARS[inventory.equippedAvatar] || SERPENT_AVATARS.vanguard_striker;
   const avatarRarityConfig = RARITY_CONFIG[currentAvatar.rarity];
 
@@ -965,7 +891,7 @@ export const GachaModal: React.FC<GachaModalProps> = ({
     <div className="fixed inset-0 z-50 flex items-center justify-center p-2 sm:p-5 bg-slate-950/85 backdrop-blur-md select-none animate-in fade-in duration-200">
       <div className="relative w-full max-w-4xl max-h-[94dvh] flex flex-col bg-slate-900 border border-slate-800 rounded-2xl shadow-2xl overflow-hidden">
         {/* Header Bar */}
-        <div className="flex items-center justify-between px-6 py-3.5 border-b border-slate-800 bg-slate-950/60">
+        <div className="flex flex-wrap items-center justify-between gap-3 px-5 sm:px-6 py-3.5 border-b border-slate-800 bg-slate-950/70">
           <div className="flex items-center gap-3">
             <div
               className="p-2 rounded-xl border"
@@ -978,8 +904,8 @@ export const GachaModal: React.FC<GachaModalProps> = ({
               <Sparkles className="w-5 h-5" />
             </div>
             <div>
-              <h2 className="text-base sm:text-lg font-bold text-slate-100 flex items-center gap-2">
-                <span>量子軍備庫 · 輪盤召喚</span>
+              <h2 className="text-base sm:text-lg font-black text-slate-100 flex items-center gap-2">
+                <span>星穹輪盤召喚</span>
                 <span
                   className="text-xs px-2.5 py-0.5 rounded-full font-mono font-bold"
                   style={{
@@ -992,17 +918,25 @@ export const GachaModal: React.FC<GachaModalProps> = ({
                 </span>
               </h2>
               <p className="text-xs text-slate-400">
-                抽取高階作戰巨蛇機型與遠古幾何護符，重複抽取直接突破升星，自由換裝大幅強化！
+                摘星召喚高階巨蛇機甲與遠古幾何符文，重複自動升星突破！
               </p>
             </div>
           </div>
 
-          <div className="flex items-center gap-4">
+          <div className="flex items-center gap-2.5">
             <div className="flex items-center gap-1.5 px-3 py-1.5 bg-slate-900 border border-slate-700 rounded-lg text-xs font-mono text-amber-400">
               <Sparkles className="w-3.5 h-3.5" />
               <span className="font-bold">{scrapCount}</span>
               <span className="text-slate-500 text-[10px]">零件</span>
             </div>
+
+            <button
+              onClick={onOpenHangar}
+              className="px-3 py-1.5 rounded-lg bg-cyan-500/15 hover:bg-cyan-500/25 border border-cyan-400/50 text-cyan-200 text-xs font-bold flex items-center gap-1.5 transition-all cursor-pointer"
+            >
+              <Hexagon className="w-3.5 h-3.5 text-cyan-300" />
+              <span>六邊形機庫整備</span>
+            </button>
 
             <button
               onClick={onClose}
@@ -1013,37 +947,9 @@ export const GachaModal: React.FC<GachaModalProps> = ({
           </div>
         </div>
 
-        {/* Tab Navigator */}
-        <div className="flex items-center px-6 pt-3 border-b border-slate-800/80 bg-slate-950/20 gap-3">
-          <button
-            onClick={() => setActiveTab('ROLL')}
-            className={`pb-3 px-3 text-xs sm:text-sm font-bold flex items-center gap-2 border-b-2 transition-all cursor-pointer ${
-              activeTab === 'ROLL'
-                ? 'border-cyan-400 text-cyan-400'
-                : 'border-transparent text-slate-400 hover:text-slate-200'
-            }`}
-          >
-            <RefreshCw className={`w-4 h-4 ${isRolling ? 'animate-spin' : ''}`} />
-            <span>量子滾輪抽取</span>
-          </button>
-
-          <button
-            onClick={() => setActiveTab('ARMORY')}
-            className={`pb-3 px-3 text-xs sm:text-sm font-bold flex items-center gap-2 border-b-2 transition-all cursor-pointer ${
-              activeTab === 'ARMORY'
-                ? 'border-cyan-400 text-cyan-400'
-                : 'border-transparent text-slate-400 hover:text-slate-200'
-            }`}
-          >
-            <Shield className="w-4 h-4 text-emerald-400" />
-            <span>裝備與外觀庫 ({inventory.ownedAvatars.length} 機型 · 6 護符欄位)</span>
-          </button>
-        </div>
-
-        {/* Body View Area */}
+        {/* Body View Area (Standalone Star-Plucking Summon) */}
         <div className="flex-1 p-5 overflow-y-auto space-y-6">
-          {activeTab === 'ROLL' && (
-            <div className="flex flex-col items-center">
+          <div className="flex flex-col items-center">
               {/* Rarity Level Legend Bar */}
               <div className="flex items-center gap-2 sm:gap-4 mb-4 text-[11px] font-mono">
                 {(['R', 'SR', 'SSR', 'UR'] as Rarity[]).map((r) => {
@@ -1203,460 +1109,6 @@ export const GachaModal: React.FC<GachaModalProps> = ({
                 </div>
               )}
             </div>
-          )}
-
-          {activeTab === 'ARMORY' && (
-            <div className="space-y-6">
-              {/* Active Loadout Banner */}
-              <div
-                className="p-4 rounded-2xl border-2 flex flex-col sm:flex-row items-center justify-between gap-4 transition-all"
-                style={{
-                  borderColor: avatarRarityConfig.border,
-                  backgroundColor: avatarRarityConfig.bg,
-                  boxShadow: `0 0 25px ${avatarRarityConfig.glow}`,
-                }}
-              >
-                <div className="flex items-center gap-4">
-                  <div
-                    className="w-16 h-16 rounded-2xl flex items-center justify-center border-2 shadow-lg"
-                    style={{
-                      borderColor: currentAvatar.color,
-                      backgroundColor: currentAvatar.color + '25',
-                    }}
-                  >
-                    <Hexagon className="w-8 h-8" style={{ color: currentAvatar.color }} />
-                  </div>
-                  <div>
-                    <div className="flex items-center gap-2">
-                      <span
-                        className="text-xs font-black px-2 py-0.5 rounded text-slate-950 font-mono"
-                        style={{ backgroundColor: avatarRarityConfig.color }}
-                      >
-                        {currentAvatar.rarity}
-                      </span>
-                      <h3 className="text-base font-black text-slate-100">{currentAvatar.name}</h3>
-                      <span className="text-xs text-slate-300 font-mono">({currentAvatar.title})</span>
-                    </div>
-                    <p className="text-xs text-slate-300 mt-1 max-w-md">{currentAvatar.description}</p>
-                    <p className="text-xs font-semibold mt-1" style={{ color: currentAvatar.color }}>
-                      戰場蛇身造型：
-                      {
-                        {
-                          striker: '青藍先鋒滑軌',
-                          titan: '黃金泰坦重甲',
-                          void: '紫晶虛空折疊',
-                          fission: '緋紅星蝕巨神',
-                          jade_dragon: '翡翠蒼龍星鱗',
-                          frost_wyrm: '極地霜穹冰棘',
-                          solar_phoenix: '熾陽鳳凰光翼',
-                          cyber_samurai: '朧月銀櫻機武',
-                          prism_overlord: '動態虹彩星神',
-                        }[currentAvatar.skinStyle] || '青藍先鋒滑軌'
-                      }
-                    </p>
-                  </div>
-                </div>
-
-                <div className="flex flex-col items-center sm:items-end px-5 py-2.5 rounded-xl bg-slate-950/80 border border-slate-700">
-                  <span className="text-[10px] font-mono text-slate-400 uppercase tracking-widest">
-                    TOTAL COMBAT POWER
-                  </span>
-                  <span className="text-3xl font-black font-mono tracking-tight" style={{ color: avatarRarityConfig.color }}>
-                    {totalCP}
-                  </span>
-                  <div className="text-[10px] text-slate-300 mt-0.5 flex gap-2 font-mono">
-                    <span>血量 +{combinedStats.hpBonus}</span>
-                    <span>火力 x{combinedStats.damageMult.toFixed(2)}</span>
-                    <span>暴擊 +{Math.round(combinedStats.critBonus * 100)}%</span>
-                  </div>
-                </div>
-              </div>
-
-              {/* 0.5 Six-Axis Hexagon Radar + Synergy Combos + Affixes Panel */}
-              {(() => {
-                const hex = getCombinedHexStats(inventory);
-                const axes = [
-                  { key: 'atk', label: '攻擊', val: hex.atk },
-                  { key: 'def', label: '防禦', val: hex.def },
-                  { key: 'spd', label: '機動', val: hex.spd },
-                  { key: 'crit', label: '暴擊', val: hex.crit },
-                  { key: 'overdrive', label: '過載', val: hex.overdrive },
-                  { key: 'regen', label: '回復', val: hex.regen },
-                ];
-                const cx = 90;
-                const cy = 90;
-                const maxR = 62;
-                const pt = (i: number, r: number) => {
-                  const a = -Math.PI / 2 + (i * Math.PI * 2) / 6;
-                  return `${(cx + Math.cos(a) * r).toFixed(1)},${(cy + Math.sin(a) * r).toFixed(1)}`;
-                };
-                const dataPoints = axes.map((ax, i) => pt(i, (ax.val / 100) * maxR)).join(' ');
-                const equippedAffixes = inventory.equippedTalismans.flatMap((tid) => {
-                  const p = getTalismanProfile(tid);
-                  return p.affixes.map((af) => ({ tag: p.tag, text: af }));
-                });
-
-                return (
-                  <div className="grid grid-cols-1 lg:grid-cols-3 gap-4 p-4 rounded-2xl bg-slate-900/80 border border-slate-800">
-                    {/* Left: 6-Axis Hexagon Radar Chart */}
-                    <div className="flex flex-col items-center justify-center bg-slate-950/70 rounded-xl p-3 border border-slate-800/80">
-                      <span className="text-xs font-bold text-cyan-400 mb-1">六邊形屬性雷達圖</span>
-                      <svg width="180" height="180" viewBox="0 0 180 180">
-                        {[0.33, 0.66, 1].map((lv) => (
-                          <polygon
-                            key={lv}
-                            points={axes.map((_, i) => pt(i, maxR * lv)).join(' ')}
-                            fill="none"
-                            stroke="#334155"
-                            strokeWidth="1"
-                          />
-                        ))}
-                        {axes.map((_, i) => {
-                          const a = -Math.PI / 2 + (i * Math.PI * 2) / 6;
-                          return (
-                            <line
-                              key={i}
-                              x1={cx}
-                              y1={cy}
-                              x2={cx + Math.cos(a) * maxR}
-                              y2={cy + Math.sin(a) * maxR}
-                              stroke="#1e293b"
-                              strokeWidth="1"
-                            />
-                          );
-                        })}
-                        <polygon
-                          points={dataPoints}
-                          fill="rgba(56, 189, 248, 0.28)"
-                          stroke="#38bdf8"
-                          strokeWidth="2"
-                        />
-                        {axes.map((ax, i) => {
-                          const a = -Math.PI / 2 + (i * Math.PI * 2) / 6;
-                          const lx = cx + Math.cos(a) * (maxR + 18);
-                          const ly = cy + Math.sin(a) * (maxR + 14) + 3;
-                          return (
-                            <text
-                              key={ax.key}
-                              x={lx}
-                              y={ly}
-                              textAnchor="middle"
-                              fill="#cbd5e1"
-                              fontSize="10"
-                              fontWeight="bold"
-                            >
-                              {ax.label} {ax.val}
-                            </text>
-                          );
-                        })}
-                      </svg>
-                    </div>
-
-                    {/* Middle: Active Synergy Combos */}
-                    <div className="flex flex-col gap-2 bg-slate-950/70 rounded-xl p-3 border border-slate-800/80">
-                      <span className="text-xs font-bold text-amber-400">🔥 護符組合技（Synergy Combos）</span>
-                      {combinedStats.activeCombos.length > 0 ? (
-                        combinedStats.activeCombos.map((c) => (
-                          <div
-                            key={c.id}
-                            className="p-2 rounded-lg border bg-slate-900/90 text-left"
-                            style={{ borderColor: c.color + '80' }}
-                          >
-                            <div className="text-xs font-black" style={{ color: c.color }}>
-                              {c.name}
-                            </div>
-                            <div className="text-[10px] text-slate-400">{c.requirement}</div>
-                            <div className="text-[11px] text-emerald-300 font-semibold mt-0.5">{c.effect}</div>
-                          </div>
-                        ))
-                      ) : (
-                        <div className="text-xs text-slate-500 my-auto text-center py-4">
-                          裝備 2 個以上同流派護符（虛空／星蝕／疾風／鐵壁）或 3 個以上護符即可啟動強力組合技！
-                        </div>
-                      )}
-                    </div>
-
-                    {/* Right: Equipped Affixes */}
-                    <div className="flex flex-col gap-2 bg-slate-950/70 rounded-xl p-3 border border-slate-800/80">
-                      <span className="text-xs font-bold text-purple-400">✨ 已生效護符詞條（Affixes）</span>
-                      <div className="flex flex-wrap gap-1.5 content-start max-h-36 overflow-y-auto">
-                        {equippedAffixes.length > 0 ? (
-                          equippedAffixes.map((item, idx) => (
-                            <span
-                              key={idx}
-                              className="text-[11px] px-2 py-0.5 rounded-md bg-slate-900 border border-slate-700 text-slate-200"
-                            >
-                              <span className="text-cyan-400 mr-1">[{item.tag}]</span>
-                              {item.text}
-                            </span>
-                          ))
-                        ) : (
-                          <span className="text-xs text-slate-500">尚未裝備護符，裝備後將顯示專屬詞條。</span>
-                        )}
-                      </div>
-                    </div>
-                  </div>
-                );
-              })()}
-
-              {/* 1. 6 Talisman Equipment Slots (增加欄位至6格) */}
-              <div>
-                <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
-                  <h3 className="text-sm font-bold text-slate-200 flex items-center gap-2">
-                    <Shield className="w-4 h-4 text-cyan-400" />
-                    <span>遠古幾何護符槽位 (共 6 大裝備欄 · 支援重複配戴與星級倍率)</span>
-                  </h3>
-                  <div className="flex items-center gap-2">
-                    <button
-                      onClick={handleAutoEquipBest}
-                      className="px-3 py-1.5 rounded-lg bg-gradient-to-r from-emerald-500 to-cyan-500 hover:from-emerald-400 hover:to-cyan-400 text-slate-950 font-black text-xs flex items-center gap-1.5 shadow-[0_0_14px_rgba(16,185,129,0.4)] transition-all cursor-pointer"
-                    >
-                      <Sparkles className="w-3.5 h-3.5" />
-                      <span>🤖 自動配裝最強組合</span>
-                    </button>
-                    <span className="text-xs text-cyan-400 font-mono">
-                      已配戴: {inventory.equippedTalismans.length}/6
-                    </span>
-                  </div>
-                </div>
-                {autoEquipMsg && (
-                  <div className="mb-3 px-3 py-2 rounded-lg bg-emerald-950/60 border border-emerald-400/50 text-emerald-200 text-xs font-bold">
-                    {autoEquipMsg}
-                  </div>
-                )}
-
-                <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3">
-                  {Array.from({ length: MAX_TALISMAN_SLOTS }).map((_, slotIdx) => {
-                    const tid = inventory.equippedTalismans[slotIdx];
-                    const talisman = tid ? TALISMANS[tid] : null;
-                    const level = tid ? inventory.talismanLevels[tid] || 1 : 0;
-                    const cfg = talisman ? RARITY_CONFIG[talisman.rarity] : null;
-
-                    return (
-                      <div
-                        key={slotIdx}
-                        className={`p-3 rounded-xl border flex flex-col items-center justify-between min-h-[140px] text-center transition-all ${
-                          talisman && cfg
-                            ? 'border-2 shadow-md relative'
-                            : 'bg-slate-950/50 border-dashed border-slate-800'
-                        }`}
-                        style={
-                          talisman && cfg
-                            ? {
-                                borderColor: cfg.border,
-                                backgroundColor: cfg.bg,
-                                boxShadow: `0 0 12px ${cfg.glow}`,
-                              }
-                            : {}
-                        }
-                      >
-                        {talisman && cfg ? (
-                          <>
-                            <div className="w-full flex items-center justify-between">
-                              <span
-                                className="text-[9px] font-black px-1.5 py-0.5 rounded font-mono text-slate-950"
-                                style={{ backgroundColor: cfg.color }}
-                              >
-                                {talisman.rarity}
-                              </span>
-                              {renderStarBadges(level)}
-                            </div>
-                            <span className="text-[10px] px-1.5 py-0.5 rounded bg-slate-950/70 border border-slate-700 text-cyan-300 font-bold">
-                              {getTalismanProfile(talisman.id).tag}系
-                            </span>
-                            <span className="text-xs font-bold text-slate-100 my-1 line-clamp-2">
-                              {talisman.name}
-                            </span>
-                            <span className="text-[10px] font-mono text-slate-300">
-                              CP +{Math.round(talisman.combatPower * (1 + (level - 1) * 0.3))}
-                            </span>
-                            <button
-                              onClick={() => handleRemoveTalismanAt(slotIdx)}
-                              className="mt-2 text-[10px] text-red-300 hover:text-red-100 px-2 py-0.5 bg-red-500/20 rounded cursor-pointer transition-colors"
-                            >
-                              卸除
-                            </button>
-                          </>
-                        ) : (
-                          <div className="flex flex-col items-center justify-center h-full text-slate-600 gap-1">
-                            <Plus className="w-5 h-5" />
-                            <span className="text-[10px] font-mono">槽位 {slotIdx + 1} (空)</span>
-                          </div>
-                        )}
-                      </div>
-                    );
-                  })}
-                </div>
-              </div>
-
-              {/* 2. Character Model / Avatar Selection (切換造型) */}
-              <div>
-                <h3 className="text-sm font-bold text-slate-200 mb-3 flex items-center gap-2">
-                  <Award className="w-4 h-4 text-cyan-400" />
-                  <span>巨蛇機型原型 (切換出擊機體與戰場蛇身造型)</span>
-                </h3>
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                  {Object.values(SERPENT_AVATARS).map((avatar) => {
-                    const isOwned =
-                      inventory.ownedAvatars.includes(avatar.id) ||
-                      avatar.id === 'vanguard_striker' ||
-                      avatar.id === 'jade_dragon' ||
-                      avatar.id === 'cyber_samurai';
-                    const isEquipped = inventory.equippedAvatar === avatar.id;
-                    const cfg = RARITY_CONFIG[avatar.rarity];
-
-                    return (
-                      <div
-                        key={avatar.id}
-                        className={`p-3.5 rounded-xl border-2 transition-all ${
-                          isEquipped
-                            ? 'shadow-lg'
-                            : isOwned
-                            ? 'hover:border-slate-500'
-                            : 'opacity-75 hover:opacity-100'
-                        }`}
-                        style={{
-                          borderColor: isEquipped ? cfg.border : '#334155',
-                          backgroundColor: isEquipped ? cfg.bg : 'rgba(15, 23, 42, 0.6)',
-                          boxShadow: isEquipped ? `0 0 16px ${cfg.glow}` : 'none',
-                        }}
-                      >
-                        <div className="flex items-start justify-between">
-                          <div className="flex items-center gap-2">
-                            <span
-                              className="w-4 h-4 rounded-full border border-white/40 shrink-0"
-                              style={{
-                                background:
-                                  avatar.skinStyle === 'prism_overlord'
-                                    ? 'linear-gradient(135deg, #f43f5e, #facc15, #22d3ee, #a855f7)'
-                                    : `linear-gradient(135deg, ${avatar.color}, ${avatar.accentColor})`,
-                                boxShadow: `0 0 8px ${avatar.glowColor}`,
-                              }}
-                            />
-                            <span
-                              className="text-[10px] font-black px-1.5 py-0.5 rounded font-mono text-slate-950"
-                              style={{ backgroundColor: cfg.color }}
-                            >
-                              {avatar.rarity}
-                            </span>
-                            <span className="font-bold text-sm text-slate-100">{avatar.name}</span>
-                          </div>
-                          <span className="text-xs font-mono font-bold" style={{ color: cfg.color }}>
-                            CP {avatar.combatPower}
-                          </span>
-                        </div>
-                        <p className="text-xs text-slate-300 mt-1.5 leading-relaxed">{avatar.description}</p>
-                        <div className="mt-3 flex items-center justify-between gap-2">
-                          <span className="text-[11px] text-amber-300 font-mono">
-                            血量 +{avatar.stats.hpBonus} · 速度 +{avatar.stats.speedBonus} · 火力 x{avatar.stats.damageMult}
-                          </span>
-                          {isEquipped ? (
-                            <span className="text-xs font-bold flex items-center gap-1 font-mono shrink-0" style={{ color: cfg.color }}>
-                              <CheckCircle className="w-3.5 h-3.5" /> 已裝備出擊
-                            </span>
-                          ) : isOwned ? (
-                            <button
-                              onClick={() => handleEquipAvatar(avatar.id)}
-                              className="px-3 py-1 bg-cyan-500 hover:bg-cyan-400 text-slate-950 rounded-lg text-xs font-bold transition-all cursor-pointer shrink-0"
-                            >
-                              更換機型造型
-                            </button>
-                          ) : (
-                            <button
-                              onClick={() => handleEquipAvatar(avatar.id)}
-                              className="px-3 py-1 bg-amber-500/20 hover:bg-amber-500/40 border border-amber-400/60 text-amber-200 rounded-lg text-xs font-bold transition-all cursor-pointer shrink-0"
-                            >
-                              ✨ 試駕造型
-                            </button>
-                          )}
-                        </div>
-                      </div>
-                    );
-                  })}
-                </div>
-              </div>
-
-              {/* 3. All Owned Talismans (更多護符與星級顯示) */}
-              <div>
-                <div className="flex items-center justify-between mb-3">
-                  <h3 className="text-sm font-bold text-slate-200 flex items-center gap-2">
-                    <Hexagon className="w-4 h-4 text-purple-400" />
-                    <span>全部遠古幾何護符庫 ({Object.keys(TALISMANS).length} 款護符 · 點擊直接裝備至空槽)</span>
-                  </h3>
-                </div>
-
-                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
-                  {Object.values(TALISMANS).map((talisman) => {
-                    const isOwned = inventory.ownedTalismans.includes(talisman.id);
-                    const level = inventory.talismanLevels[talisman.id] || 0;
-                    const equippedCount = inventory.equippedTalismans.filter((id) => id === talisman.id).length;
-                    const cfg = RARITY_CONFIG[talisman.rarity];
-
-                    return (
-                      <div
-                        key={talisman.id}
-                        className={`p-3 rounded-xl border flex flex-col justify-between transition-all ${
-                          isOwned
-                            ? 'border-2 hover:scale-[1.01]'
-                            : 'bg-slate-950/40 border-slate-800/60 opacity-40'
-                        }`}
-                        style={
-                          isOwned
-                            ? {
-                                borderColor: cfg.border + (equippedCount > 0 ? 'ff' : '77'),
-                                backgroundColor: cfg.bg,
-                              }
-                            : {}
-                        }
-                      >
-                        <div>
-                          <div className="flex items-center justify-between mb-1.5">
-                            <div className="flex items-center gap-1.5">
-                              <span
-                                className="text-[9px] font-black px-1.5 py-0.5 rounded font-mono text-slate-950"
-                                style={{ backgroundColor: cfg.color }}
-                              >
-                                {talisman.rarity}
-                              </span>
-                              <span className="text-[9px] px-1.5 py-0.5 rounded bg-slate-950/80 border border-slate-700 text-cyan-300 font-bold">
-                                {getTalismanProfile(talisman.id).tag}系
-                              </span>
-                            </div>
-                            {isOwned && renderStarBadges(level)}
-                          </div>
-                          <h4 className="text-xs font-bold text-slate-100 flex items-center justify-between">
-                            <span>{talisman.name}</span>
-                            <span className="text-[10px] font-mono" style={{ color: cfg.color }}>
-                              CP +{Math.round(talisman.combatPower * (1 + (Math.max(1, level) - 1) * 0.3))}
-                            </span>
-                          </h4>
-                          <p className="text-[11px] text-slate-300 mt-1 leading-snug line-clamp-2">
-                            {talisman.description}
-                          </p>
-                        </div>
-
-                        <div className="mt-3 pt-2 border-t border-slate-800/80 flex items-center justify-between">
-                          <span className="text-[10px] font-mono text-cyan-300">
-                            已配戴 {equippedCount} 件
-                          </span>
-                          {isOwned ? (
-                            <button
-                              onClick={() => handleToggleTalisman(talisman.id)}
-                              className="py-1 px-3 bg-cyan-500 hover:bg-cyan-400 text-slate-950 rounded text-xs font-bold transition-all cursor-pointer"
-                            >
-                              {equippedCount > 0 ? '額外配戴' : '配戴入槽'}
-                            </button>
-                          ) : (
-                            <span className="text-[10px] text-slate-500 font-mono">未獲得</span>
-                          )}
-                        </div>
-                      </div>
-                    );
-                  })}
-                </div>
-              </div>
-            </div>
-          )}
         </div>
       </div>
 

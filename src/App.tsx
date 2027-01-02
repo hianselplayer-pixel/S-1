@@ -627,7 +627,7 @@ export default function App() {
           />
         )}
 
-        {/* Gacha & Armory View */}
+        {/* Gacha Star-Plucking Summon View (Standalone) */}
         {gameState === 'GACHA' && (
           <GachaModal
             inventory={gachaInventory}
@@ -638,17 +638,21 @@ export default function App() {
               return true;
             }}
             onAddScrap={(amt) => setScrapCount((prev) => prev + amt)}
+            onOpenHangar={() => setGameState('HANGAR')}
             onClose={() => setGameState('TITLE_MENU')}
           />
         )}
 
-        {/* Hangar View */}
+        {/* Unified Standalone Hexagon Armory & Hangar View */}
         {gameState === 'HANGAR' && (
           <HangarModal
             meta={metaUpgrades}
+            inventory={gachaInventory}
             scrapCount={scrapCount}
             onUpgrade={handleHangarUpgrade}
             onReset={handleResetHangar}
+            onUpdateInventory={setGachaInventory}
+            onOpenGacha={() => setGameState('GACHA')}
             onStartGame={() => startRun(null)}
             onBackToMenu={() => setGameState('TITLE_MENU')}
           />

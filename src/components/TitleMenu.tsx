@@ -340,23 +340,23 @@ export const TitleMenu: React.FC<TitleMenuProps> = ({
             {/* Structured Command Dock */}
             <div className="flex flex-col gap-2.5 mt-4">
               <button
-                onClick={onOpenGacha}
+                onClick={onOpenHangar}
                 className="w-full py-3.5 px-4 rounded-xl bg-slate-950/90 hover:bg-slate-800/90 text-slate-100 border border-cyan-500/40 hover:border-cyan-400 font-bold text-sm flex items-center justify-between transition-all cursor-pointer"
               >
                 <div className="flex items-center gap-2.5">
-                  <RefreshCw className="w-4 h-4 text-cyan-400" />
-                  <span>量子軍備庫 · 護符與六邊形屬性</span>
+                  <Wrench className="w-4 h-4 text-cyan-400" />
+                  <span>六邊形戰力 · 機庫與符文整備</span>
                 </div>
                 <ChevronRight className="w-4 h-4 text-cyan-400" />
               </button>
 
               <div className="grid grid-cols-2 gap-2.5">
                 <button
-                  onClick={onOpenHangar}
-                  className="py-3 px-4 rounded-xl bg-slate-950/75 hover:bg-slate-800/90 text-slate-200 border border-slate-800 hover:border-amber-400/50 font-semibold text-xs flex items-center justify-center gap-2 transition-all cursor-pointer"
+                  onClick={onOpenGacha}
+                  className="py-3 px-4 rounded-xl bg-slate-950/75 hover:bg-slate-800/90 text-slate-200 border border-slate-800 hover:border-purple-400/50 font-semibold text-xs flex items-center justify-center gap-2 transition-all cursor-pointer"
                 >
-                  <Wrench className="w-4 h-4 text-amber-400" />
-                  <span>機庫科技強化</span>
+                  <RefreshCw className="w-4 h-4 text-purple-400" />
+                  <span>星穹輪盤召喚</span>
                 </button>
 
                 <button
