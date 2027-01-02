@@ -177,18 +177,23 @@ export default function App() {
     };
   }, [gameState, persistNow, buildCurrentBundle]);
 
-  // Sync canvas size
+  // Sync canvas size cleanly to its parent container (works for both slim mobile TopBar and desktop TopBar)
   const updateCanvasSize = useCallback(() => {
     if (!canvasRef.current) return;
     const canvas = canvasRef.current;
-    canvas.width = window.innerWidth;
-    canvas.height = window.innerHeight - 53; // minus TopBar height
+    const parent = canvas.parentElement;
+    canvas.width = parent ? parent.clientWidth : window.innerWidth;
+    canvas.height = parent ? parent.clientHeight : window.innerHeight - 53;
   }, []);
 
   useEffect(() => {
     window.addEventListener('resize', updateCanvasSize);
-    return () => window.removeEventListener('resize', updateCanvasSize);
-  }, [updateCanvasSize]);
+    const raf = requestAnimationFrame(() => updateCanvasSize());
+    return () => {
+      window.removeEventListener('resize', updateCanvasSize);
+      cancelAnimationFrame(raf);
+    };
+  }, [updateCanvasSize, controlMode]);
 
   // Global World Map Hotkey (M key works even with Chinese IME active, Esc closes map; NEVER pauses movement!)
   useEffect(() => {
@@ -339,7 +344,7 @@ export default function App() {
     const fresh: SaveDataBundle = {
       version: 2,
       savedAt: new Date().toISOString(),
-      scrapCount: 100,
+      scrapCount: 0,
       unlockedStage: 1,
       selectedStage: 1,
       metaUpgrades: DEFAULT_META,
@@ -449,6 +454,7 @@ export default function App() {
             onDash={() => engineRef.current?.triggerDash()}
             autoOptimalUpgrade={autoOptimalUpgrade}
             onToggleAutoUpgrade={() => setAutoOptimalUpgrade((v) => !v)}
+            isMobileMode={controlMode === 'MOBILE'}
             onOpenWorldMap={() => {
               setShowWorldMap((prev) => !prev);
             }}
