@@ -2541,7 +2541,8 @@ export class GameEngine {
 
   private spawnCitadelBoss(st: ChunkStructure, biome: BiomeDef) {
     const bossLevel = st.level;
-    const bossHp = Math.round(75000 * Math.pow(1.09, Math.max(0, bossLevel - 10)) * biome.difficultyMult);
+    // Substantially tougher Bosses so same-level & lower-level Bosses still feel like epic, dramatic fights!
+    const bossHp = Math.round(240000 * Math.pow(1.11, Math.max(0, bossLevel - 8)) * biome.difficultyMult);
     const isBionic = Boolean(biome.bionicBoss || bossLevel >= 16);
     const bossRadius = isBionic ? 148 : 136;
     const boss: Enemy = {
@@ -2554,10 +2555,10 @@ export class GameEngine {
       rotationSpeed: 0.003,
       hp: bossHp,
       maxHp: bossHp,
-      speed: isBionic ? 28 : 24,
-      damage: 45 + bossLevel * 1.6,
+      speed: isBionic ? 36 : 31,
+      damage: 62 + bossLevel * 2.4,
       radius: bossRadius,
-      color: biome.color,
+      color: isBionic ? '#dc2626' : '#ef4444', // Cohesive Crimson/Red enemy legion!
       scoreValue: 25000 + bossLevel * 1200,
       scrapValue: 85 + bossLevel * 6,
       expValue: 1200 + bossLevel * 65,
@@ -2927,7 +2928,7 @@ export class GameEngine {
         baseHp = 95 * hpScale;
         speed = 165; // Spiky melee charger (no radial bullets!)
         radius = 20;
-        color = '#fb923c'; // Blazing Orange Spiky Saw
+        color = '#dc2626'; // Scarlet Red Spiky Saw
         damage = 28 * dmgScale;
         rotSpeed = 0.28;
         movePattern = 'dive_dash';
@@ -2937,7 +2938,7 @@ export class GameEngine {
         baseHp = 145 * hpScale;
         speed = 55;
         radius = 21;
-        color = '#c084fc'; // Amethyst Sniper Obelisk
+        color = '#b91c1c'; // Crimson Iron Sniper Obelisk
         damage = 30 * dmgScale;
         rotSpeed = 0.03;
         movePattern = 'phalanx';
@@ -2947,7 +2948,7 @@ export class GameEngine {
         baseHp = 75 * hpScale;
         speed = 170;
         radius = 18;
-        color = '#f472b6'; // Lunar Rose Crescent
+        color = '#e11d48'; // Rose Crimson Crescent
         damage = 22 * dmgScale;
         rotSpeed = 0.12;
         movePattern = 'sine';
@@ -2957,7 +2958,7 @@ export class GameEngine {
         baseHp = 185 * hpScale;
         speed = 112; // Heavy spiky rammer (no radial bullets!)
         radius = 23;
-        color = '#f59e0b'; // Armored Spiky Amber Beetle
+        color = '#991b1b'; // Dark Blood-Red Spiky Beetle
         damage = 34 * dmgScale;
         rotSpeed = 0.04;
         movePattern = 'direct';
@@ -4224,7 +4225,7 @@ export class GameEngine {
               vy: Math.sin(pa) * 255,
               radius: 7.5,
               damage: enemy.damage * 0.95,
-              color: s === 0 ? '#facc15' : '#f43f5e',
+              color: s === 0 ? '#ef4444' : '#dc2626',
               source: 'enemy',
               duration: 2.6,
               shape: 'shard',
@@ -4232,7 +4233,7 @@ export class GameEngine {
             });
           }
           if (this.slashArcs.length < 18) {
-            this.slashArcs.push({ x: enemy.x, y: enemy.y, angle: inwardAngle, radius: enemy.radius * 1.9, life: 0.22, maxLife: 0.22, color: '#facc15' });
+            this.slashArcs.push({ x: enemy.x, y: enemy.y, angle: inwardAngle, radius: enemy.radius * 1.9, life: 0.22, maxLife: 0.22, color: '#ef4444' });
           }
         }
 
@@ -4362,7 +4363,7 @@ export class GameEngine {
             vy: Math.sin(inwardAngle) * 265,
             radius: 10,
             damage: enemy.damage * 1.1,
-            color: '#f472b6',
+            color: '#e11d48',
             source: 'enemy',
             duration: 2.5,
             shape: 'crescent',
@@ -4379,7 +4380,7 @@ export class GameEngine {
             vy: Math.sin(inwardAngle) * 410,
             radius: 7,
             damage: enemy.damage * 1.25,
-            color: '#c084fc',
+            color: '#dc2626',
             source: 'enemy',
             duration: 2.2,
             shape: 'shard',
@@ -4843,6 +4844,15 @@ export class GameEngine {
     }
     if (enemy.vulnerableTimer && enemy.vulnerableTimer > 0) {
       finalDamage = Math.round(finalDamage * 1.35);
+    }
+
+    // Boss Heavy Armor & Per-Hit Cap: prevents same-level / lower-level Bosses from melting too fast!
+    if (enemy.isBoss) {
+      if (!isBossBreakCrit) {
+        finalDamage = Math.round(finalDamage * 0.58);
+      }
+      const maxHitCap = Math.max(120, Math.round(enemy.maxHp * (isBossBreakCrit ? 0.085 : 0.042)));
+      finalDamage = Math.min(finalDamage, maxHitCap);
     }
     // Infinite Continuous Elemental Stack Amplification (+4% damage per stack, uncapped!)
     if (enemy.elementalStacks) {
@@ -8617,17 +8627,16 @@ export class GameEngine {
     const pulse = 1 + Math.sin(t * 2.2) * 0.06;
     const variant = enemy.bionicVariant || 'leviathan';
 
-    // Distinct Multi-Part Bionic Boss Archetypes!
+    // Distinct Multi-Part Bionic Boss Archetypes — ALL cohesive Crimson/Blood-Red Enemy Legion palette!
     if (variant === 'mantis') {
-      // 極寒霜翼巨螳 (Bionic Frost Mantis): Twin Razor Scythes + Translucent Ice Wings!
+      // 猩紅霜翼巨螳 (Crimson Bionic Mantis): Twin Blood-Red Razor Scythes + Crimson Glass Wings!
       ctx.save();
       for (const side of [-1, 1]) {
-        // Insectoid Frost Wings
         ctx.save();
         ctx.scale(1, side);
         ctx.rotate(Math.sin(t * 3.5) * 0.14);
-        ctx.fillStyle = 'rgba(56, 189, 248, 0.28)';
-        ctx.strokeStyle = '#7dd3fc';
+        ctx.fillStyle = 'rgba(220, 38, 38, 0.28)';
+        ctx.strokeStyle = '#fca5a5';
         ctx.lineWidth = 2.5;
         ctx.beginPath();
         ctx.moveTo(-r * 0.1, r * 0.15);
@@ -8636,9 +8645,8 @@ export class GameEngine {
         ctx.fill();
         ctx.stroke();
 
-        // Twin Razor Scythe Arms
-        ctx.fillStyle = '#0ea5e9';
-        ctx.strokeStyle = '#e0f2fe';
+        ctx.fillStyle = '#dc2626';
+        ctx.strokeStyle = '#fecaca';
         ctx.lineWidth = 3;
         ctx.beginPath();
         ctx.moveTo(r * 0.25, r * 0.25);
@@ -8650,39 +8658,36 @@ export class GameEngine {
         ctx.stroke();
         ctx.restore();
       }
-      // Armored Mantis Thorax & Triangular Head
-      ctx.fillStyle = '#0c4a6e';
-      ctx.strokeStyle = '#38bdf8';
+      ctx.fillStyle = '#450a0a';
+      ctx.strokeStyle = '#ef4444';
       ctx.lineWidth = 3.5;
       ctx.beginPath();
       ctx.ellipse(0, 0, r * 0.85, r * 0.48, 0, 0, Math.PI * 2);
       ctx.fill();
       ctx.stroke();
-      ctx.fillStyle = '#34d399';
+      ctx.fillStyle = '#ffffff';
       ctx.beginPath();
-      ctx.arc(r * 0.52, -r * 0.2, r * 0.14, 0, Math.PI * 2);
-      ctx.arc(r * 0.52, r * 0.2, r * 0.14, 0, Math.PI * 2);
+      ctx.arc(r * 0.52, -r * 0.2, r * 0.13, 0, Math.PI * 2);
+      ctx.arc(r * 0.52, r * 0.2, r * 0.13, 0, Math.PI * 2);
       ctx.fill();
       ctx.restore();
       return;
     }
 
     if (variant === 'scorpion') {
-      // 終焉猩紅巨蠍 (Bionic Abyssal Scorpion): Twin Pincers + Segmented Overhead Laser Stinger Tail!
+      // 終焉猩紅巨蠍 (Crimson Abyssal Scorpion)
       ctx.save();
-      // Segmented Curving Stinger Tail behind
       for (let s = 1; s <= 5; s++) {
         const sx = -r * (0.35 + s * 0.2);
         const sy = Math.sin(t * 3 + s * 0.7) * (8 + s * 4);
-        ctx.fillStyle = s === 5 ? '#facc15' : '#7f1d1d';
-        ctx.strokeStyle = '#ef4444';
+        ctx.fillStyle = s === 5 ? '#ef4444' : '#7f1d1d';
+        ctx.strokeStyle = '#fca5a5';
         ctx.lineWidth = 2.5;
         ctx.beginPath();
         ctx.arc(sx, sy, r * (0.32 - s * 0.035), 0, Math.PI * 2);
         ctx.fill();
         ctx.stroke();
       }
-      // Twin Heavy Armored Pincers
       for (const side of [-1, 1]) {
         ctx.save();
         ctx.scale(1, side);
@@ -8698,7 +8703,6 @@ export class GameEngine {
         ctx.stroke();
         ctx.restore();
       }
-      // Molten Carapace Body
       ctx.fillStyle = '#450a0a';
       ctx.strokeStyle = '#ef4444';
       ctx.lineWidth = 4;
@@ -8706,7 +8710,7 @@ export class GameEngine {
       ctx.ellipse(0, 0, r * 0.82, r * 0.62, 0, 0, Math.PI * 2);
       ctx.fill();
       ctx.stroke();
-      ctx.fillStyle = '#facc15';
+      ctx.fillStyle = '#fecaca';
       ctx.beginPath();
       ctx.arc(r * 0.4, -r * 0.18, r * 0.1, 0, Math.PI * 2);
       ctx.arc(r * 0.4, r * 0.18, r * 0.1, 0, Math.PI * 2);
@@ -8716,15 +8720,14 @@ export class GameEngine {
     }
 
     if (variant === 'shark') {
-      // 星穹雷暴巨鯊 (Bionic Cyber-Shark): Hydrodynamic Hull + Storm Fins + Plasma Jaws!
+      // 血海雷暴巨鯊 (Crimson Cyber-Shark)
       ctx.save();
       const tailWag = Math.sin(t * 5) * r * 0.22;
-      // Swept Pectoral Storm Fins
       for (const side of [-1, 1]) {
         ctx.save();
         ctx.scale(1, side);
-        ctx.fillStyle = '#0e7490';
-        ctx.strokeStyle = '#67e8f9';
+        ctx.fillStyle = '#991b1b';
+        ctx.strokeStyle = '#fca5a5';
         ctx.lineWidth = 3;
         ctx.beginPath();
         ctx.moveTo(r * 0.25, r * 0.32);
@@ -8735,8 +8738,7 @@ export class GameEngine {
         ctx.stroke();
         ctx.restore();
       }
-      // Crescent Tail Fin
-      ctx.fillStyle = '#06b6d4';
+      ctx.fillStyle = '#dc2626';
       ctx.beginPath();
       ctx.moveTo(-r * 0.7, 0);
       ctx.lineTo(-r * 1.38, -r * 0.55 + tailWag);
@@ -8744,9 +8746,8 @@ export class GameEngine {
       ctx.lineTo(-r * 1.38, r * 0.55 + tailWag);
       ctx.closePath();
       ctx.fill();
-      // Sleek Torpedo Shark Hull
-      ctx.fillStyle = '#083344';
-      ctx.strokeStyle = '#22d3ee';
+      ctx.fillStyle = '#450a0a';
+      ctx.strokeStyle = '#ef4444';
       ctx.lineWidth = 3.5;
       ctx.beginPath();
       ctx.moveTo(r * 1.18, 0);
@@ -8756,8 +8757,7 @@ export class GameEngine {
       ctx.closePath();
       ctx.fill();
       ctx.stroke();
-      // Glowing Cyan Storm Eyes
-      ctx.fillStyle = '#fde047';
+      ctx.fillStyle = '#fecaca';
       ctx.beginPath();
       ctx.arc(r * 0.62, -r * 0.22, r * 0.11, 0, Math.PI * 2);
       ctx.arc(r * 0.62, r * 0.22, r * 0.11, 0, Math.PI * 2);
@@ -8767,14 +8767,14 @@ export class GameEngine {
     }
 
     if (variant === 'kitsune') {
-      // 櫻嵐九尾機狐 (Bionic Mech-Kitsune): 7 Waving Neon Sakura Tails + Cyber Fox Mask!
+      // 緋紅九尾機狐 (Crimson Mech-Kitsune): 7 Waving Blood-Crimson Tails + Cyber Fox Mask!
       ctx.save();
       for (let i = 0; i < 7; i++) {
         const fanA = Math.PI + ((i - 3) / 3) * 0.95 + Math.sin(t * 3.2 + i) * 0.12;
         ctx.save();
         ctx.rotate(fanA);
-        ctx.fillStyle = i % 2 === 0 ? 'rgba(244, 114, 182, 0.72)' : 'rgba(250, 204, 21, 0.65)';
-        ctx.strokeStyle = '#fdf2f8';
+        ctx.fillStyle = i % 2 === 0 ? 'rgba(220, 38, 38, 0.78)' : 'rgba(153, 27, 27, 0.72)';
+        ctx.strokeStyle = '#fecaca';
         ctx.lineWidth = 2;
         ctx.beginPath();
         ctx.moveTo(0, 0);
@@ -8784,9 +8784,8 @@ export class GameEngine {
         ctx.stroke();
         ctx.restore();
       }
-      // Sharp Fox Mask Head & Twin Ears
-      ctx.fillStyle = '#831843';
-      ctx.strokeStyle = '#f472b6';
+      ctx.fillStyle = '#450a0a';
+      ctx.strokeStyle = '#ef4444';
       ctx.lineWidth = 3.5;
       ctx.beginPath();
       ctx.moveTo(r * 0.95, 0);
@@ -8797,7 +8796,7 @@ export class GameEngine {
       ctx.closePath();
       ctx.fill();
       ctx.stroke();
-      ctx.fillStyle = '#fde047';
+      ctx.fillStyle = '#ffffff';
       ctx.beginPath();
       ctx.ellipse(r * 0.35, -r * 0.2, r * 0.14, r * 0.07, 0.3, 0, Math.PI * 2);
       ctx.ellipse(r * 0.35, r * 0.2, r * 0.14, r * 0.07, -0.3, 0, Math.PI * 2);
@@ -8970,14 +8969,14 @@ export class GameEngine {
         ctx.restore();
       }
 
-      // Elite Gleaming Rotating Golden Aura Halo
+      // Elite Gleaming Rotating Crimson Aura Halo (unified red enemy legion!)
       if (enemy.isElite && !enemy.isBoss) {
         const et = performance.now() * 0.0025;
         ctx.save();
         ctx.translate(enemy.x, enemy.y);
         ctx.rotate(-et);
-        ctx.strokeStyle = 'rgba(250, 204, 21, 0.72)';
-        ctx.lineWidth = 2.4;
+        ctx.strokeStyle = 'rgba(244, 63, 94, 0.82)';
+        ctx.lineWidth = 2.6;
         ctx.setLineDash([10, 6]);
         ctx.beginPath();
         ctx.arc(0, 0, enemy.radius * 1.28, 0, Math.PI * 2);
@@ -9144,9 +9143,9 @@ export class GameEngine {
       }
 
       case 'geo_crystal_beetle': {
-        // Spiky Armored Crystal Beetle Shell + Sharp Perimeter Spikes + Twin Mandibles
+        // Spiky Armored Blood-Red Beetle Shell + Pale Crimson Spikes + Twin Mandibles
         const spikes = 10;
-        ctx.fillStyle = '#fef08a';
+        ctx.fillStyle = '#fca5a5';
         ctx.beginPath();
         for (let i = 0; i < spikes * 2; i++) {
           const a = (i / (spikes * 2)) * Math.PI * 2;
@@ -9176,10 +9175,10 @@ export class GameEngine {
       }
 
       case 'geo_nova_orb': {
-        // Spiky Volatile Suicide Bomber Core (flashes red/white when armed!)
+        // Spiky Volatile Crimson Suicide Bomber Core (flashes red/white when armed!)
         const armedFlash = enemy.bomberFuse && enemy.bomberFuse > 0 && Math.floor(time * 22) % 2 === 0;
         ctx.fillStyle = armedFlash ? '#ffffff' : '#ef4444';
-        ctx.strokeStyle = '#facc15';
+        ctx.strokeStyle = '#fca5a5';
         ctx.lineWidth = 2.4;
         const spikes = 12;
         ctx.beginPath();
@@ -9194,7 +9193,7 @@ export class GameEngine {
         ctx.closePath();
         ctx.fill();
         ctx.stroke();
-        ctx.fillStyle = armedFlash ? '#ef4444' : '#fef08a';
+        ctx.fillStyle = armedFlash ? '#ef4444' : '#fecaca';
         ctx.beginPath();
         ctx.arc(0, 0, r * 0.42, 0, Math.PI * 2);
         ctx.fill();
@@ -9533,13 +9532,13 @@ export class GameEngine {
     }
 
     if (enemy.type === 'boss_prism_monolith') {
-      // 多稜鏡光塔・審判方碑: Diamond-Cut Multi-Prism Obelisk + Golden Laser Spokes!
+      // 多稜鏡光塔・審判方碑: Diamond-Cut Crimson Multi-Prism Obelisk!
       ctx.save();
       ctx.rotate(time * 0.65);
       for (let i = 0; i < 4; i++) {
         ctx.rotate(Math.PI / 2);
-        ctx.fillStyle = i % 2 === 0 ? '#eab308' : '#fef08a';
-        ctx.strokeStyle = '#ffffff';
+        ctx.fillStyle = i % 2 === 0 ? '#dc2626' : '#991b1b';
+        ctx.strokeStyle = '#fecaca';
         ctx.lineWidth = 3;
         ctx.beginPath();
         ctx.moveTo(0, -r * 1.12);
@@ -9550,8 +9549,8 @@ export class GameEngine {
         ctx.fill();
         ctx.stroke();
       }
-      ctx.fillStyle = '#0f172a';
-      ctx.strokeStyle = '#38bdf8';
+      ctx.fillStyle = '#450a0a';
+      ctx.strokeStyle = '#ef4444';
       ctx.lineWidth = 3.5;
       ctx.beginPath();
       ctx.arc(0, 0, r * 0.3, 0, Math.PI * 2);

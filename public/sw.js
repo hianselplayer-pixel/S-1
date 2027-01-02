@@ -1,4 +1,4 @@
-const CACHE_NAME = 'astral-serpent-offline-v11';
+const CACHE_NAME = 'astral-serpent-offline-v12';
 const CORE_ASSETS = [
   '/',
   '/index.html',
