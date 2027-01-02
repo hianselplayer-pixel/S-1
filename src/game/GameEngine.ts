@@ -2584,7 +2584,7 @@ export class GameEngine {
     this.currentBoss = boss;
     this.screenShake = 18;
     this.actionBanner = {
-      text: `👑 鎖血防守魔王降臨！Lv.${bossLevel} ${biome.bossTitle}（65% / 30% 血量將啟動鎖血紅柱！）`,
+      text: `👑 鎖血防守魔王降臨！Lv.${bossLevel} ${biome.bossTitle}（50% 血量將啟動 3 根鎖血紅柱！）`,
       color: '#ef4444',
       timer: 3.0,
       maxTimer: 3.0,
@@ -4905,13 +4905,9 @@ export class GameEngine {
     // Mechanic Boss HP-Lock Thresholds (at 65% HP and 30% HP -> spawn encircleable Resonance Pillars!)
     if (enemy.isBoss && enemy.hp > 0) {
       const phase = this.bossLockPhaseTriggered[enemy.id] || 0;
-      if (phase === 0 && enemy.hp <= enemy.maxHp * 0.65) {
-        enemy.hp = Math.ceil(enemy.maxHp * 0.65);
+      if (phase === 0 && enemy.hp <= enemy.maxHp * 0.50) {
+        enemy.hp = Math.ceil(enemy.maxHp * 0.50);
         this.bossLockPhaseTriggered[enemy.id] = 1;
-        this.triggerBossHpLock(enemy, 2);
-      } else if (phase === 1 && enemy.hp <= enemy.maxHp * 0.30) {
-        enemy.hp = Math.ceil(enemy.maxHp * 0.30);
-        this.bossLockPhaseTriggered[enemy.id] = 2;
         this.triggerBossHpLock(enemy, 3);
       }
     }
