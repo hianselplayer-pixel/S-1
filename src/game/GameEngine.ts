@@ -200,9 +200,12 @@ export class GameEngine {
   public hand: TacticalCard[] = [];
   public armedCard: TacticalCard | null = null;
   public isAimingAttack: boolean = false;
+  public isTouchAimActive: boolean = false;
+  public isTouchAimCancelled: boolean = false;
+  public touchAimDragged: boolean = false;
   public aimHoldTime: number = 0;
   public get isBulletTimeAiming(): boolean {
-    return this.isAimingAttack && this.aimHoldTime >= 0.18;
+    return this.isAimingAttack && this.aimHoldTime >= 0.18 && !this.isTouchAimCancelled;
   }
   public readonly maxHandSize: number = 5;
   public cardDrawTimer: number = 2.6;
@@ -1358,18 +1361,35 @@ export class GameEngine {
   public startTouchAim() {
     if (!this.isRunning || this.isPaused) return;
     this.isAimingAttack = true;
+    this.isTouchAimActive = true;
+    this.isTouchAimCancelled = false;
+    this.touchAimDragged = false;
     this.aimHoldTime = 0;
+    this.mousePos = null;
   }
 
   public setTouchAimAngle(angle: number) {
     this.aimAngle = angle;
+    this.isTouchAimActive = true;
+    this.touchAimDragged = true;
+    this.mousePos = null;
   }
 
-  public releaseTouchAim() {
-    if (!this.isAimingAttack) return;
+  public setTouchAimCancel(cancelled: boolean) {
+    this.isTouchAimCancelled = cancelled;
+  }
+
+  public releaseTouchAim(cancelled: boolean = false) {
+    if (!this.isAimingAttack && !this.isTouchAimActive) return;
+    const shouldCancel = cancelled || this.isTouchAimCancelled;
     this.isAimingAttack = false;
+    this.isTouchAimActive = false;
+    this.isTouchAimCancelled = false;
+    this.touchAimDragged = false;
     this.aimHoldTime = 0;
-    this.triggerPrimaryAttack();
+    if (!shouldCancel) {
+      this.triggerPrimaryAttack();
+    }
   }
 
   public setTouchSteering(dx: number, dy: number) {
@@ -2965,8 +2985,8 @@ export class GameEngine {
     if (this.keys['a'] || this.keys['arrowleft']) moveX -= 1;
     if (this.keys['d'] || this.keys['arrowright']) moveX += 1;
 
-    // Aim direction tracks mouse cursor cleanly (or movement direction if no mouse)
-    if (this.mousePos) {
+    // Aim direction tracks mouse cursor cleanly (unless mobile right-stick touch aim is active!)
+    if (this.mousePos && !this.isTouchAimActive) {
       const mdx = this.mousePos.x - this.snakeX;
       const mdy = this.mousePos.y - this.snakeY;
       if (Math.hypot(mdx, mdy) > 12) {
@@ -2980,13 +3000,16 @@ export class GameEngine {
       isMoving = true;
     } else if (this.touchDirection && Math.hypot(this.touchDirection.x, this.touchDirection.y) > 0.15) {
       this.targetAngle = Math.atan2(this.touchDirection.y, this.touchDirection.x);
-      this.aimAngle = this.targetAngle;
+      // Do NOT overwrite right-stick aimAngle while player is aiming with the fire joystick!
+      if (!this.isTouchAimActive) {
+        this.aimAngle = this.targetAngle;
+      }
       isMoving = true;
     } else if (this.isDashing) {
       this.targetAngle = this.aimAngle;
       isMoving = true;
     } else {
-      // Standing still: smoothly face aim cursor!
+      // Standing still: smoothly face aim direction!
       this.targetAngle = this.aimAngle;
     }
 
@@ -5819,7 +5842,7 @@ export class GameEngine {
     ctx.save();
     ctx.translate(this.snakeX, this.snakeY);
     const armed = this.armedCard;
-    const aiming = this.isBulletTimeAiming;
+    const aiming = (this.isBulletTimeAiming || (this.isTouchAimActive && this.touchAimDragged)) && !this.isTouchAimCancelled;
     const angle = this.aimAngle;
 
     if (aiming) {

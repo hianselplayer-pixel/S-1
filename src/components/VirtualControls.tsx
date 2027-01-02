@@ -4,14 +4,15 @@
  */
 
 import React, { useRef, useState, useEffect } from 'react';
-import { Zap, Crosshair, Flame, Map } from 'lucide-react';
+import { Zap, Crosshair, Flame, Map, X } from 'lucide-react';
 
 interface VirtualControlsProps {
   onSteer: (dx: number, dy: number) => void;
   onDash: () => void;
   onStartAim: () => void;
   onAimAngle: (angle: number) => void;
-  onReleaseAim: () => void;
+  onAimCancelChange: (cancelled: boolean) => void;
+  onReleaseAim: (cancelled: boolean) => void;
   onOverdrive: () => void;
   onToggleMap: () => void;
   dashReady: boolean;
@@ -25,6 +26,7 @@ export const VirtualControls: React.FC<VirtualControlsProps> = ({
   onDash,
   onStartAim,
   onAimAngle,
+  onAimCancelChange,
   onReleaseAim,
   onOverdrive,
   onToggleMap,
@@ -41,11 +43,15 @@ export const VirtualControls: React.FC<VirtualControlsProps> = ({
   const [isMovingStick, setIsMovingStick] = useState(false);
   const movePtrRef = useRef<number | null>(null);
 
-  // Right Aim-and-Fire Joystick State (Brawl Stars hold-to-aim + release-to-fire!)
+  // Right Aim-and-Fire Joystick State (Brawl Stars hold-to-aim + drag-to-center to cancel + release-to-fire!)
   const aimStickRef = useRef<HTMLDivElement>(null);
   const [aimKnob, setAimKnob] = useState<{ x: number; y: number }>({ x: 0, y: 0 });
   const [isAimingStick, setIsAimingStick] = useState(false);
+  const [isAimCancelling, setIsAimCancelling] = useState(false);
+  const [hasDraggedAim, setHasDraggedAim] = useState(false);
   const aimPtrRef = useRef<number | null>(null);
+  const aimHasDraggedOutRef = useRef<boolean>(false);
+  const aimCancelRef = useRef<boolean>(false);
 
   useEffect(() => {
     const detect = () => {
@@ -61,6 +67,8 @@ export const VirtualControls: React.FC<VirtualControlsProps> = ({
   if (!isTouchDevice) return null;
 
   const maxRadius = 42;
+  const cancelRadius = 15;
+  const dragOutThreshold = 18;
 
   const updateMoveStick = (clientX: number, clientY: number) => {
     if (!moveStickRef.current) return;
@@ -84,9 +92,23 @@ export const VirtualControls: React.FC<VirtualControlsProps> = ({
     const dx = clientX - (rect.left + rect.width / 2);
     const dy = clientY - (rect.top + rect.height / 2);
     const dist = Math.hypot(dx, dy);
-    if (dist > 8) {
+
+    if (dist >= dragOutThreshold && !aimHasDraggedOutRef.current) {
+      aimHasDraggedOutRef.current = true;
+      setHasDraggedAim(true);
+    }
+
+    const cancelling = aimHasDraggedOutRef.current && dist < cancelRadius;
+    if (cancelling !== aimCancelRef.current) {
+      aimCancelRef.current = cancelling;
+      setIsAimCancelling(cancelling);
+      onAimCancelChange(cancelling);
+    }
+
+    if (dist > 8 && !cancelling) {
       onAimAngle(Math.atan2(dy, dx));
     }
+
     if (dist <= maxRadius) {
       setAimKnob({ x: dx, y: dy });
     } else {
@@ -185,7 +207,7 @@ export const VirtualControls: React.FC<VirtualControlsProps> = ({
           </button>
         </div>
 
-        {/* Hold-to-Aim + Release-to-Fire Stick */}
+        {/* Hold-to-Aim + Drag-to-Center Cancel + Release-to-Fire Stick */}
         <div
           ref={aimStickRef}
           onPointerDown={(e) => {
@@ -193,6 +215,10 @@ export const VirtualControls: React.FC<VirtualControlsProps> = ({
             e.preventDefault();
             (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
             aimPtrRef.current = e.pointerId;
+            aimHasDraggedOutRef.current = false;
+            aimCancelRef.current = false;
+            setHasDraggedAim(false);
+            setIsAimCancelling(false);
             setIsAimingStick(true);
             onStartAim();
             updateAimStick(e.clientX, e.clientY);
@@ -204,27 +230,60 @@ export const VirtualControls: React.FC<VirtualControlsProps> = ({
           }}
           onPointerUp={(e) => {
             if (aimPtrRef.current !== e.pointerId) return;
+            const cancelled = aimCancelRef.current;
             aimPtrRef.current = null;
+            aimHasDraggedOutRef.current = false;
+            aimCancelRef.current = false;
+            setHasDraggedAim(false);
+            setIsAimCancelling(false);
             setIsAimingStick(false);
             setAimKnob({ x: 0, y: 0 });
-            onReleaseAim();
+            onReleaseAim(cancelled);
           }}
           onPointerCancel={(e) => {
             if (aimPtrRef.current !== e.pointerId) return;
             aimPtrRef.current = null;
+            aimHasDraggedOutRef.current = false;
+            aimCancelRef.current = false;
+            setHasDraggedAim(false);
+            setIsAimCancelling(false);
             setIsAimingStick(false);
             setAimKnob({ x: 0, y: 0 });
-            onReleaseAim();
+            onReleaseAim(true);
           }}
-          className={`pointer-events-auto relative w-24 h-24 rounded-full backdrop-blur-sm border-2 flex items-center justify-center touch-none shadow-2xl ${
-            hasArmedCard
+          className={`pointer-events-auto relative w-24 h-24 rounded-full backdrop-blur-sm border-2 flex items-center justify-center touch-none shadow-2xl transition-colors ${
+            isAimCancelling
+              ? 'bg-red-950/90 border-red-500 shadow-red-500/50'
+              : hasArmedCard
               ? 'bg-amber-950/75 border-amber-400 shadow-amber-400/35'
               : 'bg-rose-950/65 border-rose-400/70 shadow-rose-500/25'
           }`}
         >
+          {/* Center cancel zone indicator when actively aiming */}
+          {isAimingStick && hasDraggedAim && (
+            <div
+              className={`pointer-events-none absolute w-8 h-8 rounded-full border border-dashed flex items-center justify-center ${
+                isAimCancelling
+                  ? 'border-red-300 bg-red-500/35 text-red-100'
+                  : 'border-slate-300/60 bg-slate-950/50 text-slate-300/70'
+              }`}
+            >
+              <X className="w-3.5 h-3.5" />
+            </div>
+          )}
+
+          {/* Cancel status badge above stick */}
+          {isAimCancelling && (
+            <div className="pointer-events-none absolute -top-7 left-1/2 -translate-x-1/2 whitespace-nowrap px-2 py-0.5 rounded-full bg-red-600/95 border border-red-300 text-[10px] font-black text-white shadow-lg">
+              ✕ 放開取消開火
+            </div>
+          )}
+
           <div
             className={`w-11 h-11 rounded-full border-2 flex items-center justify-center transition-transform duration-75 ${
-              isAimingStick
+              isAimCancelling
+                ? 'bg-red-600 border-red-200 text-white scale-95'
+                : isAimingStick
                 ? hasArmedCard
                   ? 'bg-amber-400 border-white text-slate-950 scale-110'
                   : 'bg-rose-500 border-white text-white scale-110'
@@ -234,7 +293,7 @@ export const VirtualControls: React.FC<VirtualControlsProps> = ({
             }`}
             style={{ transform: `translate(${aimKnob.x}px, ${aimKnob.y}px)` }}
           >
-            <Crosshair className="w-5 h-5" />
+            {isAimCancelling ? <X className="w-5 h-5" /> : <Crosshair className="w-5 h-5" />}
           </div>
         </div>
       </div>

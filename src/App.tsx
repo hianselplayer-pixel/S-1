@@ -442,7 +442,8 @@ export default function App() {
             onDash={() => engineRef.current?.triggerDash()}
             onStartAim={() => engineRef.current?.startTouchAim()}
             onAimAngle={(ang) => engineRef.current?.setTouchAimAngle(ang)}
-            onReleaseAim={() => engineRef.current?.releaseTouchAim()}
+            onAimCancelChange={(cancelled) => engineRef.current?.setTouchAimCancel(cancelled)}
+            onReleaseAim={(cancelled) => engineRef.current?.releaseTouchAim(cancelled)}
             onOverdrive={() => engineRef.current?.triggerOverdriveBurst()}
             onToggleMap={() => setShowWorldMap((prev) => !prev)}
             dashReady={engineRef.current.dashCooldown <= 0}
