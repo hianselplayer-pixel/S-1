@@ -3,7 +3,7 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import React, { useRef, useState, useEffect } from 'react';
+import React, { useRef, useState } from 'react';
 import { Zap, Crosshair, Flame, Map, X } from 'lucide-react';
 
 interface VirtualControlsProps {
@@ -35,8 +35,6 @@ export const VirtualControls: React.FC<VirtualControlsProps> = ({
   overdriveReady,
   hasArmedCard,
 }) => {
-  const [isTouchDevice, setIsTouchDevice] = useState<boolean>(false);
-
   // Left Move Joystick State
   const moveStickRef = useRef<HTMLDivElement>(null);
   const [moveKnob, setMoveKnob] = useState<{ x: number; y: number }>({ x: 0, y: 0 });
@@ -52,19 +50,6 @@ export const VirtualControls: React.FC<VirtualControlsProps> = ({
   const aimPtrRef = useRef<number | null>(null);
   const aimHasDraggedOutRef = useRef<boolean>(false);
   const aimCancelRef = useRef<boolean>(false);
-
-  useEffect(() => {
-    const detect = () => {
-      const coarse = window.matchMedia?.('(pointer: coarse)').matches;
-      const hasTouch = 'ontouchstart' in window || navigator.maxTouchPoints > 0;
-      setIsTouchDevice(Boolean(coarse || hasTouch || window.innerWidth < 1024));
-    };
-    detect();
-    window.addEventListener('resize', detect);
-    return () => window.removeEventListener('resize', detect);
-  }, []);
-
-  if (!isTouchDevice) return null;
 
   const maxRadius = 42;
   const cancelRadius = 15;

@@ -43,6 +43,15 @@ import {
   saveToSlot,
 } from './utils/saveSystem';
 
+function detectDefaultControlMode(): 'PC' | 'MOBILE' {
+  if (typeof window === 'undefined') return 'PC';
+  const uaMobile = /Android|iPhone|iPad|iPod|Mobile|Tablet/i.test(navigator.userAgent);
+  const coarseOnly =
+    Boolean(window.matchMedia?.('(pointer: coarse)').matches) &&
+    !Boolean(window.matchMedia?.('(pointer: fine)').matches);
+  return uaMobile || coarseOnly ? 'MOBILE' : 'PC';
+}
+
 export default function App() {
   const initialSave = useRef<SaveDataBundle | null>(null);
   if (!initialSave.current) {
@@ -54,6 +63,7 @@ export default function App() {
   const [isPaused, setIsPaused] = useState<boolean>(false);
   const [showSaveModal, setShowSaveModal] = useState<boolean>(false);
   const [showWorldMap, setShowWorldMap] = useState<boolean>(false);
+  const [controlMode, setControlMode] = useState<'PC' | 'MOBILE'>(() => detectDefaultControlMode());
   const [autoOptimalUpgrade, setAutoOptimalUpgrade] = useState<boolean>(false);
   const autoUpgradeRef = useRef<boolean>(false);
   useEffect(() => {
@@ -128,6 +138,13 @@ export default function App() {
     },
     [buildCurrentBundle]
   );
+
+  // Sync control mode into active engine cleanly
+  useEffect(() => {
+    if (engineRef.current) {
+      engineRef.current.setControlMode(controlMode);
+    }
+  }, [controlMode]);
 
   // Auto-persist account & career changes
   useEffect(() => {
@@ -259,6 +276,7 @@ export default function App() {
       }
 
       const engine = new GameEngine(canvasRef.current, metaUpgrades, combinedGachaStats, gachaInventory.equippedAvatar);
+      engine.setControlMode(controlMode);
       if (resumeSnapshot) {
         engine.restoreRunSnapshot(resumeSnapshot);
       } else {
@@ -281,7 +299,7 @@ export default function App() {
       setIsPaused(false);
       engine.start();
     },
-    [metaUpgrades, combinedGachaStats, gachaInventory.equippedAvatar, selectedStage, handleLevelUp, handleGameOver, updateCanvasSize, persistNow]
+    [metaUpgrades, combinedGachaStats, gachaInventory.equippedAvatar, selectedStage, controlMode, handleLevelUp, handleGameOver, updateCanvasSize, persistNow]
   );
 
   // Apply loaded bundle from a save slot or JSON file
@@ -410,6 +428,8 @@ export default function App() {
         onTogglePause={handleTogglePause}
         scrapCount={scrapCount}
         onOpenSaveModal={handleOpenSaveModal}
+        controlMode={controlMode}
+        onToggleControlMode={() => setControlMode((m) => (m === 'PC' ? 'MOBILE' : 'PC'))}
       />
 
       {/* Main View Area */}
@@ -435,8 +455,8 @@ export default function App() {
           />
         )}
 
-        {/* Mobile / Tablet Dual-Stick Virtual Controls */}
-        {gameState === 'PLAYING' && engineRef.current && (
+        {/* Mobile / Tablet Dual-Stick Virtual Controls (only active in MOBILE mode; mutually exclusive with PC mouse controls!) */}
+        {gameState === 'PLAYING' && engineRef.current && controlMode === 'MOBILE' && (
           <VirtualControls
             onSteer={(dx, dy) => engineRef.current?.setTouchSteering(dx, dy)}
             onDash={() => engineRef.current?.triggerDash()}

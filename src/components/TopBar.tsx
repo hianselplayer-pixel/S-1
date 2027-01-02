@@ -4,7 +4,7 @@
  */
 
 import React, { useState, useEffect } from 'react';
-import { Volume2, VolumeX, Pause, Play, Sparkles, Save, Maximize2, Minimize2 } from 'lucide-react';
+import { Volume2, VolumeX, Pause, Play, Sparkles, Save, Maximize2, Minimize2, Monitor, Smartphone } from 'lucide-react';
 import { GameState } from '../types/game';
 
 interface TopBarProps {
@@ -16,6 +16,8 @@ interface TopBarProps {
   onTogglePause: () => void;
   scrapCount: number;
   onOpenSaveModal: () => void;
+  controlMode: 'PC' | 'MOBILE';
+  onToggleControlMode: () => void;
 }
 
 export const TopBar: React.FC<TopBarProps> = ({
@@ -27,6 +29,8 @@ export const TopBar: React.FC<TopBarProps> = ({
   onTogglePause,
   scrapCount,
   onOpenSaveModal,
+  controlMode,
+  onToggleControlMode,
 }) => {
   const [isFullscreen, setIsFullscreen] = useState<boolean>(false);
 
@@ -108,6 +112,28 @@ export const TopBar: React.FC<TopBarProps> = ({
           <span className="tabular-nums font-semibold">{scrapCount}</span>
           <span className="text-slate-500 text-[10px]">零件</span>
         </div>
+
+        <button
+          onClick={onToggleControlMode}
+          className={`flex items-center gap-1 px-2 py-1.5 rounded-md border text-xs font-bold transition-colors cursor-pointer ${
+            controlMode === 'MOBILE'
+              ? 'bg-amber-500/20 hover:bg-amber-500/30 border-amber-400/70 text-amber-300'
+              : 'bg-slate-900 hover:bg-slate-800 border-cyan-500/40 hover:border-cyan-400 text-cyan-200'
+          }`}
+          title="自動偵測設備操作模式，點擊可隨時在「電腦鍵鼠」與「手機雙搖桿」之間切換"
+        >
+          {controlMode === 'MOBILE' ? (
+            <>
+              <Smartphone className="w-3.5 h-3.5" />
+              <span className="hidden sm:inline">手機模式</span>
+            </>
+          ) : (
+            <>
+              <Monitor className="w-3.5 h-3.5" />
+              <span className="hidden sm:inline">電腦模式</span>
+            </>
+          )}
+        </button>
 
         <button
           onClick={toggleFullscreen}

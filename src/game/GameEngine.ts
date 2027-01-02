@@ -199,6 +199,7 @@ export class GameEngine {
   // Tactical Card Hand, Armed Card (打出後點擊發射), Merge/Combo Crafting & Timed Burst Window
   public hand: TacticalCard[] = [];
   public armedCard: TacticalCard | null = null;
+  public controlMode: 'PC' | 'MOBILE' = 'PC';
   public isAimingAttack: boolean = false;
   public isTouchAimActive: boolean = false;
   public isTouchAimCancelled: boolean = false;
@@ -509,6 +510,7 @@ export class GameEngine {
     });
 
     this.canvas.addEventListener('mousemove', (e) => {
+      if (this.controlMode === 'MOBILE') return;
       const rect = this.canvas.getBoundingClientRect();
       const screenX = e.clientX - rect.left;
       const screenY = e.clientY - rect.top;
@@ -521,6 +523,7 @@ export class GameEngine {
     this.canvas.addEventListener('contextmenu', (e) => e.preventDefault());
 
     this.canvas.addEventListener('mousedown', (e) => {
+      if (this.controlMode === 'MOBILE') return;
       if (e.button === 2) {
         if (this.isAimingAttack) {
           this.isAimingAttack = false;
@@ -536,6 +539,7 @@ export class GameEngine {
     });
 
     window.addEventListener('mouseup', (e) => {
+      if (this.controlMode === 'MOBILE') return;
       if (e.button === 2) {
         this.stopBlock();
       } else if (e.button === 0 && this.isAimingAttack) {
@@ -1356,6 +1360,17 @@ export class GameEngine {
   public addResonanceCombo(amount: number) {
     this.comboCount += amount;
     this.comboTimer = 4.2;
+  }
+
+  public setControlMode(mode: 'PC' | 'MOBILE') {
+    this.controlMode = mode;
+    this.isAimingAttack = false;
+    this.isTouchAimActive = false;
+    this.isTouchAimCancelled = false;
+    this.touchAimDragged = false;
+    this.touchDirection = null;
+    this.mousePos = null;
+    this.aimHoldTime = 0;
   }
 
   public startTouchAim() {
