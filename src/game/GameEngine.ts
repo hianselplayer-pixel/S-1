@@ -267,7 +267,8 @@ export class GameEngine {
   public slashComboResetTimer: number = 0;
   public isBlocking: boolean = false;
   public blockHoldTime: number = 0;
-  public readonly PARRY_WINDOW: number = 0.28;
+  private blockParryConsumed: boolean = false;
+  public readonly PARRY_WINDOW: number = 0.11; // Ultra-tight 110ms precision parry window (極難抓判定!)
   public parryFlashTimer: number = 0;
   public dodgeInvulnTimer: number = 0;
   public dodgeAfterimages: { x: number; y: number; angle: number; alpha: number }[] = [];
@@ -600,6 +601,7 @@ export class GameEngine {
     if (!this.isBlocking) {
       this.isBlocking = true;
       this.blockHoldTime = 0;
+      this.blockParryConsumed = false;
     }
   }
 
@@ -5934,59 +5936,89 @@ export class GameEngine {
       return;
     }
 
-    // 3. Block / Perfect Parry (格擋 / 完美格擋)
+    // 3. Block / Ultra-Tight Single-Target Precision Parry (極難抓判定 · 僅反彈給第一個打你的人，非範圍效果!)
     if (this.isBlocking) {
-      const aegisBonus = this.tacticalStance === 'AEGIS' ? 0.1 : 0;
-      const effectiveParryWindow = this.PARRY_WINDOW + aegisBonus + (this.gachaStats?.parryWindowBonus || 0);
-      if (this.blockHoldTime <= effectiveParryWindow) {
-        // PERFECT PARRY!
-        this.hitStopTimer = 0.08;
-        this.parryFlashTimer = 0.35;
-        this.screenShake = 12;
-        this.overdriveGauge = Math.min(100, this.overdriveGauge + 25 * this.getStanceOverdriveMult());
-        this.addResonanceCombo(15);
-        this.actionBanner = { text: '完美格擋！PERFECT PARRY!', color: '#facc15', timer: 1.2, maxTimer: 1.2 };
-        this.addDamageNumber(this.snakeX, this.snakeY - 40, 'PARRY!', '#facc15');
+      const aegisBonus = this.tacticalStance === 'AEGIS' ? 0.03 : 0;
+      const gachaBonus = Math.min(0.03, (this.gachaStats?.parryWindowBonus || 0) * 0.25);
+      const effectiveParryWindow = this.PARRY_WINDOW + aegisBonus + gachaBonus; // ~0.11s - 0.14s razor-thin timing!
+      if (!this.blockParryConsumed && this.blockHoldTime <= effectiveParryWindow) {
+        // PERFECT PRECISION PARRY -> Consumes parry on the FIRST attacker only!
+        this.blockParryConsumed = true;
+        this.hitStopTimer = 0.09;
+        this.parryFlashTimer = 0.32;
+        this.screenShake = 11;
+        this.overdriveGauge = Math.min(100, this.overdriveGauge + 28 * this.getStanceOverdriveMult());
+        this.addResonanceCombo(18);
+        this.actionBanner = { text: '⚡ 極限彈反！精準反彈首擊兇手！', color: '#facc15', timer: 1.3, maxTimer: 1.3 };
+        this.addDamageNumber(this.snakeX, this.snakeY - 40, 'PERFECT COUNTER!', '#facc15');
         sound.playLoopResonance();
-        this.environment.impartImpulse(this.snakeX, this.snakeY, 320, 110);
 
-        const parryRadius = 260;
+        // Tight personal spark flash around head (NO wide AoE blast!)
         this.slashArcs.push({
           x: this.snakeX,
           y: this.snakeY,
           angle: this.snakeAngle,
-          radius: parryRadius,
-          life: 0.3,
-          maxLife: 0.3,
+          radius: 78,
+          life: 0.22,
+          maxLife: 0.22,
           color: '#facc15',
           fullCircle: true,
         });
 
-        // Destroy nearby enemy projectiles & counter-blast enemies
-        for (let i = this.projectiles.length - 1; i >= 0; i--) {
-          const p = this.projectiles[i];
-          if (p.source === 'enemy' && Math.hypot(p.x - this.snakeX, p.y - this.snakeY) <= parryRadius) {
-            this.projectiles.splice(i, 1);
-          }
-        }
-        for (const enemy of this.enemies) {
-          const dx = enemy.x - this.snakeX;
-          const dy = enemy.y - this.snakeY;
-          const d = Math.hypot(dx, dy);
-          if (d <= parryRadius + enemy.radius) {
-            this.applyDamageToEnemy(enemy, 360 * this.globalDamageMult * this.getStanceDamageMult(), 'Perfect Parry Counter');
-            enemy.slowTimer = Math.max(enemy.slowTimer, 2.0);
-            this.applyElementalStatus(enemy, 'SHOCK');
-            if (d > 1) {
-              this.applyKnockback(enemy, dx, dy, 660);
+        // Locate the SINGLE FIRST attacker (culprit closest to incoming damage origin)
+        let firstAttacker: Enemy | null = null;
+        if (sourceX !== undefined && sourceY !== undefined) {
+          let bestScore = Infinity;
+          const dirToSrc = Math.atan2(sourceY - this.snakeY, sourceX - this.snakeX);
+          for (const enemy of this.enemies) {
+            if (enemy.hp <= 0) continue;
+            const dSrc = Math.hypot(enemy.x - sourceX, enemy.y - sourceY);
+            const dSnake = Math.hypot(enemy.x - this.snakeX, enemy.y - this.snakeY);
+            const ang = Math.atan2(enemy.y - this.snakeY, enemy.x - this.snakeX);
+            let angDiff = Math.abs(ang - dirToSrc);
+            if (angDiff > Math.PI) angDiff = Math.PI * 2 - angDiff;
+            // Favor direct melee source OR enemy directly along incoming shot vector
+            const score = Math.min(dSrc, dSnake * 0.45 + angDiff * 420);
+            if (score < bestScore && dSnake < 1250) {
+              bestScore = score;
+              firstAttacker = enemy;
             }
           }
+        }
+
+        if (firstAttacker) {
+          const counterDmg = Math.max(520, amount * 8.5) * this.globalDamageMult * this.getStanceDamageMult();
+          this.applyDamageToEnemy(firstAttacker, counterDmg, 'Precision Parry Reflect');
+          firstAttacker.slowTimer = Math.max(firstAttacker.slowTimer, 2.2);
+          this.applyElementalStatus(firstAttacker, 'SHOCK');
+          const kx = firstAttacker.x - this.snakeX;
+          const ky = firstAttacker.y - this.snakeY;
+          if (Math.hypot(kx, ky) > 1) {
+            this.applyKnockback(firstAttacker, kx, ky, 720);
+          }
+          // Draw sharp golden reflected counter-beam directly back into the FIRST attacker!
+          this.projectiles.push({
+            id: `parry_reflect_${Date.now()}_${Math.random()}`,
+            x: this.snakeX,
+            y: this.snakeY,
+            vx: 0,
+            vy: 0,
+            radius: 10,
+            damage: 0,
+            color: '#facc15',
+            source: 'player',
+            duration: 0.22,
+            isLaser: true,
+            laserEndX: firstAttacker.x,
+            laserEndY: firstAttacker.y,
+          });
+          this.addDamageNumber(firstAttacker.x, firstAttacker.y - firstAttacker.radius - 16, '⚡ 反彈命中!', '#facc15');
         }
         return;
       } else {
         // Standard Guard Block (-75% damage)
         amount = amount * 0.25;
-        this.overdriveGauge = Math.min(100, this.overdriveGauge + 5 * this.getStanceOverdriveMult());
+        this.overdriveGauge = Math.min(100, this.overdriveGauge + 4 * this.getStanceOverdriveMult());
         this.addDamageNumber(this.snakeX, this.snakeY - 30, '格擋!', '#93c5fd');
       }
     }
