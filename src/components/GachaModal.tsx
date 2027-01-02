@@ -248,11 +248,31 @@ export const GachaModal: React.FC<GachaModalProps> = ({
     }));
 
     const sparks: Array<{ x: number; y: number; vx: number; vy: number; life: number; maxLife: number; color: string; size: number }> = [];
+    const shards: Array<{ x: number; y: number; vx: number; vy: number; rot: number; vrot: number; life: number; maxLife: number; color: string; size: number }> = [];
     const shockwaves: Array<{ x: number; y: number; r: number; maxR: number; life: number; maxLife: number; color: string; width: number }> = [];
+    const lightningBolts: Array<{ pts: Array<{ x: number; y: number }>; life: number; maxLife: number; color: string; width: number }> = [];
     const pluckedStars = new Set<number>();
-    let shakePower = 4;
+    let shakePower = 5;
     let whiteFlash = 0;
+    let colorFlash = 0;
+    let colorFlashHex = '#38bdf8';
+    let lastHeartbeatBeat = -1;
     let finalized = false;
+
+    const spawnLightning = (x1: number, y1: number, x2: number, y2: number, color: string, width: number = 3.2) => {
+      const segs = 7;
+      const pts: Array<{ x: number; y: number }> = [{ x: x1, y: y1 }];
+      for (let s = 1; s < segs; s++) {
+        const frac = s / segs;
+        const jitter = (1 - Math.abs(frac - 0.5) * 2) * 58;
+        pts.push({
+          x: x1 + (x2 - x1) * frac + (Math.random() - 0.5) * jitter * 2,
+          y: y1 + (y2 - y1) * frac + (Math.random() - 0.5) * jitter * 2,
+        });
+      }
+      pts.push({ x: x2, y: y2 });
+      lightningBolts.push({ pts, life: 0.22, maxLife: 0.22, color, width });
+    };
 
     const finalizeDrops = () => {
       if (finalized) return;
@@ -300,22 +320,39 @@ export const GachaModal: React.FC<GachaModalProps> = ({
       finalizeDrops();
     };
 
-    const spawnBurst = (x: number, y: number, color: string, countSparks: number, maxR: number, shake: number) => {
+    const spawnBurst = (x: number, y: number, color: string, countSparks: number, maxR: number, shake: number, spawnShardsCount: number = 0) => {
       shakePower = Math.max(shakePower, shake);
-      shockwaves.push({ x, y, r: 10, maxR, life: 0.55, maxLife: 0.55, color, width: 5 });
-      shockwaves.push({ x, y, r: 4, maxR: maxR * 0.65, life: 0.4, maxLife: 0.4, color: '#ffffff', width: 2.5 });
+      shockwaves.push({ x, y, r: 10, maxR, life: 0.62, maxLife: 0.62, color, width: 7 });
+      shockwaves.push({ x, y, r: 4, maxR: maxR * 0.72, life: 0.44, maxLife: 0.44, color: '#ffffff', width: 3.5 });
+      shockwaves.push({ x, y, r: 2, maxR: maxR * 1.18, life: 0.78, maxLife: 0.78, color, width: 2.5 });
       for (let k = 0; k < countSparks; k++) {
         const a = (k / countSparks) * Math.PI * 2 + Math.random() * 0.4;
-        const spd = 120 + Math.random() * 520;
+        const spd = 150 + Math.random() * 680;
         sparks.push({
           x,
           y,
           vx: Math.cos(a) * spd,
           vy: Math.sin(a) * spd,
-          life: 0.55 + Math.random() * 0.65,
-          maxLife: 1.2,
-          color: k % 5 === 0 ? '#ffffff' : color,
-          size: 2.2 + Math.random() * 4.5,
+          life: 0.55 + Math.random() * 0.75,
+          maxLife: 1.3,
+          color: k % 4 === 0 ? '#ffffff' : color,
+          size: 2.4 + Math.random() * 5.2,
+        });
+      }
+      for (let s = 0; s < spawnShardsCount; s++) {
+        const a = (s / spawnShardsCount) * Math.PI * 2 + (Math.random() - 0.5) * 0.3;
+        const spd = 240 + Math.random() * 640;
+        shards.push({
+          x,
+          y,
+          vx: Math.cos(a) * spd,
+          vy: Math.sin(a) * spd,
+          rot: Math.random() * Math.PI * 2,
+          vrot: (Math.random() - 0.5) * 18,
+          life: 0.7 + Math.random() * 0.6,
+          maxLife: 1.3,
+          color: s % 3 === 0 ? '#ffffff' : color,
+          size: 7 + Math.random() * 14,
         });
       }
     };
@@ -510,38 +547,125 @@ export const GachaModal: React.FC<GachaModalProps> = ({
               ctx.stroke();
             }
 
-            // Suspenseful rumble right before UR shatter
-            if (isUR && fp > 0.36 && fp < 0.54) {
-              shakePower = Math.max(shakePower, 10 + (fp - 0.36) * 55);
+            // Intense Accelerating Heartbeat Strobe + Crackling Lightning right before Finale Detonation!
+            if (fp > 0.24 && fp < 0.54) {
+              const buildP = (fp - 0.24) / 0.30;
+              shakePower = Math.max(shakePower, (isUR ? 14 : isSSR ? 10 : 6) + buildP * (isUR ? 42 : isSSR ? 26 : 14));
+              const beatIdx = Math.floor(buildP * buildP * 11);
+              if (beatIdx !== lastHeartbeatBeat) {
+                lastHeartbeatBeat = beatIdx;
+                colorFlash = (isUR ? 0.55 : isSSR ? 0.42 : 0.25) * (0.5 + buildP * 0.6);
+                colorFlashHex = isUR && beatIdx % 2 === 1 ? `hsl(${(hue + beatIdx * 55) % 360}, 95%, 65%)` : themeCol;
+                whiteFlash = Math.max(whiteFlash, buildP * (isUR ? 0.45 : 0.28));
+                // Crack radial lightning arcs from the unstable star core!
+                const arcCount = isUR ? 4 : isSSR ? 3 : 2;
+                for (let b = 0; b < arcCount; b++) {
+                  const ba = Math.random() * Math.PI * 2;
+                  const bDist = 160 + buildP * Math.max(w, h) * 0.42;
+                  spawnLightning(sx, sy, sx + Math.cos(ba) * bDist, sy + Math.sin(ba) * bDist, colorFlashHex, isUR ? 4.2 : 2.8);
+                }
+                sound.playDash();
+              }
             }
 
-            // Supernova Impact Detonation!
+            // Supernova Impact Detonation! (激烈閃爍 + 破碎晶體 + 雷霆風暴 + 重震!)
             if (fp >= 0.54 && !pluckedStars.has(999)) {
               pluckedStars.add(999);
-              whiteFlash = isUR ? 0.95 : isSSR ? 0.72 : 0.42;
-              spawnBurst(cx, cy, themeCol, isUR ? 90 : isSSR ? 64 : 36, Math.max(w, h) * 0.55, isUR ? 28 : isSSR ? 18 : 10);
+              whiteFlash = 1.0;
+              colorFlash = isUR ? 0.92 : isSSR ? 0.78 : 0.55;
+              colorFlashHex = themeCol;
+              spawnBurst(
+                cx,
+                cy,
+                themeCol,
+                isUR ? 140 : isSSR ? 96 : 56,
+                Math.max(w, h) * 0.72,
+                isUR ? 42 : isSSR ? 28 : 16,
+                isUR ? 56 : isSSR ? 36 : 20
+              );
+              // Blast 10-16 jagged cosmic lightning bolts across the whole viewport!
+              const boltCount = isUR ? 16 : isSSR ? 12 : 7;
+              for (let b = 0; b < boltCount; b++) {
+                const ba = (b / boltCount) * Math.PI * 2 + (Math.random() - 0.5) * 0.2;
+                const reach = Math.max(w, h) * (0.55 + Math.random() * 0.3);
+                spawnLightning(
+                  cx,
+                  cy,
+                  cx + Math.cos(ba) * reach,
+                  cy + Math.sin(ba) * reach,
+                  b % 2 === 0 ? '#ffffff' : themeCol,
+                  isUR ? 5.2 : 3.6
+                );
+              }
               setWheelBurst(true);
               sound.playLoopResonance();
             }
 
-            // God-Rays & Fullscreen Lens Flare Cross on Finale Burst
+            // Secondary Aftershock Strobe Pulses after Detonation (震撼餘波閃爍!)
+            if (fp >= 0.62 && fp <= 0.88 && Math.random() < (isUR ? 0.32 : isSSR ? 0.22 : 0.12)) {
+              const ba = Math.random() * Math.PI * 2;
+              const reach = Math.max(w, h) * 0.52;
+              spawnLightning(cx, cy, cx + Math.cos(ba) * reach, cy + Math.sin(ba) * reach, isUR ? `hsl(${(hue + 90) % 360}, 95%, 70%)` : themeCol, 3.0);
+              colorFlash = Math.max(colorFlash, isUR ? 0.36 : 0.24);
+              shakePower = Math.max(shakePower, isUR ? 14 : 8);
+            }
+
+            // Anime Impact Frame (0.54~0.585): High-contrast blinding speed-lines burst!
+            if (fp >= 0.54 && fp < 0.59) {
+              ctx.save();
+              ctx.fillStyle = Math.floor(elapsed / 28) % 2 === 0 ? '#02040a' : '#ffffff';
+              ctx.globalAlpha = 0.82;
+              ctx.fillRect(-40, -40, w + 80, h + 80);
+              ctx.translate(cx, cy);
+              ctx.strokeStyle = Math.floor(elapsed / 28) % 2 === 0 ? '#ffffff' : themeCol;
+              ctx.lineWidth = isUR ? 5 : 3.5;
+              const rays = 36;
+              for (let r = 0; r < rays; r++) {
+                const ra = (r / rays) * Math.PI * 2;
+                ctx.beginPath();
+                ctx.moveTo(Math.cos(ra) * 45, Math.sin(ra) * 45);
+                ctx.lineTo(Math.cos(ra) * Math.max(w, h) * 0.9, Math.sin(ra) * Math.max(w, h) * 0.9);
+                ctx.stroke();
+              }
+              ctx.restore();
+            }
+
+            // Spinning Radiant God-Ray Fan + Fullscreen Lens Flare Cross on Finale Burst
             if (fp >= 0.54) {
-              const flareP = Math.min(1, (fp - 0.54) / 0.25);
+              const flareP = Math.min(1, (fp - 0.54) / 0.22);
+              const strobe = 0.72 + 0.28 * Math.sin(t * 52);
               ctx.save();
               ctx.translate(cx, cy);
+
+              // 12 Rotating God-Ray Light Cones
+              ctx.save();
+              ctx.rotate(t * (isUR ? 1.4 : 0.85));
+              const rayCount = isUR ? 14 : 10;
+              for (let r = 0; r < rayCount; r++) {
+                const ra = (r / rayCount) * Math.PI * 2;
+                ctx.fillStyle = isUR ? `hsla(${(hue + r * 28) % 360}, 95%, 68%, ${0.22 * flareP * strobe})` : `${themeCol}33`;
+                ctx.beginPath();
+                ctx.moveTo(0, 0);
+                ctx.arc(0, 0, Math.max(w, h) * 0.85 * flareP, ra - 0.06, ra + 0.06);
+                ctx.closePath();
+                ctx.fill();
+              }
+              ctx.restore();
+
               ctx.strokeStyle = themeCol;
-              ctx.globalAlpha = 0.85 * flareP;
-              ctx.lineWidth = isUR ? 10 : isSSR ? 7 : 4;
+              ctx.globalAlpha = 0.92 * flareP * strobe;
+              ctx.lineWidth = isUR ? 14 : isSSR ? 9 : 5;
               ctx.beginPath();
-              ctx.moveTo(-w * 0.65 * flareP, 0);
-              ctx.lineTo(w * 0.65 * flareP, 0);
-              ctx.moveTo(0, -h * 0.65 * flareP);
-              ctx.lineTo(0, h * 0.65 * flareP);
+              ctx.moveTo(-w * 0.78 * flareP, 0);
+              ctx.lineTo(w * 0.78 * flareP, 0);
+              ctx.moveTo(0, -h * 0.78 * flareP);
+              ctx.lineTo(0, h * 0.78 * flareP);
               ctx.stroke();
 
               // Diagonal starlight rays
-              ctx.lineWidth = isUR ? 4 : 2.5;
-              const diag = Math.min(w, h) * 0.42 * flareP;
+              ctx.strokeStyle = '#ffffff';
+              ctx.lineWidth = isUR ? 5 : 3;
+              const diag = Math.min(w, h) * 0.52 * flareP;
               ctx.beginPath();
               ctx.moveTo(-diag, -diag);
               ctx.lineTo(diag, diag);
@@ -568,7 +692,57 @@ export const GachaModal: React.FC<GachaModalProps> = ({
             }
           }
 
-          // 6. Shockwaves & Sparks
+          // 6. Lightning Bolts, Shattering Crystal Shards, Shockwaves & Sparks
+          for (let i = lightningBolts.length - 1; i >= 0; i--) {
+            const lb = lightningBolts[i];
+            lb.life -= dt;
+            if (lb.life <= 0) {
+              lightningBolts.splice(i, 1);
+              continue;
+            }
+            const alpha = lb.life / lb.maxLife;
+            ctx.save();
+            ctx.globalAlpha = alpha;
+            ctx.strokeStyle = lb.color;
+            ctx.shadowColor = lb.color;
+            ctx.shadowBlur = 16;
+            ctx.lineWidth = lb.width;
+            ctx.beginPath();
+            lb.pts.forEach((pt, idx) => (idx === 0 ? ctx.moveTo(pt.x, pt.y) : ctx.lineTo(pt.x, pt.y)));
+            ctx.stroke();
+            ctx.strokeStyle = '#ffffff';
+            ctx.lineWidth = Math.max(1, lb.width * 0.42);
+            ctx.stroke();
+            ctx.restore();
+          }
+
+          for (let i = shards.length - 1; i >= 0; i--) {
+            const sh = shards[i];
+            sh.life -= dt;
+            if (sh.life <= 0) {
+              shards.splice(i, 1);
+              continue;
+            }
+            sh.x += sh.vx * dt;
+            sh.y += sh.vy * dt;
+            sh.vx *= 0.95;
+            sh.vy *= 0.95;
+            sh.rot += sh.vrot * dt;
+            ctx.save();
+            ctx.translate(sh.x, sh.y);
+            ctx.rotate(sh.rot);
+            ctx.globalAlpha = Math.max(0, sh.life / sh.maxLife);
+            ctx.fillStyle = sh.color;
+            ctx.beginPath();
+            ctx.moveTo(0, -sh.size);
+            ctx.lineTo(sh.size * 0.52, 0);
+            ctx.lineTo(0, sh.size);
+            ctx.lineTo(-sh.size * 0.42, 0);
+            ctx.closePath();
+            ctx.fill();
+            ctx.restore();
+          }
+
           for (let i = shockwaves.length - 1; i >= 0; i--) {
             const sw = shockwaves[i];
             sw.life -= dt;
@@ -605,9 +779,18 @@ export const GachaModal: React.FC<GachaModalProps> = ({
             ctx.globalAlpha = 1;
           }
 
-          // 7. Blinding Supernova White Flash
+          // 7. Intense Chromatic Strobe & Blinding Supernova White Flash
+          if (colorFlash > 0) {
+            colorFlash = Math.max(0, colorFlash - dt * 3.4);
+            ctx.save();
+            ctx.globalAlpha = colorFlash * 0.65;
+            ctx.fillStyle = colorFlashHex;
+            ctx.fillRect(-40, -40, w + 80, h + 80);
+            ctx.restore();
+          }
+
           if (whiteFlash > 0) {
-            whiteFlash = Math.max(0, whiteFlash - dt * 2.1);
+            whiteFlash = Math.max(0, whiteFlash - dt * 2.4);
             ctx.fillStyle = `rgba(255, 255, 255, ${whiteFlash})`;
             ctx.fillRect(-40, -40, w + 80, h + 80);
           }
