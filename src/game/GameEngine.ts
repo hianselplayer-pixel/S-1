@@ -2863,12 +2863,12 @@ export class GameEngine {
         break;
 
       case 'geo_star':
-        baseHp = 35 * hpScale;
-        speed = 180; // High speed kamikaze
-        radius = 16;
-        color = '#fb7185'; // Salmon Red
-        damage = 55 * dmgScale;
-        rotSpeed = 0.14;
+        baseHp = 38 * hpScale;
+        speed = 230; // Fast suicide bomber!
+        radius = 17;
+        color = '#fb7185'; // Blazing Bomber Red
+        damage = 62 * dmgScale;
+        rotSpeed = 0.16;
         movePattern = 'direct';
         break;
 
@@ -2924,53 +2924,53 @@ export class GameEngine {
         break;
 
       case 'geo_sawblade':
-        baseHp = 90 * hpScale;
-        speed = 148;
-        radius = 19;
-        color = '#fb923c'; // Blazing Orange Saw
-        damage = 24 * dmgScale;
-        rotSpeed = 0.22;
-        movePattern = 'sine';
+        baseHp = 95 * hpScale;
+        speed = 165; // Spiky melee charger (no radial bullets!)
+        radius = 20;
+        color = '#fb923c'; // Blazing Orange Spiky Saw
+        damage = 28 * dmgScale;
+        rotSpeed = 0.28;
+        movePattern = 'dive_dash';
         break;
 
       case 'geo_obelisk_turret':
         baseHp = 145 * hpScale;
-        speed = 58;
+        speed = 55;
         radius = 21;
-        color = '#c084fc'; // Amethyst Obelisk
-        damage = 26 * dmgScale;
+        color = '#c084fc'; // Amethyst Sniper Obelisk
+        damage = 30 * dmgScale;
         rotSpeed = 0.03;
         movePattern = 'phalanx';
         break;
 
       case 'geo_crescent_wraith':
         baseHp = 75 * hpScale;
-        speed = 165;
+        speed = 170;
         radius = 18;
         color = '#f472b6'; // Lunar Rose Crescent
         damage = 22 * dmgScale;
-        rotSpeed = 0.10;
-        movePattern = 'dive_dash';
+        rotSpeed = 0.12;
+        movePattern = 'sine';
         break;
 
       case 'geo_crystal_beetle':
-        baseHp = 165 * hpScale;
-        speed = 92;
-        radius = 22;
-        color = '#f59e0b'; // Armored Amber Beetle
-        damage = 28 * dmgScale;
+        baseHp = 185 * hpScale;
+        speed = 112; // Heavy spiky rammer (no radial bullets!)
+        radius = 23;
+        color = '#f59e0b'; // Armored Spiky Amber Beetle
+        damage = 34 * dmgScale;
         rotSpeed = 0.04;
         movePattern = 'direct';
         break;
 
       case 'geo_nova_orb':
-        baseHp = 110 * hpScale;
-        speed = 105;
-        radius = 19;
-        color = '#38bdf8'; // Astral Nova Core
-        damage = 25 * dmgScale;
-        rotSpeed = 0.09;
-        movePattern = 'orbit';
+        baseHp = 55 * hpScale;
+        speed = 220; // Kamikaze Nova Suicide Bomber!
+        radius = 18;
+        color = '#ef4444'; // Volatile Crimson Bomber
+        damage = 70 * dmgScale;
+        rotSpeed = 0.14;
+        movePattern = 'direct';
         break;
     }
 
@@ -2980,10 +2980,10 @@ export class GameEngine {
     // 怪物血量縮減為 1/10 (由原本的 100 倍基礎調整為 10 倍基礎)
     baseHp *= 10;
 
-    // 依使用者指示全面縮放：轉得更慢約 1/8、動得更慢約 1/8、體型更小約 1/3
-    speed = Math.max(8, Math.round(speed * 0.125));
-    rotSpeed *= 0.125;
-    radius = Math.max(5, Math.round(radius * 0.33));
+    // Balanced larger mob silhouettes (properly readable on both PC & mobile!)
+    speed = Math.max(10, Math.round(speed * 0.16));
+    rotSpeed *= 0.14;
+    radius = Math.max(11, Math.round(radius * 0.62));
 
     if (isElite) {
       baseHp *= 2.2;
@@ -3030,6 +3030,8 @@ export class GameEngine {
       orbitDirection: Math.random() < 0.5 ? 1 : -1,
       dashPhase: 'aim',
       dashCooldown: 1.0 + Math.random() * 0.8,
+      spikyBody: type === 'geo_sawblade' || type === 'geo_crystal_beetle' || type === 'geo_cube_sentinel',
+      isBomber: type === 'geo_star' || type === 'geo_nova_orb',
     };
 
     this.enemies.push(enemy);
@@ -4175,6 +4177,34 @@ export class GameEngine {
       enemy.angle = inwardAngle;
       enemy.moveTimer = (enemy.moveTimer || 0) + dt;
 
+      // Suicide Bomber Fuse & Detonation Logic (自爆兵靠近倒數 0.65 秒大爆炸!)
+      if (enemy.isBomber && !enemy.isBoss && enemy.aggroed) {
+        if (enemy.bomberFuse && enemy.bomberFuse > 0) {
+          enemy.bomberFuse -= dt;
+          if (enemy.bomberFuse <= 0) {
+            const blastR = 165;
+            this.slashArcs.push({ x: enemy.x, y: enemy.y, angle: 0, radius: blastR, life: 0.38, maxLife: 0.38, color: '#ef4444', fullCircle: true });
+            this.screenShake = Math.max(this.screenShake, 9);
+            sound.playExplosion();
+            if (Math.hypot(this.snakeX - enemy.x, this.snakeY - enemy.y) <= blastR + SNAKE_HEAD_RADIUS) {
+              this.damageSnake(enemy.damage * 1.4, enemy.x, enemy.y);
+            }
+            for (const other of this.enemies) {
+              if (other.id !== enemy.id && Math.hypot(other.x - enemy.x, other.y - enemy.y) <= blastR) {
+                this.applyDamageToEnemy(other, enemy.damage * 3.5, 'Bomber Chain Blast', false);
+              }
+            }
+            this.enemies.splice(i, 1);
+            continue;
+          }
+          continue;
+        } else if (distToSnake <= 135) {
+          enemy.bomberFuse = 0.65;
+          this.addDamageNumber(enemy.x, enemy.y - enemy.radius - 10, '💣 即將自爆!', '#ef4444');
+          continue;
+        }
+      }
+
       // Only fire salvo if aggroed and within combat range!
       if (shouldFireSalvo && !isStunned && enemy.aggroed && distToSnake <= 920) {
         if (!playedSalvoSound && this.enemies.length > 0) {
@@ -4182,28 +4212,27 @@ export class GameEngine {
           playedSalvoSound = true;
         }
 
-        // Elite Synchronized Geometric Mandala Salvo (6-way golden-crimson bloom on the global beat!)
-        if (enemy.isElite && !enemy.isBoss) {
-          const petals = 6;
-          for (let k = 0; k < petals; k++) {
-            const pa = inwardAngle + (k / petals) * Math.PI * 2;
+        // Elite Synchronized Focused 3-Shot Spear Burst (directional, NOT 360 radial spam!)
+        if (enemy.isElite && !enemy.isBoss && !enemy.spikyBody && !enemy.isBomber) {
+          for (let s = -1; s <= 1; s++) {
+            const pa = inwardAngle + s * 0.18;
             this.projectiles.push({
               id: Math.random().toString(),
               x: enemy.x,
               y: enemy.y,
-              vx: Math.cos(pa) * 205,
-              vy: Math.sin(pa) * 205,
+              vx: Math.cos(pa) * 255,
+              vy: Math.sin(pa) * 255,
               radius: 7.5,
               damage: enemy.damage * 0.95,
-              color: k % 2 === 0 ? '#facc15' : '#f43f5e',
+              color: s === 0 ? '#facc15' : '#f43f5e',
               source: 'enemy',
-              duration: 2.8,
-              shape: 'diamond',
+              duration: 2.6,
+              shape: 'shard',
               bulletPattern: 'linear',
             });
           }
           if (this.slashArcs.length < 18) {
-            this.slashArcs.push({ x: enemy.x, y: enemy.y, angle: 0, radius: enemy.radius * 1.85, life: 0.24, maxLife: 0.24, color: '#facc15', fullCircle: true });
+            this.slashArcs.push({ x: enemy.x, y: enemy.y, angle: inwardAngle, radius: enemy.radius * 1.9, life: 0.22, maxLife: 0.22, color: '#facc15' });
           }
         }
 
@@ -4310,66 +4339,56 @@ export class GameEngine {
             });
           }
         }
-        // 6. Monolith Sentinel Cube: Fires 4-point rotating crossfire burst
+        // 6. Monolith Sentinel Cube: Spiky melee guard — focused forward shock-lunge (no 4-way radial!)
         else if (enemy.type === 'geo_cube_sentinel') {
-          for (let c = 0; c < 4; c++) {
-            const crossA = inwardAngle + (c / 4) * Math.PI * 2;
-            this.projectiles.push({
-              id: Math.random().toString(),
-              x: enemy.x,
-              y: enemy.y,
-              vx: Math.cos(crossA) * 180,
-              vy: Math.sin(crossA) * 180,
-              radius: 7,
-              damage: enemy.damage * 0.9,
-              color: '#991b1b',
-              source: 'enemy',
-              duration: 2.6,
-              shape: 'cross',
-              bulletPattern: 'linear',
-            });
-          }
+          enemy.kbVx = Math.cos(inwardAngle) * 340;
+          enemy.kbVy = Math.sin(inwardAngle) * 340;
+          this.slashArcs.push({ x: enemy.x, y: enemy.y, angle: inwardAngle, radius: enemy.radius * 1.8, life: 0.22, maxLife: 0.22, color: '#ef4444' });
         }
-        // 7b. New Mob Synchronized Patterns (Sawblade, Obelisk, Crescent Wraith, Nova Orb)
-        else if (enemy.type === 'geo_sawblade' || enemy.type === 'geo_crescent_wraith') {
-          for (const dir of [-1, 1]) {
-            const shotA = inwardAngle + dir * 0.24;
-            this.projectiles.push({
-              id: Math.random().toString(),
-              x: enemy.x,
-              y: enemy.y,
-              vx: Math.cos(shotA) * 225,
-              vy: Math.sin(shotA) * 225,
-              radius: 7,
-              damage: enemy.damage * 0.9,
-              color: enemy.color,
-              source: 'enemy',
-              duration: 2.7,
-              shape: 'crescent',
-              bulletPattern: 'linear',
-            });
-          }
-        } else if (enemy.type === 'geo_obelisk_turret' || enemy.type === 'geo_nova_orb') {
-          const spokes = enemy.type === 'geo_nova_orb' ? 4 : 3;
-          for (let s = 0; s < spokes; s++) {
-            const sa = enemy.type === 'geo_nova_orb'
-              ? inwardAngle + (s / 4) * Math.PI * 2
-              : inwardAngle + (s - 1) * 0.28;
-            this.projectiles.push({
-              id: Math.random().toString(),
-              x: enemy.x,
-              y: enemy.y,
-              vx: Math.cos(sa) * 200,
-              vy: Math.sin(sa) * 200,
-              radius: 6.5,
-              damage: enemy.damage * 0.85,
-              color: enemy.color,
-              source: 'enemy',
-              duration: 2.8,
-              shape: 'diamond',
-              bulletPattern: 'linear',
-            });
-          }
+        // 7b. Distinct Mob Attack Styles (NO radial all-around bullet spam!)
+        else if (enemy.type === 'geo_sawblade' || enemy.type === 'geo_crystal_beetle') {
+          // Spiky Melee Rush: lunges aggressively toward the snake with spinning spikes!
+          const rushSpd = enemy.type === 'geo_sawblade' ? 460 : 380;
+          enemy.kbVx = Math.cos(inwardAngle) * rushSpd;
+          enemy.kbVy = Math.sin(inwardAngle) * rushSpd;
+          this.slashArcs.push({ x: enemy.x, y: enemy.y, angle: inwardAngle, radius: enemy.radius * 1.7, life: 0.24, maxLife: 0.24, color: enemy.color });
+        } else if (enemy.type === 'geo_crescent_wraith') {
+          // Swooping curving boomerang crescent blade aimed at the snake!
+          this.projectiles.push({
+            id: Math.random().toString(),
+            x: enemy.x,
+            y: enemy.y,
+            vx: Math.cos(inwardAngle) * 265,
+            vy: Math.sin(inwardAngle) * 265,
+            radius: 10,
+            damage: enemy.damage * 1.1,
+            color: '#f472b6',
+            source: 'enemy',
+            duration: 2.5,
+            shape: 'crescent',
+            bulletPattern: 'spiral',
+            curveSpeed: 1.4 * (enemy.orbitDirection || 1),
+          });
+        } else if (enemy.type === 'geo_obelisk_turret') {
+          // Focused high-speed sniper rail-lance (single straight piercing beam toward snake!)
+          this.projectiles.push({
+            id: Math.random().toString(),
+            x: enemy.x,
+            y: enemy.y,
+            vx: Math.cos(inwardAngle) * 410,
+            vy: Math.sin(inwardAngle) * 410,
+            radius: 7,
+            damage: enemy.damage * 1.25,
+            color: '#c084fc',
+            source: 'enemy',
+            duration: 2.2,
+            shape: 'shard',
+            bulletPattern: 'linear',
+          });
+        } else if (enemy.isBomber) {
+          // Suicide bombers sprint forward faster on the beat instead of shooting!
+          enemy.kbVx = Math.cos(inwardAngle) * 260;
+          enemy.kbVy = Math.sin(inwardAngle) * 260;
         }
         // 7. Octagon Juggernaut: Fires cluster split mortar shell inward
         else if (enemy.type === 'geo_octagon') {
@@ -8905,6 +8924,27 @@ export class GameEngine {
 
   private drawGeometricEnemies(ctx: CanvasRenderingContext2D) {
     for (const enemy of this.enemies) {
+      // Suicide Bomber Armed Countdown Blast Ring Warning!
+      if (enemy.isBomber && enemy.bomberFuse && enemy.bomberFuse > 0) {
+        const fuseFrac = 1 - Math.max(0, enemy.bomberFuse / 0.65);
+        ctx.save();
+        ctx.translate(enemy.x, enemy.y);
+        ctx.fillStyle = `rgba(239, 68, 68, ${0.14 + fuseFrac * 0.26})`;
+        ctx.strokeStyle = Math.floor(performance.now() / 65) % 2 === 0 ? '#ffffff' : '#ef4444';
+        ctx.lineWidth = 3;
+        ctx.setLineDash([8, 5]);
+        ctx.beginPath();
+        ctx.arc(0, 0, 165, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+        ctx.setLineDash([]);
+        ctx.fillStyle = 'rgba(250, 204, 21, 0.28)';
+        ctx.beginPath();
+        ctx.arc(0, 0, 165 * fuseFrac, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.restore();
+      }
+
       // Synchronized Harmonic Charging Ring + Directional Aim Guide (all aggroed mobs pulse in unison!)
       if (enemy.isCharging && !enemy.isBoss && enemy.aggroed) {
         const cp = enemy.chargeProgress || 0;
@@ -9104,48 +9144,60 @@ export class GameEngine {
       }
 
       case 'geo_crystal_beetle': {
-        // Armored Crystal Beetle Shell + Twin Glowing Mandibles
+        // Spiky Armored Crystal Beetle Shell + Sharp Perimeter Spikes + Twin Mandibles
+        const spikes = 10;
+        ctx.fillStyle = '#fef08a';
         ctx.beginPath();
-        ctx.ellipse(0, 0, r * 0.86, r * 0.68, 0, 0, Math.PI * 2);
+        for (let i = 0; i < spikes * 2; i++) {
+          const a = (i / (spikes * 2)) * Math.PI * 2;
+          const rad = i % 2 === 0 ? r * 1.24 : r * 0.78;
+          const px = Math.cos(a) * rad;
+          const py = Math.sin(a) * rad;
+          if (i === 0) ctx.moveTo(px, py);
+          else ctx.lineTo(px, py);
+        }
+        ctx.closePath();
+        ctx.fill();
+
+        ctx.fillStyle = enemy.color;
+        ctx.beginPath();
+        ctx.ellipse(0, 0, r * 0.84, r * 0.68, 0, 0, Math.PI * 2);
         ctx.fill();
         ctx.stroke();
-        // Twin front mandibles
-        ctx.strokeStyle = '#fef08a';
-        ctx.lineWidth = 3;
+        ctx.strokeStyle = '#ffffff';
+        ctx.lineWidth = 3.2;
         ctx.beginPath();
         ctx.moveTo(r * 0.65, -r * 0.28);
-        ctx.lineTo(r * 1.15, -r * 0.12);
+        ctx.lineTo(r * 1.28, -r * 0.12);
         ctx.moveTo(r * 0.65, r * 0.28);
-        ctx.lineTo(r * 1.15, r * 0.12);
-        ctx.stroke();
-        // Dorsal ridge line
-        ctx.strokeStyle = '#ffffffaa';
-        ctx.lineWidth = 1.5;
-        ctx.beginPath();
-        ctx.moveTo(-r * 0.7, 0);
-        ctx.lineTo(r * 0.65, 0);
+        ctx.lineTo(r * 1.28, r * 0.12);
         ctx.stroke();
         break;
       }
 
       case 'geo_nova_orb': {
-        // Ringed Star-Nova Core + 4 Orbiting Mini-Satellites
+        // Spiky Volatile Suicide Bomber Core (flashes red/white when armed!)
+        const armedFlash = enemy.bomberFuse && enemy.bomberFuse > 0 && Math.floor(time * 22) % 2 === 0;
+        ctx.fillStyle = armedFlash ? '#ffffff' : '#ef4444';
+        ctx.strokeStyle = '#facc15';
+        ctx.lineWidth = 2.4;
+        const spikes = 12;
         ctx.beginPath();
-        ctx.arc(0, 0, r * 0.62, 0, Math.PI * 2);
+        for (let i = 0; i < spikes * 2; i++) {
+          const a = (i / (spikes * 2)) * Math.PI * 2;
+          const rad = i % 2 === 0 ? r * 1.22 : r * 0.68;
+          const px = Math.cos(a) * rad;
+          const py = Math.sin(a) * rad;
+          if (i === 0) ctx.moveTo(px, py);
+          else ctx.lineTo(px, py);
+        }
+        ctx.closePath();
         ctx.fill();
         ctx.stroke();
-        ctx.strokeStyle = '#ffffffaa';
-        ctx.lineWidth = 1.8;
+        ctx.fillStyle = armedFlash ? '#ef4444' : '#fef08a';
         ctx.beginPath();
-        ctx.arc(0, 0, r * 1.02, 0, Math.PI * 2);
-        ctx.stroke();
-        ctx.fillStyle = '#fef08a';
-        for (let k = 0; k < 4; k++) {
-          const ka = (k / 4) * Math.PI * 2 + time * 2.4;
-          ctx.beginPath();
-          ctx.arc(Math.cos(ka) * r * 1.02, Math.sin(ka) * r * 1.02, r * 0.17, 0, Math.PI * 2);
-          ctx.fill();
-        }
+        ctx.arc(0, 0, r * 0.42, 0, Math.PI * 2);
+        ctx.fill();
         break;
       }
 

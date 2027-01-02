@@ -270,6 +270,9 @@ export interface Enemy {
   formationOffset?: { x: number; y: number };
   isCharging?: boolean;
   chargeProgress?: number;
+  spikyBody?: boolean;
+  isBomber?: boolean;
+  bomberFuse?: number; // > 0 means armed and counting down to self-destruct!
 }
 
 export type BulletPattern =
