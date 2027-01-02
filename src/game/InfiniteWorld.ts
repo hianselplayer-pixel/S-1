@@ -534,19 +534,51 @@ export function generateChunk(seed: number, cx: number, cy: number, floorOffset:
     };
   }
 
-  // Generate 13~15 dense, strongly distinct Terrain Obstacles & Landforms per chunk!
+  // Generate 1~2 Encircleable Resonant Power Stones FIRST so solid rocks NEVER block encircling them!
+  const resonantStones: ResonantStone[] = [];
+  const stoneCount = cx === 0 && cy === 0 ? 2 : r3 < 0.65 ? 2 : 1;
+  const buffTypes: ('atk' | 'spd' | 'shield')[] = ['atk', 'spd', 'shield'];
+  for (let s = 0; s < stoneCount; s++) {
+    const sxHash = hash2D(seed + 15100 + s * 61, cx, cy);
+    const syHash = hash2D(seed + 17200 + s * 89, cx, cy);
+    const sx =
+      cx === 0 && cy === 0
+        ? (s === 0 ? 320 : -340)
+        : cx * CHUNK_SIZE + 210 + sxHash * (CHUNK_SIZE - 420);
+    const sy =
+      cx === 0 && cy === 0
+        ? (s === 0 ? -180 : 210)
+        : cy * CHUNK_SIZE + 210 + syHash * (CHUNK_SIZE - 420);
+    if (structure && Math.hypot(sx - structure.x, sy - structure.y) < structure.radius + 130) continue;
+    if (resonantStones.some((other) => Math.hypot(other.x - sx, other.y - sy) < 240)) continue;
+    resonantStones.push({
+      id: `stone_${key}_${s}`,
+      x: sx,
+      y: sy,
+      radius: 26,
+      activeTimer: 0,
+      maxActiveTimer: 24,
+      fireCooldown: 0,
+      buffType: buffTypes[(Math.abs(cx + cy) + s) % buffTypes.length],
+    });
+  }
+
+  // Generate Terrain Obstacles & Landforms with STRICT Anti-Stuck Corridor Spacing!
+  // Snake diameter is 52px; every solid obstacle keeps >= 140px clear gap from all other solid obstacles,
+  // >= 155px from chunk edges (so adjacent chunks NEVER pinch), and >= 135px around Resonant Stones & Structures!
   const terrain: TerrainFeature[] = [];
-  const featureCount = cx === 0 && cy === 0 ? 7 : 14;
+  const MIN_SOLID_GAP = 140;
+  const featureCount = cx === 0 && cy === 0 ? 7 : 13;
   for (let i = 0; i < featureCount; i++) {
     const fxHash = hash2D(seed + 4100 + i * 37, cx, cy);
     const fyHash = hash2D(seed + 8200 + i * 53, cx, cy);
     const frHash = hash2D(seed + 9900 + i * 71, cx, cy);
-    const fx = cx * CHUNK_SIZE + 90 + fxHash * (CHUNK_SIZE - 180);
-    const fy = cy * CHUNK_SIZE + 90 + fyHash * (CHUNK_SIZE - 180);
+    const fx = cx * CHUNK_SIZE + 155 + fxHash * (CHUNK_SIZE - 310);
+    const fy = cy * CHUNK_SIZE + 155 + fyHash * (CHUNK_SIZE - 310);
 
-    // Keep spawn (0,0) and structure center clear of solid obstacles
-    if (Math.hypot(fx, fy) < 240) continue;
-    if (structure && Math.hypot(fx - structure.x, fy - structure.y) < structure.radius + 75) continue;
+    // Keep spawn (0,0), structures, chests, and resonant stones completely clear of solid traps
+    if (Math.hypot(fx, fy) < 280) continue;
+    if (structure && Math.hypot(fx - structure.x, fy - structure.y) < structure.radius + 115) continue;
 
     let kind: TerrainFeatureKind = 'rock';
     let solid = true;
@@ -638,9 +670,17 @@ export function generateChunk(seed: number, cx: number, cy: number, floorOffset:
       }
     }
 
-    // Avoid overlapping solid obstacles right on top of each other
-    if (solid && terrain.some((other) => other.solid && Math.hypot(other.x - fx, other.y - fy) < other.radius + radius + 16)) {
-      continue;
+    // Anti-Stuck Guarantee: wide navigable gap (>= 140px) between all solid obstacles, chests, and Resonant Stones!
+    if (solid) {
+      if (terrain.some((other) => other.solid && Math.hypot(other.x - fx, other.y - fy) < other.radius + radius + MIN_SOLID_GAP)) {
+        continue;
+      }
+      if (chest && Math.hypot(chest.x - fx, chest.y - fy) < radius + 110) {
+        continue;
+      }
+      if (resonantStones.some((st) => Math.hypot(st.x - fx, st.y - fy) < st.radius + radius + 135)) {
+        continue;
+      }
     }
 
     terrain.push({
@@ -654,34 +694,6 @@ export function generateChunk(seed: number, cx: number, cy: number, floorOffset:
       edgeColor,
       sides,
       rotation: frHash * Math.PI * 2,
-    });
-  }
-
-  // Generate 1~2 Encircleable Resonant Power Stones per chunk (包圍後給玩家增益並自動開火支援!)
-  const resonantStones: ResonantStone[] = [];
-  const stoneCount = cx === 0 && cy === 0 ? 2 : r3 < 0.65 ? 2 : 1;
-  const buffTypes: ('atk' | 'spd' | 'shield')[] = ['atk', 'spd', 'shield'];
-  for (let s = 0; s < stoneCount; s++) {
-    const sxHash = hash2D(seed + 15100 + s * 61, cx, cy);
-    const syHash = hash2D(seed + 17200 + s * 89, cx, cy);
-    const sx =
-      cx === 0 && cy === 0
-        ? (s === 0 ? 320 : -340)
-        : cx * CHUNK_SIZE + 170 + sxHash * (CHUNK_SIZE - 340);
-    const sy =
-      cx === 0 && cy === 0
-        ? (s === 0 ? -180 : 210)
-        : cy * CHUNK_SIZE + 170 + syHash * (CHUNK_SIZE - 340);
-    if (structure && Math.hypot(sx - structure.x, sy - structure.y) < structure.radius + 90) continue;
-    resonantStones.push({
-      id: `stone_${key}_${s}`,
-      x: sx,
-      y: sy,
-      radius: 26,
-      activeTimer: 0,
-      maxActiveTimer: 24,
-      fireCooldown: 0,
-      buffType: buffTypes[(Math.abs(cx + cy) + s) % buffTypes.length],
     });
   }
 
