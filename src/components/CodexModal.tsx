@@ -155,7 +155,7 @@ export const CodexModal: React.FC<CodexModalProps> = ({ onClose }) => {
   ];
 
   return (
-    <div className="min-h-[calc(100vh-53px)] bg-slate-950 p-4 sm:p-8 flex flex-col items-center">
+    <div className="h-full w-full overflow-y-auto overflow-x-hidden touch-pan-y bg-slate-950 p-4 sm:p-8 flex flex-col items-center">
       <div className="w-full max-w-4xl flex flex-col">
         {/* Top Header */}
         <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between pb-5 border-b border-slate-800 gap-4">

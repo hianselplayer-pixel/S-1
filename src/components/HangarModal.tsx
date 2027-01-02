@@ -92,7 +92,7 @@ export const HangarModal: React.FC<HangarModalProps> = ({
   ];
 
   return (
-    <div className="min-h-[calc(100vh-53px)] bg-slate-950 p-4 sm:p-8 flex flex-col items-center">
+    <div className="h-full w-full overflow-y-auto overflow-x-hidden touch-pan-y bg-slate-950 p-4 sm:p-8 flex flex-col items-center">
       <div className="w-full max-w-4xl flex flex-col">
         {/* Header Bar */}
         <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between pb-6 border-b border-slate-800 gap-4">

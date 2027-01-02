@@ -65,8 +65,8 @@ export const GameOverModal: React.FC<GameOverModalProps> = ({
   const totalDmg = Math.max(1, stats.damageDealt);
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/88 backdrop-blur-md p-4 animate-in fade-in duration-700">
-      <div className="w-full max-w-xl bg-slate-900/95 border border-slate-700/80 rounded-2xl p-6 sm:p-8 flex flex-col shadow-2xl animate-in fade-in slide-in-from-bottom-6 zoom-in-95 duration-700">
+    <div className="fixed inset-0 z-50 overflow-y-auto touch-pan-y flex items-start sm:items-center justify-center bg-slate-950/88 backdrop-blur-md p-3 sm:p-4 animate-in fade-in duration-700">
+      <div className="w-full max-w-xl max-h-[94dvh] overflow-y-auto touch-pan-y my-auto bg-slate-900/95 border border-slate-700/80 rounded-2xl p-5 sm:p-8 flex flex-col shadow-2xl animate-in fade-in slide-in-from-bottom-6 zoom-in-95 duration-700">
         {/* Header Icon & Title */}
         <div className="flex flex-col items-center text-center mb-6">
           <div

@@ -282,8 +282,8 @@ export const WorldMapModal: React.FC<WorldMapModalProps> = ({
   }
 
   return (
-    <div className="fixed inset-0 z-40 pointer-events-none flex items-center justify-center p-4 select-none">
-      <div className="pointer-events-auto w-full max-w-4xl max-h-[84vh] overflow-y-auto rounded-2xl bg-slate-900/82 backdrop-blur-md border border-cyan-500/45 shadow-2xl p-4 sm:p-5 flex flex-col lg:flex-row gap-4">
+    <div className="fixed inset-0 z-40 pointer-events-none flex items-center justify-center p-2 sm:p-4 select-none">
+      <div className="pointer-events-auto w-full max-w-4xl max-h-[88dvh] overflow-y-auto touch-pan-y rounded-2xl bg-slate-900/85 backdrop-blur-md border border-cyan-500/45 shadow-2xl p-3 sm:p-5 flex flex-col lg:flex-row gap-4">
         {/* Left: Infinite Pan/Zoom Biome & Terrain Map */}
         <div className="flex flex-col flex-1">
           <div className="flex items-center justify-between mb-3">

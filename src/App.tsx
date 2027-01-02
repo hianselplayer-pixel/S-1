@@ -399,7 +399,7 @@ export default function App() {
   }, [gameState]);
 
   return (
-    <div className="relative w-screen h-screen overflow-hidden bg-slate-950 text-slate-100 flex flex-col font-sans select-none">
+    <div className="relative w-screen h-[100dvh] overflow-hidden bg-slate-950 text-slate-100 flex flex-col font-sans select-none">
       {/* Universal TopBar conforming to 3-zone contract */}
       <TopBar
         gameState={gameState}
@@ -413,7 +413,7 @@ export default function App() {
       />
 
       {/* Main View Area */}
-      <main className="relative flex-1 w-full h-[calc(100vh-53px)] overflow-hidden">
+      <main className="relative flex-1 min-h-0 w-full overflow-hidden">
         {/* Canvas is always mounted so sizing and WebGL/2D contexts are ready */}
         <canvas
           ref={canvasRef}

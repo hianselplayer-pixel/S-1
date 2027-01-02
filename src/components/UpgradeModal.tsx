@@ -87,8 +87,8 @@ export const UpgradeModal: React.FC<UpgradeModalProps> = ({
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/80 backdrop-blur-md p-4 animate-in fade-in duration-200">
-      <div className="w-full max-w-4xl flex flex-col items-center">
+    <div className="fixed inset-0 z-50 overflow-y-auto touch-pan-y flex items-start sm:items-center justify-center bg-slate-950/80 backdrop-blur-md p-3 sm:p-4 animate-in fade-in duration-200">
+      <div className="w-full max-w-4xl flex flex-col items-center my-auto py-2">
         {/* Header */}
         <div className="text-center mb-6">
           <div className="text-xs uppercase tracking-widest text-cyan-400 font-mono mb-1">
