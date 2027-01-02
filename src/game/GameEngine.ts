@@ -3427,10 +3427,17 @@ export class GameEngine {
       return { targetAngle: desiredAngle };
     }
 
-    // 3B. Active Boss HP-Lock Pillar Encirclement Strategy (自動緊貼繞圈包圍 Boss 鎖血紅柱!)
-    const activeBossPillar = this.bossPillars.find(
-      (p) => !p.broken && Math.hypot(p.x - this.snakeX, p.y - this.snakeY) < 1200
-    );
+    // 3B. #1 TOP PRIORITY: Nearest Unbroken Boss HP-Lock Pillar (優先清空所有 Boss 包圍柱!)
+    let activeBossPillar: (typeof this.bossPillars)[number] | null = null;
+    let nearestPillarD = 2400;
+    for (const p of this.bossPillars) {
+      if (p.broken) continue;
+      const d = Math.hypot(p.x - this.snakeX, p.y - this.snakeY);
+      if (d < nearestPillarD) {
+        nearestPillarD = d;
+        activeBossPillar = p;
+      }
+    }
 
     // 3C. Nearby Unawakened Resonant Stone / Unopened Chest
     let targetStone: { x: number; y: number; radius: number } | null = null;
@@ -3455,7 +3462,9 @@ export class GameEngine {
       }
     }
 
-    if (nearestBullet && nearestBulletD < 210 * this.neuralConfig.dodgeBias) {
+    // Only interrupt Pillar-Clearing for point-blank lethal bullets (< 95px); otherwise clear ALL Boss Pillars FIRST!
+    const dodgeThresh = activeBossPillar ? 95 : 210 * this.neuralConfig.dodgeBias;
+    if (nearestBullet && nearestBulletD < dodgeThresh) {
       // Dodge perpendicular to incoming crimson bullet!
       const bAng = Math.atan2(nearestBullet.y - this.snakeY, nearestBullet.x - this.snakeX);
       desiredAngle = bAng + (out.turnDelta >= 0 ? Math.PI * 0.58 : -Math.PI * 0.58);
@@ -3463,17 +3472,20 @@ export class GameEngine {
         this.triggerDash();
       }
     } else if (activeBossPillar) {
-      // Encircle Boss Lock Pillar tightly until it shatters!
-      const pDist = Math.hypot(activeBossPillar.x - this.snakeX, activeBossPillar.y - this.snakeY);
+      // #1 Priority: Dash straight to nearest unbroken Boss Lock Pillar and encircle it tightly until ALL pillars are cleared!
+      const pDist = nearestPillarD;
       const pAng = Math.atan2(activeBossPillar.y - this.snakeY, activeBossPillar.x - this.snakeX);
-      const orbitR = activeBossPillar.radius + 64;
+      const orbitR = activeBossPillar.radius + 62;
       if (pDist > orbitR + 55) {
         desiredAngle = pAng;
+        if (this.dashCooldown <= 0 && pDist > 260) {
+          this.triggerDash();
+        }
       } else {
-        // Tangent circle around pillar!
+        // Tight tangent circle around pillar to trigger immediate encirclement shatter!
         const radialOut = Math.atan2(this.snakeY - activeBossPillar.y, this.snakeX - activeBossPillar.x);
         const radiusError = (orbitR - pDist) / orbitR;
-        desiredAngle = radialOut + Math.PI * 0.5 - Math.max(-0.55, Math.min(0.55, radiusError * 1.1));
+        desiredAngle = radialOut + Math.PI * 0.5 - Math.max(-0.55, Math.min(0.55, radiusError * 1.15));
       }
       if (nearestEnemy) {
         this.aimAngle = Math.atan2(nearestEnemy.y - this.snakeY, nearestEnemy.x - this.snakeX);
